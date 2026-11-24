@@ -1,0 +1,16 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/copilot/plugin/v2.4/schema.json",
+  "schema_version": "v2.4",
+  "name_for_human": "Explore tools",
+  "description_for_human": "Ask the Foundry research advisor, show wells and earthquakes on a map, and import permits from SharePoint.",
+  "namespace": "explore",
+  "functions": [],
+  "runtimes": [
+    {
+      "type": "RemoteMCPServer",
+      "auth": { "type": "OAuthPluginVault", "reference_id": "${{COPILOT_SSO_REFERENCE_ID}}" },
+      "spec": { "url": "${{MCP_ENDPOINT}}?profile=copilot" },
+      "run_for_functions": [ "*" ]
+    }
+  ]
+}

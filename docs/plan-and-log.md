@@ -588,3 +588,40 @@ Plan: `docs/plan-figures-and-well-logs.md`. Nothing deployed or run against Azur
   - **Re-imports from the saved reading** keep each figure's crop and description, its figure passages and its tops (`importDocument(name, log, { reuseReading: true })`). `describeFigures` takes `only: [ids]`.
 - **Tests:** 34 pass (9 for figures, plus the header-row permit table).
 - **Not done:** the import through the Function's own queue (it needs the gateway up while one is on, or a queue role for the laptop), and `get_document` through an agent.
+
+## Copilot as the experience, Foundry as the agent (2026-11-24, branch `copilot`)
+
+Decision (the user's): Foundry stays the agent and Microsoft 365 Copilot becomes the experience, through an `ask_advisor` tool rather than publishing the Foundry agent to Copilot. Publishing would add a Bot Service, and Copilot can't show the map or citations for a published agent. Built in the user's personal account and tenant for now; the whole thing is redeployed from the repo later, so no tenant, subscription or app ids are in the code.
+
+**Spike findings (2026-11-24)**
+- **The Functions MCP extension blocked two things Copilot needs.** Checked locally, and in the extension's source:
+  - no tool annotations, so Copilot would ask the user to confirm every read (the PR that adds them is open);
+  - `resources/read` drops the resource's `_meta`, where Copilot and the MCP Apps spec read the widget's CSP. `resources/list` keeps it. No fix is scheduled.
+- **Azure Maps needs `blob:` workers.** Tested in a browser: with no `worker-src blob:`, the worker is refused and the map can't draw. Copilot doesn't publish its widget CSP, and the MCP Apps reference CSP has no `blob:`. Still open: to check inside Copilot (`-developer on`).
+- **Copilot's MCP plugin can't send an API key.** Entra SSO works: a registration in the Teams Developer Portal, with the Enterprise token store `ab3be6b7-…` pre-authorized.
+- **Once App Service authentication is on, every caller needs a token,** so the key path is gone. Foundry's connection signs in as a user-assigned identity attached to the Foundry account (portal: "Microsoft Entra, Project Managed Identity"; ARM authType `ProjectManagedIdentity`). Microsoft's docs show no ARM shape for the audience; `metadata.audience` is assumed and is to be checked against a portal-made connection on the first deploy.
+- **On-behalf-of to Microsoft Graph with a user-assigned identity as the federated credential** is Microsoft's own sample pattern, so no secret is needed. `GET /shares/{u!base64url}/driveItem` opens a sharing link; Graph's least delegated permission for it is `Files.ReadWrite`.
+
+**What was built**
+- **The MCP server moved to the official MCP TypeScript SDK** (1.32.2) on a Functions HTTP trigger: `POST /api/mcp`, stateless streamable HTTP, JSON responses. The tools' logic in `src/lib/` is unchanged. Every tool now has `readOnlyHint` (the actions `false`; `shut_in_well` also `destructiveHint`), and `resources/read` returns the widget's `_meta`. The queue worker stays a queue trigger. The extension bundle is the GA one again.
+- **`ask_advisor`** calls the new Foundry agent `explore-advisor` over the Responses API, as the Function's identity, which now holds Azure AI User on the Foundry account. The agent has read tools only and no `show_map`, because a widget appears only for a tool the harness itself calls.
+- **`import_documents` takes SharePoint or OneDrive for Business links:**
+  - Graph fetches the file on the user's behalf (on-behalf-of from the user's token, with the `id-explore-obo-*` identity as the federated credential);
+  - the file goes into the inbox with its link, so a document record carries `source_url`;
+  - links must be https on `*.sharepoint.com`, PDFs only, 50 MB at most.
+- **Tool profiles:** `?profile=copilot` offers `ask_advisor`, `show_map`, `map_data`, `import_documents` and `list_documents`. Without a profile, every tool is offered.
+- **Sign-in:**
+  - `scripts/entra-app.sh` creates the app registration: scope `user_impersonation`, v2 tokens, the Azure CLI and Copilot pre-authorized, the Teams consent redirect, Graph `Files.ReadWrite`, the federated credential, and admin consent when you're an admin.
+  - `infra/auth.bicep` turns on App Service authentication. Allowed clients: Copilot's token store, the Foundry caller identity, and the Azure CLI. Audiences: `api://<app id>` plus Copilot's Application ID URI.
+  - The protected resource metadata setting is on.
+  - The endpoint refuses everything when deployed without sign-in.
+- **Scripts:**
+  - `up.sh` registers the app, deploys, publishes, turns on sign-in, waits for 401 without a token and 200 with one, and connects Foundry by identity.
+  - `smoke.sh` and `mcp-client.mjs` use the signed-in user's token from `az`.
+  - `copilot-up.sh` prints the one Teams Developer Portal step, adds Copilot's Application ID URI, and builds `.deploy/copilot/explore-copilot.zip`.
+- **The Copilot package** (`copilot/appPackage`): app manifest 1.29, declarative agent v1.9 with instructions and four conversation starters, plugin v2.4 with a `RemoteMCPServer` runtime and `OAuthPluginVault` auth.
+- **Tests:** 40 pass (6 new, through an in-memory MCP client): labels, the CSP on read, the copilot profile, SharePoint link handling, and reading a Foundry answer.
+
+**Not run against Azure yet:** `up.sh` with sign-in, the Foundry identity connection (and where its audience really goes), `ask_advisor` end to end, a SharePoint import, and Copilot itself (the package upload, SSO, the map's CSP and workers, and how long Copilot waits for `ask_advisor`).
+
+**For a gateway in front of the tools** (`docs/gateway-hook.md`): from this version it calls the endpoint with an Entra token of its own instead of the `mcp_extension` key.

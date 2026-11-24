@@ -62,6 +62,12 @@ param embedModel string = 'text-embedding-3-small'
 @description('Region for Azure Maps (Gen2 accounts are offered in only a few regions; East US is the nearest to eastus2).')
 param mapsLocation string = 'eastus'
 
+@description('The Entra app registration that secures the MCP endpoint (scripts/entra-app.sh writes it). Empty: the endpoint has no sign-in yet and refuses every call once deployed.')
+param entraClientId string = ''
+
+@description('The research agent ask_advisor calls (scripts/agent.mjs).')
+param advisorAgent string = 'explore-advisor'
+
 var suffix = take(empty(buildId) ? uniqueString(resourceGroup().id) : uniqueString(resourceGroup().id, buildId), 6)
 var functionAppName = '${namePrefix}-mcp-${suffix}'
 var storageName = take('st${namePrefix}mcp${suffix}', 24)
@@ -142,12 +148,29 @@ resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
   properties: { reserved: true }
 }
 
+// ---------- Identities for sign-in (no secrets anywhere) ----------
+// The Function's credential for the on-behalf-of exchange to Microsoft Graph: a federated
+// credential on the app registration trusts this identity (scripts/entra-app.sh), so the
+// Function can read a SharePoint file the signed-in user points at, as that user.
+resource oboIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'id-${namePrefix}-obo-${suffix}'
+  location: location
+  tags: tags
+}
+// Foundry's identity for calling the MCP endpoint (the project connection explore-mcp, auth
+// "Project Managed Identity"). The endpoint's sign-in allows this identity's client id.
+resource foundryCaller 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'id-${namePrefix}-foundry-${suffix}'
+  location: location
+  tags: tags
+}
+
 resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
   name: functionAppName
   location: location
   tags: tags
   kind: 'functionapp,linux'
-  identity: { type: 'SystemAssigned' }
+  identity: { type: 'SystemAssigned, UserAssigned', userAssignedIdentities: { '${oboIdentity.id}': {} } }
   properties: {
     serverFarmId: plan.id
     httpsOnly: true
@@ -168,6 +191,15 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
         { name: 'CHAT_DEPLOYMENT', value: modelName }
         { name: 'SEARCH_ENDPOINT', value: 'https://${search.name}.search.windows.net' }
         { name: 'SEARCH_INDEX', value: 'passages' }
+        // ask_advisor (src/lib/advisor.ts): the Foundry research agent, called as the Function's identity.
+        { name: 'FOUNDRY_PROJECT_ENDPOINT', value: 'https://${foundryName}.services.ai.azure.com/api/projects/${namePrefix}' }
+        { name: 'ADVISOR_AGENT', value: advisorAgent }
+        // Sign-in (infra/auth.bicep) and the SharePoint import (src/lib/sharepoint.ts).
+        { name: 'ENTRA_TENANT_ID', value: tenant().tenantId }
+        { name: 'ENTRA_APP_CLIENT_ID', value: entraClientId }
+        { name: 'OBO_MI_CLIENT_ID', value: oboIdentity.properties.clientId }
+        // Protected resource metadata (RFC 9728), so an MCP client can find how to sign in.
+        { name: 'WEBSITE_AUTH_PRM_DEFAULT_WITH_SCOPES', value: empty(entraClientId) ? '' : 'api://${entraClientId}/user_impersonation' }
       ]
     }
     functionAppConfig: {
@@ -210,7 +242,7 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2026-09-01' = {
   tags: tags
   kind: 'AIServices'
   sku: { name: 'S0' }
-  identity: { type: 'SystemAssigned' }
+  identity: { type: 'SystemAssigned, UserAssigned', userAssignedIdentities: { '${foundryCaller.id}': {} } }
   properties: {
     allowProjectManagement: true
     customSubDomainName: foundryName
@@ -283,6 +315,17 @@ resource userFoundryRole'Microsoft.Authorization/roleAssignments@2022-04-01' = i
 }
 
 // ---------- Cost guard rail ----------
+
+// ask_advisor: the Function's identity runs the Foundry research agent.
+resource fnFoundryRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(foundry.id, functionApp.id, roles.foundryUser)
+  scope: foundry
+  properties: {
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.foundryUser)
+  }
+}
 
 resource budget 'Microsoft.Consumption/budgets@2023-11-01' = {
   name: 'budget-${namePrefix}-${suffix}'
@@ -453,7 +496,15 @@ resource fnMapsRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 // ---------- Outputs (read by the scripts) ----------
 
 output functionAppName string = functionApp.name
-output mcpEndpoint string = 'https://${functionApp.properties.defaultHostName}/runtime/webhooks/mcp'
+// The MCP endpoint (src/functions/mcp.ts, the official MCP SDK on an HTTP trigger), and what a
+// caller's Entra token must be for.
+output mcpEndpoint string = 'https://${functionApp.properties.defaultHostName}/api/mcp'
+output mcpAudience string = empty(entraClientId) ? '' : 'api://${entraClientId}'
+output entraClientId string = entraClientId
+output tenantId string = tenant().tenantId
+output oboIdentityPrincipalId string = oboIdentity.properties.principalId
+output foundryCallerClientId string = foundryCaller.properties.clientId
+output foundryCallerId string = foundryCaller.id
 output foundryAccountName string = foundry.name
 output foundryProjectName string = project.name
 output foundryProjectEndpoint string = 'https://${foundryName}.services.ai.azure.com/api/projects/${project.name}'

@@ -49,11 +49,14 @@ if [[ -f "$STATE_DIR/mcp-gateway/on" && -f "$STATE_DIR/mcp-gateway/gateway.json"
   ALLOWED_MCP=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$STATE_DIR/mcp-gateway/gateway.json")
   ok "an MCP gateway is on: toolControls allows only $ALLOWED_MCP"
 fi
+step "Entra app registration for the MCP endpoint (scripts/entra-app.sh)"
+source "$PROJECT_DIR/scripts/entra-app.sh"
+entra_app
 deploy_main() {
   az deployment group create -g "$RG" -n explore-demo \
     -f "$PROJECT_DIR/infra/main.bicep" \
     -p "$PROJECT_DIR/infra/main.bicepparam" \
-    -p userPrincipalId="$USER_ID" buildId="$BUILD_ID" allowedMcpServerUrl="$ALLOWED_MCP" \
+    -p userPrincipalId="$USER_ID" buildId="$BUILD_ID" allowedMcpServerUrl="$ALLOWED_MCP" entraClientId="$ENTRA_APP_ID" \
     --query properties.outputs -o json > "$OUTPUTS" 2> "$STATE_DIR/deploy.err"
 }
 # ARM sometimes refuses a brand-new Function app's identity with "Conflict ...
@@ -69,6 +72,8 @@ if ! deploy_main; then
 fi
 APP=$(output functionAppName)
 ok "function app: $APP"
+entra_fic "$(output oboIdentityPrincipalId)"
+entra_consent
 ok "foundry:      $(output foundryAccountName) / project $(output foundryProjectName) / model $(output modelDeploymentName)"
 
 step "Building and testing the MCP server"
@@ -94,29 +99,38 @@ for attempt in 1 2 3 4 5 6; do
   if (cd "$STAGE" && "$FUNC" azure functionapp publish "$APP" --no-build > "$STATE_DIR/publish.log" 2>&1); then
     ok "published (attempt $attempt)"; break
   fi
-  # Locked to the gateway: func's post-deploy health check is refused by the IP restriction (403),
-  # so it exits non-zero after a deployment that succeeded.
-  if [[ -n "$ALLOWED_MCP" ]] && grep -q "Deployment was successful" "$STATE_DIR/publish.log"; then
-    ok "published (attempt $attempt; func's health check is refused by the gateway-only lock, as expected)"; break
+  # func's post-deploy health check is refused by the sign-in (401), or by a gateway's IP lock
+  # (403), so it can exit non-zero after a deployment that succeeded.
+  if grep -q "Deployment was successful" "$STATE_DIR/publish.log"; then
+    ok "published (attempt $attempt; func's own health check is refused by the sign-in, as expected)"; break
   fi
   [[ $attempt == 6 ]] && { tail -20 "$STATE_DIR/publish.log"; die "publish failed; full log in .deploy/publish.log"; }
   warn "publish attempt $attempt failed; waiting 30s for role assignments to propagate"
   sleep 30
 done
 
+step "Sign-in for the MCP endpoint (infra/auth.bicep)"
+# COPILOT_APP_ID_URI: the Application ID URI the declarative agent's Entra SSO registration gives
+# (scripts/copilot-up.sh), accepted as a second audience. Empty until the agent is set up.
+COPILOT_AUD=${COPILOT_APP_ID_URI:-}
+[[ -z "$COPILOT_AUD" && -f "$STATE_DIR/copilot.env" ]] && COPILOT_AUD=$(sed -n 's/^COPILOT_APP_ID_URI=//p' "$STATE_DIR/copilot.env")
+az deployment group create -g "$RG" -n explore-auth -f "$PROJECT_DIR/infra/auth.bicep" \
+  -p functionAppName="$APP" clientId="$ENTRA_APP_ID" foundryCallerClientId="$(output foundryCallerClientId)" \
+     extraAudiences="$(python3 -I -c 'import json,sys; print(json.dumps([a for a in sys.argv[1:] if a]))' "$COPILOT_AUD")" -o none
+ok "Entra sign-in required: audience api://$ENTRA_APP_ID${COPILOT_AUD:+ and $COPILOT_AUD}; clients Copilot, the Foundry caller identity, the Azure CLI"
+
 step "Waiting for the MCP endpoint"
+INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"up.sh","version":"1"}}}'
 for i in $(seq 1 30); do
-  KEY=$(az functionapp keys list -g "$RG" -n "$APP" --query "systemKeys.mcp_extension" -o tsv 2>/dev/null || true)
-  if [[ -n "$KEY" && "$KEY" != "None" ]]; then
-    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$(output mcpEndpoint)" \
-      -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-      -H "x-functions-key: $KEY" \
-      -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"up.sh","version":"1"}}}' || true)
-    [[ "$code" == "200" ]] && { ok "endpoint answering"; break; }
-    # Locked to the gateway: the Function refuses this laptop by IP (403), which means it is up.
-    [[ "$code" == "403" && -n "$ALLOWED_MCP" ]] && { ok "endpoint up (403 here: locked to the gateway's IP)"; break; }
-  fi
-  [[ $i == 30 ]] && die "endpoint not ready after 5 minutes"
+  TOKEN=$(mcp_token 2>/dev/null || true)
+  anon=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$(output mcpEndpoint)" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$INIT" || true)
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$(output mcpEndpoint)" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -H "Authorization: Bearer $TOKEN" -d "$INIT" || true)
+  unset TOKEN
+  [[ "$anon" == "401" && "$code" == "200" ]] && { ok "endpoint answering a signed-in caller, and refusing others (401)"; break; }
+  # Locked to a gateway: the Function refuses this laptop by IP (403), which means it is up.
+  [[ "$code" == "403" && -n "$ALLOWED_MCP" ]] && { ok "endpoint up (403 here: locked to the gateway's IP)"; break; }
+  [[ $i == 30 ]] && die "endpoint not ready after 5 minutes (last: $anon without a token, $code with one)"
   sleep 10
 done
 
@@ -124,7 +138,7 @@ if [[ -n "$ALLOWED_MCP" ]]; then
   step "Direct connection explore-mcp: retired while an MCP gateway is on (turning the gateway off restores it)"
 else
 step "Connecting the Foundry project to the MCP server"
-connect_direct "$KEY"
+connect_direct
 fi
 
 step "Document search index"
@@ -157,8 +171,9 @@ cat <<EOF
   Model deployment:  $(output modelDeploymentName)
   Portal:            https://ai.azure.com  (project "$(output foundryProjectName)")
 
-  The endpoint needs the mcp_extension key. Read it with:
-    az functionapp keys list -g $RG -n $APP --query systemKeys.mcp_extension -o tsv
+  The endpoint needs an Entra token for api://$ENTRA_APP_ID. From this machine:
+    az account get-access-token --scope api://$ENTRA_APP_ID/user_impersonation --query accessToken -o tsv
+  Microsoft 365 Copilot: ./scripts/copilot-up.sh
 
   Tear everything down with:  ./scripts/down.sh --confirm
 EOF

@@ -58,15 +58,20 @@ save_settings() {
 
 output() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["value"])' "$OUTPUTS" "$1"; }
 
-# Foundry's direct connection explore-mcp to the Function (Part A). The mcp_extension key only
-# exists after publish, so this is its own deployment. The key goes in as a secure parameter
-# and is never printed. $1: the key (read from the Function if not given).
+# Foundry's direct connection explore-mcp to the MCP endpoint: Foundry signs in with its managed
+# identity (the Foundry caller identity, infra/main.bicep) for the endpoint's audience. No key.
 connect_direct() {
-  local key="${1:-}"
-  [[ -n "$key" ]] || key=$(az functionapp keys list -g "$RG" -n "$(output functionAppName)" --query systemKeys.mcp_extension -o tsv)
   az deployment group create -g "$RG" -n explore-connection \
     -f "$PROJECT_DIR/infra/connection.bicep" \
     -p foundryAccountName="$(output foundryAccountName)" projectName="$(output foundryProjectName)" \
-       mcpEndpoint="$(output mcpEndpoint)" mcpKey="$key" -o none
-  ok "project connection explore-mcp (header x-functions-key)"
+       mcpEndpoint="$(output mcpEndpoint)" authType=ProjectManagedIdentity audience="$(output mcpAudience)" -o none
+  ok "project connection explore-mcp (Microsoft Entra, project managed identity, audience $(output mcpAudience))"
+}
+
+# An Entra access token for the MCP endpoint, as the signed-in user, through the Azure CLI (a
+# pre-authorized client of the app registration). Printed to stdout for a caller to capture; never echoed.
+mcp_token() {
+  local aud; aud=$(output mcpAudience)
+  [[ -n "$aud" ]] || return 1
+  az account get-access-token --scope "$aud/user_impersonation" --query accessToken -o tsv
 }

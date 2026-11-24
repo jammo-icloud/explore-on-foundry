@@ -1,3 +1,5 @@
+> **Note (2026-11-24):** this walkthrough used the key-based connection of the first build. The endpoint is now `/api/mcp` and needs an Entra token: in the portal, create the connection as Microsoft Entra, Project Managed Identity, with the audience `api://<app id>` from `.deploy/entra.env`.
+
 # Phase 1: build the seismic agent by hand in the Foundry portal
 
 About 15 minutes. The point is to see Foundry's moving parts with your own eyes. The scripted version of the same agent (`seismic-advisor`) is created by `up.sh`. Name yours **`seismic-advisor-hand`** so the two don't collide, then compare them.

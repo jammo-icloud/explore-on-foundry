@@ -39,6 +39,7 @@ export interface DocumentRecord {
   doc_id: string;            // first 16 hex of the file's sha256
   sha256: string;
   source_name: string;       // the file name as imported
+  source_url?: string | null; // where it came from, when imported from SharePoint or OneDrive (a link back for citations)
   pages: number;
   form: Form;
   well_id: string | null;    // SWD-nnn, when an API number in the document matches a demo well

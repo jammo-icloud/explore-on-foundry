@@ -1,0 +1,14 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.9/schema.json",
+  "version": "v1.9",
+  "name": "Explore",
+  "description": "Research a disposal operator's wells, nearby earthquakes and permits, see them on a map, and import permit PDFs from SharePoint.",
+  "instructions": "$[file('instructions.txt')]",
+  "conversation_starters": [
+    { "title": "Earthquakes near wells", "text": "Which of our disposal wells near Pecos had an M3 or larger earthquake within 10 km this year?" },
+    { "title": "Show a well on the map", "text": "Show SWD-034 on a map with its injection over the last 12 months." },
+    { "title": "Import a permit", "text": "Import this permit from SharePoint and check it against the regulator: " },
+    { "title": "What does the permit say?", "text": "What are SWD-034's permitted injection interval and maximum pressure, and are they verified?" }
+  ],
+  "actions": [ { "id": "explorePlugin", "file": "ai-plugin.json" } ]
+}

@@ -6,7 +6,7 @@
 // Where it connects:
 // - a gateway is on (.deploy/mcp-gateway/on, docs/gateway-hook.md), or VIA=gateway: the gateway,
 //   as principal <who>-mcp (Authorization: Bearer, from .deploy/mcp-gateway/<who>-mcp-token);
-// - otherwise, or VIA=direct: the Function directly, with its mcp_extension key read through az.
+// - otherwise, or VIA=direct: the Function directly, with the signed-in user's Entra token (az).
 // Never prints a token or key.
 
 import { execFileSync } from 'node:child_process';
@@ -32,9 +32,9 @@ export function target(who = 'viewer') {
   const token = viaGateway && gateway() ? gatewayToken(who) : null;
   if (token) return { url: gateway().url, headers: { Authorization: `Bearer ${token}` }, via: `${gatewayName()} as ${who}-mcp` };
   const out = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
-  const rg = resourceGroup();
-  const key = az('functionapp', 'keys', 'list', '-g', rg, '-n', out.functionAppName.value, '--query', 'systemKeys.mcp_extension', '-o', 'tsv');
-  return { url: out.mcpEndpoint.value, headers: { 'x-functions-key': key }, via: 'the Function directly (no gateway)' };
+  // The signed-in user's Entra token for the endpoint, through the Azure CLI (a pre-authorized client).
+  const userToken = az('account', 'get-access-token', '--scope', `${out.mcpAudience.value}/user_impersonation`, '--query', 'accessToken', '-o', 'tsv');
+  return { url: out.mcpEndpoint.value, headers: { Authorization: `Bearer ${userToken}` }, via: 'the Function directly, signed in with Entra (no gateway)' };
 }
 
 export async function connect(who = 'viewer', clientName = 'explore-viewer') {
