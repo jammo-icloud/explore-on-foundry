@@ -1,0 +1,172 @@
+/**
+ * show_map: the agent decides what goes on the map; this builds the payload.
+ *
+ * The result has two parts (see src/functions/map.ts):
+ * - a short text summary, which is what the model reads (it is billed in tokens);
+ * - the full MapView as structured content, which is what the map widget draws:
+ *   locations, the box around them, the time span, a starting window and the series.
+ *
+ * Pure apart from the injected earthquake search, so it is testable offline.
+ */
+
+import { BBox, bboxOf, injectionHistory, Location, monthStart, quakeLocation, TimeSeries, wellLocation } from './ontology';
+import { InputError, searchEarthquakes } from './usgs';
+import { Action, getWell, MAX_NEAR_KM, normaliseWellId, Well, wellsNear } from './wells';
+
+export const MAP_WIDGET_URI = 'ui://explore/map.html';
+export const MAX_MONTHS = 24;
+export const MAX_WELLS = 100;
+export const MAX_QUAKES = 500;
+/** Series are sent for at most this many wells (nearest first), to keep the payload small. */
+export const MAX_SERIES = 60;
+
+export interface MapsAccess {
+  auth: 'sas';
+  token: string;
+  expires_at: string;
+}
+
+export interface MapView {
+  kind: 'explore.map_view';
+  version: 1;
+  title: string;
+  generated_at: string;
+  bbox: BBox | null;
+  /** The whole period the data covers. */
+  time_extent: [string, string];
+  /** Where the scrubber starts: the last three months. */
+  window: [string, string];
+  focus: string | null;
+  query: { months: number; min_magnitude: number; radius_km: number; center: [number, number] };
+  features: Location[];
+  series: TimeSeries[];
+  summary: {
+    wells: number;
+    injecting: number;
+    earthquakes: number;
+    largest: { id: string; label: string; time: string } | null;
+    focus_change_pct: number | null;
+  };
+  /** How the widget authenticates to Azure Maps. Null when the server has no Maps account. */
+  maps: MapsAccess | null;
+  sources: string[];
+}
+
+type Search = typeof searchEarthquakes;
+
+function num(v: unknown, name: string, lo: number, hi: number, dflt?: number): number | undefined {
+  if (v === undefined || v === null || v === '') return dflt;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < lo || n > hi) throw new InputError(`${name} must be between ${lo} and ${hi}`);
+  return n;
+}
+
+function ids(v: unknown): string[] {
+  if (v === undefined || v === null || v === '') return [];
+  const list = (Array.isArray(v) ? v : String(v).split(/[,\s]+/)).filter((x) => String(x).trim());
+  if (list.length > 25) throw new InputError('well_ids takes at most 25 wells');
+  return [...new Set(list.map(normaliseWellId))];
+}
+
+function km(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lon2 - lon1) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(a));
+}
+
+export async function buildMapView(
+  raw: Record<string, unknown>,
+  actions: ReadonlyArray<Action>,
+  deps: { search?: Search; now?: Date; maps?: MapsAccess | null } = {},
+): Promise<MapView> {
+  const now = deps.now ?? new Date();
+  const search = deps.search ?? searchEarthquakes;
+  const months = num(raw.months, 'months', 1, MAX_MONTHS, 12)!;
+  const minMag = num(raw.min_magnitude, 'min_magnitude', 0, 9, 2)!;
+  const focus = raw.focus_well ? normaliseWellId(raw.focus_well) : null;
+  const named = ids(raw.well_ids);
+  let lat = num(raw.latitude, 'latitude', -90, 90);
+  let lon = num(raw.longitude, 'longitude', -180, 180);
+  const radius = num(raw.radius_km, 'radius_km', 1, MAX_NEAR_KM, 25)!;
+  if ((lat === undefined) !== (lon === undefined)) throw new InputError('latitude and longitude go together');
+
+  // Where: a point and radius, named wells, or the focus well.
+  let wells: Well[];
+  if (lat !== undefined) {
+    wells = wellsNear({ latitude: lat, longitude: lon, radius_km: radius, limit: MAX_WELLS }, actions).wells.map((w) => getWell(w.well_id, actions));
+    for (const id of named) if (!wells.some((w) => w.well_id === id)) wells.push(getWell(id, actions));
+  } else if (named.length || focus) {
+    wells = (named.length ? named : [focus!]).map((id) => getWell(id, actions));
+    lat = wells.reduce((s, w) => s + w.latitude, 0) / wells.length;
+    lon = wells.reduce((s, w) => s + w.longitude, 0) / wells.length;
+    if (!named.length) wells = wellsNear({ latitude: lat, longitude: lon, radius_km: radius, limit: MAX_WELLS }, actions).wells.map((w) => getWell(w.well_id, actions));
+  } else {
+    throw new InputError('give latitude and longitude, or well_ids, or focus_well');
+  }
+  if (focus && !wells.some((w) => w.well_id === focus)) wells.push(getWell(focus, actions));
+
+  // When: the last `months` months, through now.
+  const start = monthStart(now, months - 1);
+  const days = Math.min(Math.ceil((now.getTime() - Date.parse(start + 'T00:00:00Z')) / 86_400_000) + 1, MAX_MONTHS * 31);
+  const quakeRadius = named.length && raw.latitude === undefined
+    ? Math.min(Math.max(...wells.map((w) => km(lat!, lon!, w.latitude, w.longitude))) + radius, MAX_NEAR_KM)
+    : radius;
+  const found = await search(
+    { latitude: lat, longitude: lon, radius_km: Math.round(quakeRadius), days, min_magnitude: minMag, limit: MAX_QUAKES },
+    undefined,
+    now,
+    { maxDays: MAX_MONTHS * 31, maxResults: MAX_QUAKES },
+  );
+  const quakes = found.earthquakes.map(quakeLocation).filter((q): q is Location => q !== null && q.time! >= start);
+
+  const wellLocs = wells.map(wellLocation);
+  const byDistance = [...wells].sort((a, b) => km(lat!, lon!, a.latitude, a.longitude) - km(lat!, lon!, b.latitude, b.longitude));
+  const seriesWells = [...(focus ? [wells.find((w) => w.well_id === focus)!] : []), ...byDistance.filter((w) => w.well_id !== focus)].slice(0, MAX_SERIES);
+  const series = seriesWells.map((w) => injectionHistory(w, months, now));
+
+  const largest = quakes.reduce<Location | null>((m, q) => (Number(q.properties.magnitude ?? -9) > Number(m?.properties.magnitude ?? -9) ? q : m), null);
+  const focusSeries = focus ? series.find((s) => s.entity_id === focus) : undefined;
+  const firstV = focusSeries?.points[0]?.v ?? 0;
+  const lastV = focusSeries?.points[focusSeries.points.length - 2]?.v ?? 0; // last full month
+  const windowStart = monthStart(now, Math.min(2, months - 1));
+
+  return {
+    kind: 'explore.map_view',
+    version: 1,
+    title: String(raw.title ?? '').trim().slice(0, 120) || (focus ? `${focus}: injection and earthquakes` : 'Wells and earthquakes'),
+    generated_at: now.toISOString(),
+    bbox: bboxOf([...wellLocs, ...quakes]),
+    time_extent: [start + 'T00:00:00Z', now.toISOString()],
+    window: [windowStart + 'T00:00:00Z', now.toISOString()],
+    focus,
+    query: { months, min_magnitude: minMag, radius_km: Math.round(quakeRadius), center: [Math.round(lon! * 1e4) / 1e4, Math.round(lat! * 1e4) / 1e4] },
+    features: [...wellLocs, ...quakes],
+    series,
+    summary: {
+      wells: wells.length,
+      injecting: wells.filter((w) => w.status === 'injecting').length,
+      earthquakes: quakes.length,
+      largest: largest ? { id: largest.id, label: largest.label, time: largest.time! } : null,
+      focus_change_pct: focusSeries && firstV > 0 ? Math.round(((lastV - firstV) / firstV) * 100) : null,
+    },
+    maps: deps.maps ?? null,
+    sources: [
+      'USGS Earthquake Hazards Program (FDSN event service), live',
+      'Wells: real RRC locations, fictional operator; injection history synthetic',
+    ],
+  };
+}
+
+/** What the model reads: a few lines, never the payload. */
+export function summarise(v: MapView): string {
+  const s = v.summary;
+  const lines = [
+    `Map shown to the user: "${v.title}".`,
+    `${s.wells} wells (${s.injecting} injecting) and ${s.earthquakes} earthquakes of M${v.query.min_magnitude} or more within ${v.query.radius_km} km, ${v.time_extent[0].slice(0, 10)} to ${v.time_extent[1].slice(0, 10)}.`,
+    s.largest ? `Largest: ${s.largest.label} on ${s.largest.time.slice(0, 10)} (${s.largest.id}).` : 'No earthquakes in the period.',
+  ];
+  if (v.focus && s.focus_change_pct !== null) lines.push(`${v.focus} monthly injection changed ${s.focus_change_pct >= 0 ? '+' : ''}${s.focus_change_pct}% over the period.`);
+  lines.push('The user can scrub time and resize the window on the map; describe what it shows, not the raw data.');
+  return lines.join('\n');
+}
+

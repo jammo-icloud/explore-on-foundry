@@ -1,0 +1,471 @@
+// Explore on Foundry: everything the demo needs, in one resource group.
+//
+//   MCP server:  Function app (Flex Consumption) + storage + App Insights/Log Analytics
+//   Foundry:     AI Services account + project + one small model deployment
+//   Guard rails: resource-group budget that alerts the subscription Owner role
+//
+// Deployed by scripts/up.sh, removed by scripts/down.sh. Don't hand-edit resources
+// in the portal; change this file and run up.sh again.
+
+targetScope = 'resourceGroup'
+
+@description('Region for every resource.')
+param location string = resourceGroup().location
+
+@description('Short, lowercase prefix used in resource names.')
+@maxLength(12)
+param namePrefix string = 'explore'
+
+@description('Object id of the person running up.sh. Gets the Foundry User role on the account so they can build and run agents.')
+param userPrincipalId string = ''
+
+@description('Model to deploy. Must have quota in this subscription and region (check with: az cognitiveservices usage list -l <region>).')
+param modelName string = 'gpt-5.4-mini'
+
+@description('Model version, as listed by: az cognitiveservices model list -l <region>.')
+param modelVersion string = '2026-03-17'
+
+@description('Deployment type for the model: GlobalStandard or DataZoneStandard.')
+@allowed([ 'GlobalStandard', 'DataZoneStandard' ])
+param modelSku string = 'DataZoneStandard'
+
+@description('Model capacity in thousands of tokens per minute. Small on purpose.')
+param modelCapacity int = 20
+
+@description('When set, the project allows MCP tools only at this URL (toolControls, deny by default). Foundry enforces it when an agent runs. up.sh passes the MCP gateway\'s URL while one is on (docs/gateway-hook.md).')
+param allowedMcpServerUrl string = ''
+
+@description('Monthly budget for this resource group, in the subscription currency.')
+param budgetAmount int = 20
+
+@description('First day of the budget period. Must be the first of a month.')
+param budgetStartDate string = '${utcNow('yyyy-MM')}-01'
+
+@description('Tags applied to every resource.')
+param tags object = {
+  purpose: 'foundry-learning'
+  demo: 'explore-on-foundry'
+}
+
+@description('Per-build id, kept as the resource group tag buildId. up.sh picks a new one for each new resource group, so a rebuild after down.sh never reuses a purged Foundry account name: Foundry\'s agent service can answer "Project not found" for a recreated name. Empty keeps the original naming.')
+param buildId string = ''
+
+@description('Document Intelligence tier. F0 reads only the first two pages of each file, so S0 (pay per page; about $10 per 1,000 pages for layout) is the default.')
+param docIntelSku string = 'S0'
+
+@description('Region for AI Search. Free-tier capacity varies by region (eastus2 had none on 2026-11-19).')
+param searchLocation string = 'eastus'
+
+@description('Embeddings model for document search.')
+param embedModel string = 'text-embedding-3-small'
+
+@description('Region for Azure Maps (Gen2 accounts are offered in only a few regions; East US is the nearest to eastus2).')
+param mapsLocation string = 'eastus'
+
+var suffix = take(empty(buildId) ? uniqueString(resourceGroup().id) : uniqueString(resourceGroup().id, buildId), 6)
+var functionAppName = '${namePrefix}-mcp-${suffix}'
+var storageName = take('st${namePrefix}mcp${suffix}', 24)
+var foundryName = 'aif-${namePrefix}-${suffix}'
+var packageContainer = 'app-package'
+
+// Built-in role ids.
+var roles = {
+  storageBlobDataOwner: 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
+  storageQueueDataContributor: '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
+  storageTableDataContributor: '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
+  foundryUser: '53ca6127-db72-4b80-b1b0-d745d6d5456d'
+  mapsSearchRenderReader: '6be48352-4f82-47c9-ad5e-0acacefdb005'
+  mapsContributor: 'dba33070-676a-4fb0-87fa-064dc56ff7fb'
+  cognitiveServicesUser: 'a97b65f3-24c7-4388-baec-2e87135dc908'
+  openAiUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
+  searchIndexDataContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
+  searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
+  storageBlobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+}
+
+// ---------- Observability ----------
+
+resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: 'log-${namePrefix}-${suffix}'
+  location: location
+  tags: tags
+  properties: {
+    sku: { name: 'PerGB2018' }
+    retentionInDays: 30
+    workspaceCapping: { dailyQuotaGb: json('0.1') }
+  }
+}
+
+resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
+  name: 'appi-${namePrefix}-${suffix}'
+  location: location
+  kind: 'web'
+  tags: tags
+  properties: {
+    Application_Type: 'web'
+    WorkspaceResourceId: logs.id
+  }
+}
+
+// ---------- MCP server: Azure Functions (Flex Consumption) ----------
+
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: storageName
+  location: location
+  tags: tags
+  kind: 'StorageV2'
+  sku: { name: 'Standard_LRS' }
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false // the Function app uses its managed identity
+    supportsHttpsTrafficOnly: true
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storage
+  name: 'default'
+}
+
+resource packageBlob 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: packageContainer
+}
+
+resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
+  name: 'asp-${namePrefix}-${suffix}'
+  location: location
+  tags: tags
+  kind: 'functionapp'
+  sku: { name: 'FC1', tier: 'FlexConsumption' }
+  properties: { reserved: true }
+}
+
+resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
+  name: functionAppName
+  location: location
+  tags: tags
+  kind: 'functionapp,linux'
+  identity: { type: 'SystemAssigned' }
+  properties: {
+    serverFarmId: plan.id
+    httpsOnly: true
+    siteConfig: {
+      minTlsVersion: '1.2'
+      appSettings: [
+        { name: 'AzureWebJobsStorage__accountName', value: storage.name }
+        { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
+        // show_map hands the map widget a short-lived Azure Maps SAS token (src/lib/maps-token.ts).
+        { name: 'MAPS_ACCOUNT_ID', value: maps.id }
+        { name: 'MAPS_SAS_PRINCIPAL_ID', value: mapsSigner.properties.principalId }
+        { name: 'MAPS_REGION', value: mapsLocation }
+        // Documents (src/lib/azure-ai.ts): reading, embeddings and the search index. Entra only.
+        { name: 'DOCINTEL_ENDPOINT', value: docIntel.properties.endpoint }
+        { name: 'AOAI_ENDPOINT', value: 'https://${foundryName}.openai.azure.com/' }
+        { name: 'EMBED_DEPLOYMENT', value: embedModel }
+        // Figure descriptions (src/lib/figures.ts): one vision call per figure on the demo's own model.
+        { name: 'CHAT_DEPLOYMENT', value: modelName }
+        { name: 'SEARCH_ENDPOINT', value: 'https://${search.name}.search.windows.net' }
+        { name: 'SEARCH_INDEX', value: 'passages' }
+      ]
+    }
+    functionAppConfig: {
+      deployment: {
+        storage: {
+          type: 'blobContainer'
+          value: '${storage.properties.primaryEndpoints.blob}${packageContainer}'
+          authentication: { type: 'SystemAssignedIdentity' }
+        }
+      }
+      scaleAndConcurrency: {
+        maximumInstanceCount: 2 // cost cap: never more than two instances
+        instanceMemoryMB: 512
+      }
+      runtime: { name: 'node', version: '24' }
+    }
+  }
+  dependsOn: [ packageBlob ]
+}
+
+resource fnStorageRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for roleId in [
+  roles.storageBlobDataOwner
+  roles.storageQueueDataContributor
+  roles.storageTableDataContributor
+]: {
+  name: guid(storage.id, functionApp.id, roleId)
+  scope: storage
+  properties: {
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleId)
+  }
+}]
+
+// ---------- Foundry: account, project, model ----------
+
+resource foundry 'Microsoft.CognitiveServices/accounts@2026-09-01' = {
+  name: foundryName
+  location: location
+  tags: tags
+  kind: 'AIServices'
+  sku: { name: 'S0' }
+  identity: { type: 'SystemAssigned' }
+  properties: {
+    allowProjectManagement: true
+    customSubDomainName: foundryName
+    publicNetworkAccess: 'Enabled'
+    disableLocalAuth: true // Entra only, no account keys
+  }
+}
+
+// 2026-11-01 for toolControls (first in 2026-09-15-preview; earlier versions ignore it silently).
+resource project 'Microsoft.CognitiveServices/accounts/projects@2026-11-01' = {
+  parent: foundry
+  name: namePrefix
+  location: location
+  tags: tags
+  identity: { type: 'SystemAssigned' }
+  properties: union({
+    displayName: 'Explore on Foundry (oil and gas)'
+    description: 'Learning build: Explore advisors as Foundry agents, with MCP tools on Azure Functions.'
+  }, empty(allowedMcpServerUrl) ? {} : {
+    toolControls: { defaultAction: 'Deny', allowedTools: [ { type: 'mcp', serverUrl: allowedMcpServerUrl } ] }
+  })
+}
+
+resource model 'Microsoft.CognitiveServices/accounts/deployments@2026-09-01' = {
+  parent: foundry
+  name: modelName
+  sku: { name: modelSku, capacity: modelCapacity }
+  properties: {
+    model: { format: 'OpenAI', name: modelName, version: modelVersion }
+  }
+  dependsOn: [ project ] // account child operations conflict if run in parallel
+}
+
+// Agent tracing goes to the same App Insights as the Function, so one query shows
+// both sides of a tool call: Foundry's span and the MCP server's request.
+resource tracing 'Microsoft.CognitiveServices/accounts/connections@2026-09-01' = {
+  parent: foundry
+  name: 'appinsights'
+  properties: {
+    category: 'AppInsights'
+    target: appInsights.id
+    authType: 'ApiKey'
+    isSharedToAll: true
+    credentials: { key: appInsights.properties.ConnectionString }
+    metadata: { ApiType: 'Azure', ResourceId: appInsights.id }
+  }
+  dependsOn: [ model ]
+}
+
+// The person running up.sh can read the well action log and write reset markers
+// (scripts/wells.mjs). Shared keys are off, so this is data-plane RBAC.
+resource userTableRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(userPrincipalId)) {
+  name: guid(storage.id, userPrincipalId, roles.storageTableDataContributor)
+  scope: storage
+  properties: {
+    principalId: userPrincipalId
+    principalType: 'User'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageTableDataContributor)
+  }
+}
+
+resource userFoundryRole'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(userPrincipalId)) {
+  name: guid(foundry.id, userPrincipalId, roles.foundryUser)
+  scope: foundry
+  properties: {
+    principalId: userPrincipalId
+    principalType: 'User'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.foundryUser)
+  }
+}
+
+// ---------- Cost guard rail ----------
+
+resource budget 'Microsoft.Consumption/budgets@2023-11-01' = {
+  name: 'budget-${namePrefix}-${suffix}'
+  properties: {
+    category: 'Cost'
+    amount: budgetAmount
+    timeGrain: 'Monthly'
+    timePeriod: { startDate: budgetStartDate }
+    notifications: {
+      actual50: { enabled: true, operator: 'GreaterThanOrEqualTo', threshold: 50, thresholdType: 'Actual', contactEmails: [], contactRoles: [ 'Owner' ] }
+      actual80: { enabled: true, operator: 'GreaterThanOrEqualTo', threshold: 80, thresholdType: 'Actual', contactEmails: [], contactRoles: [ 'Owner' ] }
+      forecast100: { enabled: true, operator: 'GreaterThanOrEqualTo', threshold: 100, thresholdType: 'Forecasted', contactEmails: [], contactRoles: [ 'Owner' ] }
+    }
+  }
+}
+
+// ---------- Documents: Document Intelligence, AI Search, embeddings ----------
+// A customer's files are read (prebuilt-layout), cut into cited passages, embedded and indexed for
+// hybrid search. No keys: local auth is off on both services, and every caller uses Entra.
+// No data lake in this iteration; curated records go to Table storage (src/lib/doc-store.ts).
+
+resource docIntel 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
+  name: 'di-${namePrefix}-${suffix}'
+  location: location
+  tags: tags
+  kind: 'FormRecognizer'
+  sku: { name: docIntelSku }
+  properties: {
+    customSubDomainName: 'di-${namePrefix}-${suffix}' // Entra auth needs a custom subdomain
+    disableLocalAuth: true
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource search 'Microsoft.Search/searchServices@2024-06-01-preview' = {
+  name: 'srch-${namePrefix}-${suffix}'
+  location: searchLocation
+  tags: tags
+  sku: { name: 'free' } // one per subscription: 50 MB, 3 indexes, vector search included
+  properties: {
+    disableLocalAuth: true
+    publicNetworkAccess: 'enabled'
+  }
+}
+
+resource embedding 'Microsoft.CognitiveServices/accounts/deployments@2026-09-01' = {
+  parent: foundry
+  name: embedModel
+  sku: { name: 'DataZoneStandard', capacity: 50 }
+  properties: { model: { format: 'OpenAI', name: embedModel, version: '1' } }
+  dependsOn: [ model ] // one account child operation at a time
+}
+
+resource fnDocIntelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(docIntel.id, functionApp.id, roles.cognitiveServicesUser)
+  scope: docIntel
+  properties: {
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesUser)
+  }
+}
+
+resource fnEmbedRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(foundry.id, functionApp.id, roles.openAiUser)
+  scope: foundry
+  properties: {
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.openAiUser)
+  }
+}
+
+resource fnSearchRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(search.id, functionApp.id, roles.searchIndexDataContributor)
+  scope: search
+  properties: {
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataContributor)
+  }
+}
+
+// You: upload to the inbox (scripts/import.mjs), create the index, and query it from scripts.
+resource userBlobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(userPrincipalId)) {
+  name: guid(storage.id, userPrincipalId, roles.storageBlobDataContributor)
+  scope: storage
+  properties: {
+    principalId: userPrincipalId
+    principalType: 'User'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.storageBlobDataContributor)
+  }
+}
+
+resource userSearchSvcRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(userPrincipalId)) {
+  name: guid(search.id, userPrincipalId, roles.searchServiceContributor)
+  scope: search
+  properties: {
+    principalId: userPrincipalId
+    principalType: 'User'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchServiceContributor)
+  }
+}
+
+resource userSearchDataRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(userPrincipalId)) {
+  name: guid(search.id, userPrincipalId, roles.searchIndexDataContributor)
+  scope: search
+  properties: {
+    principalId: userPrincipalId
+    principalType: 'User'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataContributor)
+  }
+}
+
+resource userDocIntelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(userPrincipalId)) {
+  name: guid(docIntel.id, userPrincipalId, roles.cognitiveServicesUser)
+  scope: docIntel
+  properties: {
+    principalId: userPrincipalId
+    principalType: 'User'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesUser)
+  }
+}
+
+// ---------- Azure Maps: tiles for the map widget ----------
+// The widget runs in an MCP host's sandboxed frame and can't sign in, so it gets a SAS token:
+// - signed for mapsSigner, which may only search and render (no data writes);
+// - minted by the Function's identity, which holds Azure Maps Contributor on this account only;
+// - 30 minutes, 20 requests a second, this region only (src/lib/maps-token.ts).
+// SAS needs local auth on (disableLocalAuth would switch SAS off too). Nothing reads the keys.
+
+resource mapsSigner 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'id-maps-${suffix}'
+  location: mapsLocation
+  tags: tags
+}
+
+resource maps 'Microsoft.Maps/accounts@2023-06-01' = {
+  name: 'map-${namePrefix}-${suffix}'
+  location: mapsLocation
+  tags: tags
+  sku: { name: 'G2' }
+  kind: 'Gen2'
+  identity: { type: 'UserAssigned', userAssignedIdentities: { '${mapsSigner.id}': {} } }
+  properties: { disableLocalAuth: false }
+}
+
+resource mapsSignerRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(maps.id, mapsSigner.id, roles.mapsSearchRenderReader)
+  scope: maps
+  properties: {
+    principalId: mapsSigner.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.mapsSearchRenderReader)
+  }
+}
+
+resource fnMapsRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(maps.id, functionApp.id, roles.mapsContributor)
+  scope: maps
+  properties: {
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.mapsContributor)
+  }
+}
+
+// ---------- Outputs (read by the scripts) ----------
+
+output functionAppName string = functionApp.name
+output mcpEndpoint string = 'https://${functionApp.properties.defaultHostName}/runtime/webhooks/mcp'
+output foundryAccountName string = foundry.name
+output foundryProjectName string = project.name
+output foundryProjectEndpoint string = 'https://${foundryName}.services.ai.azure.com/api/projects/${project.name}'
+output modelDeploymentName string = model.name
+output appInsightsName string = appInsights.name
+output logWorkspaceName string = logs.name
+output budgetName string = budget.name
+output storageAccountName string = storage.name
+output suffix string = suffix
+output mapsAccountName string = maps.name
+output searchServiceName string = search.name
+output searchEndpoint string = 'https://${search.name}.search.windows.net'
+output docIntelEndpoint string = docIntel.properties.endpoint
+output aoaiEndpoint string = 'https://${foundryName}.openai.azure.com/'
+output embedDeployment string = embedModel

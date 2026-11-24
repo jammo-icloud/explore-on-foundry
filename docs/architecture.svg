@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 820" width="1280" height="820" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+    <style>
+      .ms{fill:#e3f0fb;stroke:#1565c0;stroke-width:1.2}
+      .msz{fill:#f4f9fe;stroke:#1565c0;stroke-width:1.6}
+      .ours{fill:#e6f4e6;stroke:#2e7d32;stroke-width:1.2}
+      .ext{fill:#f2f2f2;stroke:#757575;stroke-width:1.2}
+      .opt{fill:#ffffff;stroke:#757575;stroke-width:1.4;stroke-dasharray:6 4}
+      .h{font-weight:600;font-size:14px}
+      .z{font-weight:700;font-size:14px}
+      .s{font-size:11.5px;fill:#444}
+      .n{font-weight:700;font-size:12px;fill:#fff}
+      .l{stroke:#333;stroke-width:1.5;fill:none;marker-end:url(#a)}
+      .lo{stroke:#757575;stroke-width:1.5;fill:none;stroke-dasharray:6 4;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect width="1280" height="820" fill="#ffffff"/>
+  <text x="20" y="32" font-size="20" font-weight="700">Explore on Foundry: who owns what, and where a tool call goes</text>
+  <text x="20" y="54" class="s">One resource group in your own Azure subscription. Microsoft standard services only. Numbers follow one tool call.</text>
+
+  <!-- Laptop -->
+  <rect x="20" y="80" width="210" height="470" rx="8" class="ext"/>
+  <text x="32" y="102" class="z">Your laptop</text>
+  <rect x="32" y="116" width="186" height="64" rx="6" class="ours"/>
+  <text x="42" y="136" class="h">Lifecycle scripts</text>
+  <text x="42" y="153" class="s">check · up · smoke · down</text>
+  <text x="42" y="168" class="s">(Bicep + az CLI)</text>
+  <rect x="32" y="192" width="186" height="64" rx="6" class="ours"/>
+  <text x="42" y="212" class="h">agent / demo / eval</text>
+  <text x="42" y="229" class="s">ask the agents; question sets</text>
+  <text x="42" y="244" class="s">with deterministic checks</text>
+  <rect x="32" y="268" width="186" height="64" rx="6" class="ours"/>
+  <text x="42" y="288" class="h">viewer/ (MCP Apps host)</text>
+  <text x="42" y="305" class="s">shows the map widget;</text>
+  <text x="42" y="320" class="s">calls map_data as viewer-mcp</text>
+  <rect x="32" y="344" width="186" height="64" rx="6" class="ours"/>
+  <text x="42" y="364" class="h">import / docs</text>
+  <text x="42" y="381" class="s">your PDFs to the inbox;</text>
+  <text x="42" y="396" class="s">list, search, get</text>
+  <rect x="32" y="420" width="186" height="52" rx="6" class="ours"/>
+  <text x="42" y="440" class="h">wells.mjs log</text>
+  <text x="42" y="457" class="s">what the Function really did</text>
+
+  <!-- Foundry -->
+  <rect x="260" y="80" width="330" height="470" rx="8" class="msz"/>
+  <text x="272" y="102" class="z" fill="#0d47a1">Microsoft Foundry (account + project)</text>
+  <rect x="274" y="116" width="302" height="94" rx="6" class="ms"/>
+  <text x="284" y="136" class="h">Agent service (prompt agents)</text>
+  <rect x="284" y="144" width="282" height="56" rx="5" class="ours"/>
+  <text x="292" y="161" class="s">seismic-advisor, operator-advisor: our</text>
+  <text x="292" y="176" class="s">instructions, tool lists, versions; approval</text>
+  <text x="292" y="191" class="s">on every action (require_approval)</text>
+  <rect x="274" y="222" width="146" height="52" rx="6" class="ms"/>
+  <text x="284" y="242" class="h">Models</text>
+  <text x="284" y="259" class="s">gpt-5.4-mini; embeddings</text>
+  <rect x="430" y="222" width="146" height="52" rx="6" class="ms"/>
+  <text x="440" y="242" class="h">Connection</text>
+  <text x="440" y="259" class="s">explore-mcp (key)</text>
+  <rect x="274" y="286" width="302" height="52" rx="6" class="ms"/>
+  <text x="284" y="306" class="h">toolControls (project setting)</text>
+  <text x="284" y="323" class="s">set only while a gateway is on: MCP at its URL only</text>
+  <rect x="274" y="350" width="146" height="52" rx="6" class="ms"/>
+  <text x="284" y="370" class="h">Evaluations</text>
+  <text x="284" y="387" class="s">LLM judges</text>
+  <rect x="430" y="350" width="146" height="52" rx="6" class="ms"/>
+  <text x="440" y="370" class="h">App Insights</text>
+  <text x="440" y="387" class="s">agent + Function traces</text>
+  <rect x="274" y="414" width="302" height="52" rx="6" class="ms"/>
+  <text x="284" y="434" class="h">Budget alert</text>
+  <text x="284" y="451" class="s">$20 a month: 50%, 80%, forecast 100%</text>
+
+  <!-- Optional gateway -->
+  <rect x="620" y="116" width="260" height="110" rx="8" class="opt"/>
+  <text x="632" y="138" class="h">Optional: an MCP gateway</text>
+  <text x="632" y="157" class="s">anyone's; not part of this repo.</text>
+  <text x="632" y="174" class="s">It fills in .deploy/mcp-gateway/ and</text>
+  <text x="632" y="189" class="s">the demo routes through it</text>
+  <text x="632" y="206" class="s">(docs/gateway-hook.md)</text>
+
+  <!-- Function -->
+  <rect x="910" y="80" width="350" height="290" rx="8" class="msz"/>
+  <text x="922" y="102" class="z" fill="#0d47a1">Azure Functions (Flex Consumption)</text>
+  <rect x="922" y="116" width="326" height="160" rx="6" class="ours"/>
+  <text x="932" y="136" class="h">explore-mcp (TypeScript, MCP extension)</text>
+  <text x="932" y="155" class="s">search_earthquakes, get_earthquake</text>
+  <text x="932" y="171" class="s">get_well, wells_near; 3 well actions</text>
+  <text x="932" y="187" class="s">show_map (small summary for the model)</text>
+  <text x="932" y="203" class="s">map_data (app-only: Location + TimeSeries, SAS)</text>
+  <text x="932" y="219" class="s">list / search / get_document; import_documents</text>
+  <text x="932" y="235" class="s">publish_well_record; widget ui://explore/map.html</text>
+  <text x="932" y="251" class="s">ingest queue worker: read, identify, check,</text>
+  <text x="932" y="267" class="s">describe figures, embed, index</text>
+  <rect x="922" y="288" width="326" height="66" rx="6" class="ms"/>
+  <text x="932" y="308" class="h">Storage (managed identity)</text>
+  <text x="932" y="325" class="s">tables wellactions, documents, wellrecords;</text>
+  <text x="932" y="340" class="s">blobs inbox, documents, readings, figures; queue</text>
+
+  <!-- Data services -->
+  <rect x="620" y="400" width="300" height="150" rx="8" class="msz"/>
+  <text x="632" y="422" class="z" fill="#0d47a1">AI services</text>
+  <rect x="632" y="432" width="276" height="50" rx="6" class="ms"/>
+  <text x="642" y="452" class="h">Document Intelligence</text>
+  <text x="642" y="469" class="s">prebuilt-layout: text, tables, figures</text>
+  <rect x="632" y="490" width="276" height="50" rx="6" class="ms"/>
+  <text x="642" y="510" class="h">AI Search (Free)</text>
+  <text x="642" y="527" class="s">hybrid search over passages</text>
+
+  <rect x="950" y="400" width="310" height="66" rx="8" class="msz"/>
+  <text x="962" y="422" class="h" fill="#0d47a1">Azure Maps (Gen2)</text>
+  <text x="962" y="439" class="s">tiles for the widget, through a 30-minute</text>
+  <text x="962" y="454" class="s">SAS token the Function mints</text>
+  <rect x="950" y="484" width="310" height="66" rx="8" class="ext"/>
+  <text x="962" y="506" class="h">Public data</text>
+  <text x="962" y="523" class="s">USGS earthquakes (live); RRC open data and</text>
+  <text x="962" y="538" class="s">documents; a fictional operator's wells</text>
+
+  <!-- arrows -->
+  <path class="l" d="M218,224 L284,172"/>
+  <circle cx="250" cy="198" r="9" fill="#333"/><text x="246.5" y="202.5" class="n">1</text>
+  <path class="l" d="M350,210 L350,222"/>
+  <circle cx="334" cy="216" r="9" fill="#333"/><text x="330.5" y="220.5" class="n">2</text>
+  <path class="l" d="M576,248 L600,248 L600,300 L900,300 L900,190 L922,190"/>
+  <circle cx="750" cy="300" r="9" fill="#333"/><text x="746.5" y="304.5" class="n">3</text>
+  <text x="664" y="290" class="s">direct, with the mcp_extension key</text>
+  <path class="lo" d="M576,236 L606,236 L606,170 L620,170"/>
+  <path class="lo" d="M880,170 L922,170"/>
+  <path class="l" d="M1085,276 L1085,288"/>
+  <path class="l" d="M1000,370 L1000,384 L880,384 L880,400"/>
+  <circle cx="940" cy="384" r="9" fill="#333"/><text x="936.5" y="388.5" class="n">4</text>
+  <path class="l" d="M1160,370 L1160,400"/>
+  <path class="l" d="M1210,370 L1210,484"/>
+  <path class="l" d="M218,300 L240,300 L240,580 L1100,580 L1100,466"/>
+  <circle cx="660" cy="580" r="9" fill="#333"/><text x="656.5" y="584.5" class="n">M</text>
+  <text x="250" y="598" class="s">the widget's map tiles and map_data, from the viewer (or any MCP Apps host)</text>
+
+  <!-- legend -->
+  <rect x="20" y="630" width="1240" height="170" rx="8" fill="#fafafa" stroke="#ddd"/>
+  <text x="34" y="652" class="z">Legend</text>
+  <rect x="34" y="664" width="22" height="14" class="ms"/><text x="64" y="676">Microsoft standard service or platform feature (we only configure it)</text>
+  <rect x="34" y="686" width="22" height="14" class="ours"/><text x="64" y="698">Ours: demo code and content (Function, agents, scripts, question sets, widget, viewer)</text>
+  <rect x="34" y="708" width="22" height="14" class="ext"/><text x="64" y="720">Outside Azure: your machine, public data</text>
+  <rect x="34" y="730" width="22" height="14" class="opt"/><text x="64" y="742">Optional, not in this repo: a gateway put in front of the tools through the hook</text>
+  <text x="640" y="676" class="s">1 the operator asks · 2 the agent reasons and picks a tool</text>
+  <text x="640" y="692" class="s">3 Foundry calls the MCP server through its connection (or through a gateway, while one is on)</text>
+  <text x="640" y="708" class="s">4 the tool reads its data: storage, documents and search, maps, public sources</text>
+  <text x="640" y="724" class="s">An action waits for the user's approval in Foundry before it runs.</text>
+  <text x="640" y="740" class="s">M the map: the host renders the widget, which fetches map_data and Azure Maps tiles itself.</text>
+</svg>

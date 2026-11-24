@@ -1,0 +1,13 @@
+node_modules
+dist
+__azurite*
+__blobstorage__
+__queuestorage__
+.azurite
+.azurite
+.deploy
+local/
+*.pem
+.env
+docs/runs/
+__pycache__/

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore map</title>
+<!-- Azure Maps web SDK v3, from Microsoft's CDN (allowed by the resource's CSP: atlas.microsoft.com). -->
+<link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
+<script src="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.js"></script>
+<style>
+  :root { --bg:#ffffff; --fg:#1d232b; --muted:#5f6b7a; --line:#d9dee5; --panel:#f6f8fa; --accent:#0b6bcb; --quake:#d1495b; --well:#2e7d32; --win:rgba(11,107,203,.14); --winedge:#0b6bcb; }
+  :root[data-theme="dark"] { --bg:#15191e; --fg:#e8ecf1; --muted:#9aa6b4; --line:#2c333c; --panel:#1c2128; --accent:#5aa9ff; --quake:#ff6b7d; --well:#6cc070; --win:rgba(90,169,255,.18); --winedge:#5aa9ff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.4 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
+  #app { display:flex; flex-direction:column; height:560px; border-radius:8px; overflow:hidden; }
+  header { padding:10px 12px 8px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:15px; font-weight:600; }
+  header .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+  #map { flex:1; position:relative; min-height:300px; }
+  #nomap { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); background:var(--panel); }
+  .legend { max-width:calc(100% - 20px); position:absolute; left:10px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:2; }
+  .legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin:0 4px 0 8px; vertical-align:-1px; }
+  .legend i:first-child { margin-left:0; }
+  footer { border-top:1px solid var(--line); background:var(--panel); padding:8px 12px 10px; }
+  .row { display:flex; align-items:center; gap:6px 8px; flex-wrap:wrap; }
+  #winlabel { white-space:nowrap; }
+  .spans { display:flex; gap:4px; margin-left:auto; }
+  .row .grow { flex:1; }
+  button { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:5px; padding:2px 8px; cursor:pointer; }
+  button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+  #winlabel { font-weight:600; }
+  #stats { color:var(--muted); font-size:12px; margin-top:2px; min-height:16px; }
+  #track { position:relative; height:64px; margin-top:6px; user-select:none; touch-action:none; }
+  #track canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #win { position:absolute; top:0; bottom:0; background:var(--win); border-left:2px solid var(--winedge); border-right:2px solid var(--winedge); cursor:grab; }
+  #win:active { cursor:grabbing; }
+  #win .h { position:absolute; top:0; bottom:0; width:12px; cursor:ew-resize; }
+  #win .h.l { left:-7px; } #win .h.r { right:-7px; }
+  #win .h::after { content:""; position:absolute; top:22px; left:4px; width:4px; height:20px; border-radius:2px; background:var(--winedge); }
+  .ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:2px; }
+  .src { color:var(--muted); font-size:11px; margin-top:4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1 id="title">Waiting for show_map…</h1>
+    <div class="sub" id="subtitle"></div>
+  </header>
+  <div id="map">
+    <div id="nomap"></div>
+    <div class="legend"><i style="background:var(--well)"></i>well (size: injection in window) <i style="background:var(--quake)"></i>earthquake (size: magnitude) <i style="background:#999"></i>shut in</div>
+  </div>
+  <footer>
+    <div class="row">
+      <button id="play" title="Play the window forward">▶</button>
+      <span id="winlabel">—</span>
+      <span class="spans"><button data-span="1">1M</button><button data-span="3">3M</button><button data-span="6">6M</button><button data-span="0">All</button></span>
+    </div>
+    <div id="stats"></div>
+    <div id="track" aria-label="Time window: drag to move, drag an edge to resize">
+      <canvas id="hist"></canvas>
+      <div id="win" role="slider" tabindex="0"><div class="h l"></div><div class="h r"></div></div>
+    </div>
+    <div class="ticks"><span id="t0"></span><span id="tmid"></span><span id="t1"></span></div>
+    <div class="src" id="sources"></div>
+  </footer>
+</div>
+<script type="module" src="./src/map-app.ts"></script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+/**
+ * Import one document: read it, identify it, check its facts, and index its passages.
+ *
+ * Runs in the queue worker (src/functions/documents.ts), one document per message, so a long well
+ * record never has to finish inside a tool call. Re-importing the same file (same sha256) replaces
+ * its record and passages rather than duplicating them.
+ *
+ * Figures (figures.ts): the import keeps the reader's raw output and each figure's crop, and lists
+ * the figures unclassified. describeFigures is a second queue message, so a slow vision pass never
+ * holds up an import, and it re-runs from the saved reading without paying for another read.
+ */
+
+import { createHash } from 'node:crypto';
+import truthFile from '../../corpus/truth.json';
+import { analyzeLayout, chatJson, deleteDocumentPassages, embed, figureImage, LAYOUT_API, upsertPassages } from './azure-ai';
+import { DocumentRecord, embeddingText, extractFacts, identifyForm, identifyWell, mentionedWells, PermitTruth, toPassages } from './documents';
+import { fileDocument, getBlob, getFigures, getReading, getRecord, readInbox, saveFigureImage, saveFigures, saveReading, saveRecord } from './doc-store';
+import { applyDescription, describeMessages, documentTops, figureCandidates, figureKey, FigureRecord, figurePassages, parseDescription } from './figures';
+import { shrinkPng } from './png';
+import { BASE } from './wells';
+
+interface TruthWell { well_id: string; api_no: string; uic_no: string; permit: PermitTruth | null }
+const corpus = (truthFile as { wells: TruthWell[] }).wells;
+
+/** Every demo well can be identified, not only the 20 in the truth file; the truth file adds checks. */
+const known = BASE.map((w) => ({ well_id: w.well_id, api_no: w.rrc.api_no, uic_no: w.rrc.uic_number }));
+
+/**
+ * `reuseReading`: if this file (same sha256) was read before, use the saved reading and its figure
+ * crops instead of paying for another read. For re-running the extractor and figure step.
+ */
+export async function importDocument(name: string, log: (m: string) => void = () => {}, opts: { reuseReading?: boolean } = {}): Promise<DocumentRecord> {
+  const pdf = await readInbox(name);
+  const sha256 = createHash('sha256').update(pdf).digest('hex');
+  const docId = sha256.slice(0, 16);
+  const saved = opts.reuseReading ? await getReading(docId) : null;
+  log(`${name}: ${pdf.length} bytes, doc ${docId}; ${saved ? 'using the saved reading' : 'reading'}`);
+  const { result: reading, resultId } = saved ? { result: saved, resultId: '' } : await analyzeLayout(pdf);
+  if (!saved) await saveReading(docId, reading);
+  const firstPages = reading.pages.slice(0, 2).flatMap((p) => (p.lines ?? []).map((l) => l.content)).join('\n');
+  const allText = reading.pages.flatMap((p) => (p.lines ?? []).map((l) => l.content)).join('\n');
+  const form = identifyForm(firstPages);
+  const well = identifyWell(allText, known, form);
+  const mentioned = mentionedWells(allText, known).map((m) => m.well.well_id);
+  const truth = corpus.find((w) => w.well_id === well?.well_id)?.permit ?? null;
+  const base = well ? BASE.find((b) => b.well_id === well.well_id) : undefined;
+  const facts = extractFacts(reading, form, truth);
+  const passages = toPassages(reading, { doc_id: docId, well_id: well?.well_id ?? null, form, source_name: name }, known);
+  const figures = await keepFigures(docId, resultId, figureCandidates(reading), log, saved ? await getFigures(docId) : null);
+  // Figures described before (a re-import from the saved reading) keep their passages and tops.
+  passages.push(...figurePassages(figures, { doc_id: docId, well_id: well?.well_id ?? null, form, source_name: name }, known));
+  log(`${name}: ${reading.pages.length} pages, ${form}, ${well?.well_id ?? `no single well (${mentioned.length} named)`}, ${facts.length} facts, ${passages.length} passages, ${figures.length} figures; indexing`);
+
+  await deleteDocumentPassages(docId);
+  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)));
+
+  const record: DocumentRecord = {
+    doc_id: docId, sha256, source_name: name, pages: reading.pages.length, form,
+    well_id: well?.well_id ?? null, api_no: well?.api_no ?? null, uic_no: well?.uic_no ?? null,
+    location: base ? { type: 'Point', coordinates: [base.longitude, base.latitude] } : null,
+    wells_mentioned: mentioned,
+    facts, passages: passages.length, imported_at: new Date().toISOString(), reader: `prebuilt-layout ${LAYOUT_API}`,
+    figures: figures.length, tops: documentTops(figures, { doc_id: docId, well_id: well?.well_id ?? null }),
+  };
+  await saveRecord(record);
+  await fileDocument(name, docId, pdf);
+  log(`${name}: imported as ${docId}`);
+  return record;
+}
+
+/**
+ * Store each reader figure's crop (the reader keeps it for 24 hours) and the figure list. With a
+ * saved reading there is no new crop: the earlier ones are kept.
+ */
+async function keepFigures(docId: string, resultId: string, figs: FigureRecord[], log: (m: string) => void, before: FigureRecord[] | null = null): Promise<FigureRecord[]> {
+  for (const f of figs) {
+    if (before) {
+      // Same reading, same figure: keep its crop and any description it already has.
+      const b = before.find((x) => x.id === f.id);
+      if (b) Object.assign(f, { image: b.image, kind: b.kind, description: b.description, labels: b.labels, tops: b.tops, described: b.described });
+      continue;
+    }
+    if (f.found_by !== 'reader' || !resultId) continue;
+    try { f.image = await saveFigureImage(docId, figureKey(f.id), await figureImage(resultId, f.id)); } catch (err) { log(`figure ${f.id}: no crop (${(err as Error).message.slice(0, 120)})`); }
+  }
+  await saveFigures(docId, figs);
+  return figs;
+}
+
+/** Figures smaller than this (square inches) are logos and marks: not worth a vision call. */
+const MIN_FIGURE_AREA = 1;
+/** At most this many vision calls a document, so one long file can't run up the bill. */
+export const MAX_DESCRIBE = 40;
+
+/**
+ * Describe a document's figures: one vision call each, values checked against the reader's text,
+ * then figure passages indexed and formation tops added to the record. Only unclassified figures
+ * are sent unless `force`; `only` limits it to some figure ids.
+ */
+export async function describeFigures(docId: string, opts: { force?: boolean; only?: string[] } = {}, log: (m: string) => void = () => {}): Promise<{ described: number; skipped: number; tokens: number }> {
+  const record = await getRecord(docId);
+  const figs = await getFigures(docId);
+  if (!record || !figs) throw new Error(`no record or figures for ${docId}`);
+  let described = 0, skipped = 0, tokens = 0;
+  for (let i = 0; i < figs.length; i++) {
+    const f = figs[i];
+    if (opts.only && !opts.only.includes(f.id)) continue;
+    if (f.kind !== 'unclassified' && !opts.force) continue;
+    const area = (f.box.x1 - f.box.x0) * (f.box.y1 - f.box.y0);
+    if (area < MIN_FIGURE_AREA) { figs[i] = { ...f, kind: 'other', described: { model: 'skipped: small', at: new Date().toISOString(), with_image: false } }; skipped++; continue; }
+    if (described >= MAX_DESCRIBE) { skipped++; continue; }
+    const crop = f.image ? await getBlob(f.image).catch(() => null) : null;
+    const png = crop && crop.length > 3_000_000 ? shrinkPng(crop) : crop;
+    const answer = await chatJson(describeMessages(f, png ? `data:image/png;base64,${png.toString('base64')}` : null));
+    figs[i] = applyDescription(f, parseDescription(answer.text), { model: answer.model, at: new Date().toISOString(), with_image: !!png });
+    described++; tokens += answer.tokens;
+    log(`figure ${f.id} p${f.page}: ${figs[i].kind}, ${figs[i].labels?.length ?? 0} labels, ${figs[i].tops?.length ?? 0} tops, ${answer.tokens} tokens`);
+  }
+  await saveFigures(docId, figs);
+  const passages = figurePassages(figs, record, known);
+  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)));
+  await saveRecord({ ...record, figures: figs.length, tops: documentTops(figs, record) });
+  log(`${docId}: ${described} figures described, ${skipped} skipped, ${passages.length} figure passages, ${tokens} tokens`);
+  return { described, skipped, tokens };
+}

@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Part A: provision the whole Explore-on-Foundry demo and publish the MCP server.
+# Microsoft services only. An MCP gateway can be put in front of the tools later (docs/gateway-hook.md).
+# Safe to re-run: Bicep deployments are incremental, and publish replaces the package.
+# Run ./scripts/check.sh first on a new subscription.
+#
+#   ./scripts/up.sh            provision + build + publish + smoke test
+#   ./scripts/up.sh --no-smoke skip the smoke test at the end
+source "$(dirname "$0")/_common.sh"
+
+SMOKE=1
+[[ "${1:-}" == "--no-smoke" ]] && SMOKE=0
+
+step "Checking tools"
+need node "Install with: brew install node"
+need npm  "Install with: brew install node"
+FUNC=$(find_func); ok "func: $FUNC"
+use_subscription
+
+step "Registering resource providers (no cost)"
+for p in Microsoft.Web Microsoft.Storage Microsoft.Insights Microsoft.OperationalInsights Microsoft.CognitiveServices Microsoft.Consumption; do
+  state=$(az provider show -n "$p" --query registrationState -o tsv)
+  if [[ "$state" != "Registered" ]]; then az provider register -n "$p" --wait; fi
+  ok "$p"
+done
+
+step "Resource group $RG in $LOCATION"
+# Names carry a per-build id, stored as the group's buildId tag. A re-run on a live
+# group keeps its id, so its names. A new group (after down.sh) gets a new id, so
+# the Foundry account never reuses a purged name (see notes, Phase 1 log, point 9).
+# A live group from before build ids existed has no tag and keeps its old names.
+if [[ "$(az group exists -n "$RG")" == "true" ]]; then
+  BUILD_ID=$(az group show -n "$RG" --query "tags.buildId" -o tsv 2>/dev/null || true)
+  [[ "$BUILD_ID" == "None" ]] && BUILD_ID=""
+else
+  BUILD_ID=$(date -u +%y%m%d%H%M%S)
+fi
+az group create -n "$RG" -l "$LOCATION" --tags "${TAGS[@]}" ${BUILD_ID:+buildId=$BUILD_ID} -o none
+ok "$RG (build id: ${BUILD_ID:-none, original names})"
+save_settings
+
+step "Deploying infra/main.bicep (Function app, Foundry account, project, model, budget)"
+mkdir -p "$STATE_DIR"
+USER_ID=$(az ad signed-in-user show --query id -o tsv 2>/dev/null || true)
+[[ -z "$USER_ID" ]] && warn "couldn't read your user id; skipping the Foundry User role assignment"
+# While an MCP gateway is on (docs/gateway-hook.md), the project allows MCP only at the gateway.
+ALLOWED_MCP=""
+if [[ -f "$STATE_DIR/mcp-gateway/on" && -f "$STATE_DIR/mcp-gateway/gateway.json" ]]; then
+  ALLOWED_MCP=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$STATE_DIR/mcp-gateway/gateway.json")
+  ok "an MCP gateway is on: toolControls allows only $ALLOWED_MCP"
+fi
+deploy_main() {
+  az deployment group create -g "$RG" -n explore-demo \
+    -f "$PROJECT_DIR/infra/main.bicep" \
+    -p "$PROJECT_DIR/infra/main.bicepparam" \
+    -p userPrincipalId="$USER_ID" buildId="$BUILD_ID" allowedMcpServerUrl="$ALLOWED_MCP" \
+    --query properties.outputs -o json > "$OUTPUTS" 2> "$STATE_DIR/deploy.err"
+}
+# ARM sometimes refuses a brand-new Function app's identity with "Conflict ...
+# pending delete" (seen 2026-11-18 on a name that had never existed). One retry fixes it.
+if ! deploy_main; then
+  if grep -q 'pending delete\|FailedIdentityOperation' "$STATE_DIR/deploy.err"; then
+    warn "ARM identity conflict on a new resource; retrying the deployment in 60s"
+    sleep 60
+    deploy_main || { cat "$STATE_DIR/deploy.err"; die "infra deployment failed twice"; }
+  else
+    cat "$STATE_DIR/deploy.err"; die "infra deployment failed"
+  fi
+fi
+APP=$(output functionAppName)
+ok "function app: $APP"
+ok "foundry:      $(output foundryAccountName) / project $(output foundryProjectName) / model $(output modelDeploymentName)"
+
+step "Building and testing the MCP server"
+cd "$PROJECT_DIR"
+npm ci --no-audit --no-fund --silent
+npm test --silent >/dev/null 2>&1 || { npm test; die "unit tests failed"; }
+ok "build and unit tests"
+
+step "Staging a production-only package"
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+cp host.json package.json package-lock.json .funcignore "$STAGE/"
+# Tells Core Tools the worker runtime; .funcignore keeps it out of the upload.
+printf '{"IsEncrypted":false,"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}\n' > "$STAGE/local.settings.json"
+mkdir -p "$STAGE/dist" && cp -R dist/src dist/data dist/widget dist/corpus "$STAGE/dist/"   # dist/data: RRC well sample; dist/widget: map widget; dist/corpus: the regulator data facts are checked against
+(cd "$STAGE" && npm ci --omit=dev --no-audit --no-fund --silent)
+ok "staged $(du -sh "$STAGE" | cut -f1) (no TypeScript, Azurite or tests)"
+
+step "Publishing to $APP"
+# A fresh app's managed identity can take a few minutes to get its storage roles,
+# so the first publish may fail. Retry rather than fail the whole run.
+for attempt in 1 2 3 4 5 6; do
+  if (cd "$STAGE" && "$FUNC" azure functionapp publish "$APP" --no-build > "$STATE_DIR/publish.log" 2>&1); then
+    ok "published (attempt $attempt)"; break
+  fi
+  # Locked to the gateway: func's post-deploy health check is refused by the IP restriction (403),
+  # so it exits non-zero after a deployment that succeeded.
+  if [[ -n "$ALLOWED_MCP" ]] && grep -q "Deployment was successful" "$STATE_DIR/publish.log"; then
+    ok "published (attempt $attempt; func's health check is refused by the gateway-only lock, as expected)"; break
+  fi
+  [[ $attempt == 6 ]] && { tail -20 "$STATE_DIR/publish.log"; die "publish failed; full log in .deploy/publish.log"; }
+  warn "publish attempt $attempt failed; waiting 30s for role assignments to propagate"
+  sleep 30
+done
+
+step "Waiting for the MCP endpoint"
+for i in $(seq 1 30); do
+  KEY=$(az functionapp keys list -g "$RG" -n "$APP" --query "systemKeys.mcp_extension" -o tsv 2>/dev/null || true)
+  if [[ -n "$KEY" && "$KEY" != "None" ]]; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$(output mcpEndpoint)" \
+      -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+      -H "x-functions-key: $KEY" \
+      -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"up.sh","version":"1"}}}' || true)
+    [[ "$code" == "200" ]] && { ok "endpoint answering"; break; }
+    # Locked to the gateway: the Function refuses this laptop by IP (403), which means it is up.
+    [[ "$code" == "403" && -n "$ALLOWED_MCP" ]] && { ok "endpoint up (403 here: locked to the gateway's IP)"; break; }
+  fi
+  [[ $i == 30 ]] && die "endpoint not ready after 5 minutes"
+  sleep 10
+done
+
+if [[ -n "$ALLOWED_MCP" ]]; then
+  step "Direct connection explore-mcp: retired while an MCP gateway is on (turning the gateway off restores it)"
+else
+step "Connecting the Foundry project to the MCP server"
+connect_direct "$KEY"
+fi
+
+step "Document search index"
+node "$PROJECT_DIR/scripts/search-index.mjs" > "$STATE_DIR/search-index.log" 2>&1 \
+  || { cat "$STATE_DIR/search-index.log"; die "couldn't create the search index"; }
+ok "$(cat "$STATE_DIR/search-index.log")"
+
+step "Foundry agents"
+# The agent service can lag a new project by minutes, and the Foundry User role
+# can take a minute to apply. Fails with a clear message after 15 minutes.
+node "$PROJECT_DIR/scripts/agent.mjs" wait 15 > "$STATE_DIR/agent-wait.log" 2>&1 \
+  || { cat "$STATE_DIR/agent-wait.log"; die "Foundry's agent service never saw the project"; }
+ok "$(cat "$STATE_DIR/agent-wait.log")"
+# A fresh role assignment can take a minute or two to reach the Foundry data plane.
+for attempt in 1 2 3 4 5 6; do
+  if node "$PROJECT_DIR/scripts/agent.mjs" deploy > "$STATE_DIR/agent.log" 2>&1; then ok "$(cat "$STATE_DIR/agent.log")"; break; fi
+  [[ $attempt == 6 ]] && { cat "$STATE_DIR/agent.log"; die "agent deploy failed"; }
+  warn "agent deploy attempt $attempt failed; waiting 30s for the Foundry User role to propagate"
+  sleep 30
+done
+
+if [[ $SMOKE == 1 ]]; then
+  "$PROJECT_DIR/scripts/smoke.sh"
+fi
+
+step "Ready"
+cat <<EOF
+  MCP endpoint:      $(output mcpEndpoint)
+  Foundry project:   $(output foundryProjectEndpoint)
+  Model deployment:  $(output modelDeploymentName)
+  Portal:            https://ai.azure.com  (project "$(output foundryProjectName)")
+
+  The endpoint needs the mcp_extension key. Read it with:
+    az functionapp keys list -g $RG -n $APP --query systemKeys.mcp_extension -o tsv
+
+  Tear everything down with:  ./scripts/down.sh --confirm
+EOF

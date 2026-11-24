@@ -1,0 +1,29 @@
+{
+  "name": "explore-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Oil and gas operations advisors (seismic, operator wells) as MCP tools on Azure Functions, for learning Foundry",
+  "main": "dist/src/index.js",
+  "scripts": {
+    "build": "tsc && npm run build:widget",
+    "build:widget": "cd widget && ([ -d node_modules ] || npm ci --no-audit --no-fund --silent) && npx vite build --logLevel warn && mkdir -p ../dist/widget && cp dist/index.html ../dist/widget/map.html",
+    "clean": "rm -rf dist",
+    "prestart": "npm run clean && npm run build",
+    "start": "func start",
+    "test": "tsc && node --test 'dist/test/*.test.js'",
+    "azurite": "azurite --silent --skipApiVersionCheck --location .azurite"
+  },
+  "dependencies": {
+    "@azure/data-tables": "^13.3.2",
+    "@azure/functions": "^4.13.0",
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "azurite": "^3.38.0",
+    "typescript": "^5.6.0",
+    "@types/pngjs": "6.0.5"
+  }
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore viewer</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#ffffff; --fg:#1d232b; --muted:#5f6b7a; --line:#d9dee5; --accent:#0b6bcb; --held:#b26a00; --bad:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
+  .top { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .top h1 { font-size:16px; margin:0 8px 0 0; }
+  .top .muted { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns:minmax(300px, 420px) 1fr; gap:16px; padding:16px; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  .chat { background:var(--card); border:1px solid var(--line); border-radius:8px; display:flex; flex-direction:column; min-height:600px; }
+  #log { flex:1; overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  .msg { padding:8px 10px; border-radius:8px; white-space:pre-wrap; }
+  .msg.you { background:#e8f1fb; align-self:flex-end; max-width:90%; }
+  .msg.agent { background:#f6f8fa; border:1px solid var(--line); }
+  .trace { font:12px ui-monospace,Menlo,monospace; color:var(--muted); margin-top:6px; white-space:pre-wrap; }
+  .trace .held { color:var(--held); } .trace .bad { color:var(--bad); }
+  form { display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); }
+  input[type=text] { flex:1; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+  button, select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); cursor:pointer; }
+  .examples { padding:0 10px 10px; display:flex; flex-wrap:wrap; gap:6px; }
+  .examples button { font-size:12px; color:var(--accent); }
+  .mapcard { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px; min-height:600px; }
+  .mapcard .muted { color:var(--muted); font-size:12px; margin:2px 2px 8px; }
+  iframe { width:100%; height:560px; border:0; border-radius:8px; background:#fff; }
+  #empty { color:var(--muted); padding:40px 16px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Explore viewer</h1>
+  <label class="muted">Agent <select id="agent"></select></label>
+  <span class="muted" id="via"></span>
+  <button id="reset" title="Start a new conversation">New conversation</button>
+</div>
+<main>
+  <section class="chat">
+    <div id="log"></div>
+    <div class="examples">
+      <button>Show me SWD-014 and the earthquakes around it over the last year.</button>
+      <button>Map the wells within 30 km of Pecos and the M2.5+ quakes in the last 6 months.</button>
+      <button>Cut SWD-014's injection by 50%.</button>
+    </div>
+    <form id="ask"><input type="text" id="q" placeholder="Ask the operator advisor…" autocomplete="off"><button>Ask</button></form>
+  </section>
+  <section class="mapcard">
+    <div class="muted" id="mapnote">The map appears here when the agent calls show_map.</div>
+    <div id="empty">No map yet.</div>
+    <div id="frame"></div>
+  </section>
+</main>
+<script>
+// A minimal MCP Apps host (spec 2026-01-26): the widget runs in a frame on another origin and
+// talks JSON-RPC over postMessage. We answer ui/initialize, wait for ui/notifications/initialized,
+// then send the tool's input and result.
+const SANDBOX = '__SANDBOX__';
+const $ = (id) => document.getElementById(id);
+let frame = null, pending = null;
+
+window.addEventListener('message', (e) => {
+  if (!frame || e.source !== frame.contentWindow || e.origin !== SANDBOX) return;
+  const m = e.data || {};
+  const reply = (result) => frame.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, result }, SANDBOX);
+  const send = (method, params) => frame.contentWindow.postMessage({ jsonrpc: '2.0', method, params }, SANDBOX);
+  if (m.method === 'ui/initialize') {
+    reply({ protocolVersion: '2026-01-26', hostCapabilities: {}, hostInfo: { name: 'explore-viewer', version: '0.1.0' },
+            hostContext: { theme: 'light', displayMode: 'inline', platform: 'web' } });
+  } else if (m.method === 'ui/notifications/initialized' && pending) {
+    send('ui/notifications/tool-input', { arguments: pending.args });
+    send('ui/notifications/tool-result', pending.result);
+  } else if (m.method === 'tools/call') {
+    // The widget asks for map_data; the server proxies it as viewer-mcp (through the MCP gateway while one is on).
+    fetch('/api/tool', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(m.params) })
+      .then((r) => r.json())
+      .then((r) => {
+        $('mapnote').textContent = `Widget fetched map_data via ${r.via ?? 'the server'}${r.error ? ': refused' : ''}.`;
+        frame.contentWindow.postMessage(r.error ? { jsonrpc: '2.0', id: m.id, error: r.error } : { jsonrpc: '2.0', id: m.id, result: r.result }, SANDBOX);
+      });
+  } else if (m.method === 'ui/notifications/size-changed' && m.params?.height) {
+    frame.style.height = Math.max(420, Math.min(900, Math.ceil(m.params.height))) + 'px';
+  } else if (m.id !== undefined && m.method) {
+    frame.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${m.method} is not supported by this host` } }, SANDBOX);
+  }
+});
+
+async function showMap(call) {
+  // Foundry gives us show_map's arguments and its text output; that is the tool result the widget gets.
+  const args = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.arguments;
+  pending = { args, result: { content: [{ type: 'text', text: call.output }], structuredContent: { kind: 'explore.map_ref', arguments: args } } };
+  $('empty').style.display = 'none';
+  $('mapnote').textContent = 'Loading the widget…';
+  $('frame').innerHTML = '';
+  frame = document.createElement('iframe');
+  frame.title = 'Map';
+  frame.sandbox = 'allow-scripts allow-same-origin';
+  frame.src = `${SANDBOX}/widget?t=${Date.now()}`;
+  $('frame').appendChild(frame);
+}
+
+function add(cls, text) { const d = document.createElement('div'); d.className = `msg ${cls}`; d.textContent = text; $('log').appendChild(d); $('log').scrollTop = 1e9; return d; }
+
+async function ask(q) {
+  add('you', q);
+  const wait = add('agent', '…');
+  try {
+    const r = await (await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: q }) })).json();
+    if (r.error) { wait.textContent = `Error: ${r.error}`; return; }
+    wait.textContent = r.answer || '(no answer)';
+    const t = document.createElement('div'); t.className = 'trace';
+    const lines = r.calls.map((c) => {
+      const out = c.error || c.output;
+      const cls = /held|require_approval|approval id/i.test(out) ? 'held' : (c.error || /deny|refused|F-[A-Z]/.test(out)) ? 'bad' : '';
+      return `<span class="${cls}">${c.name} ${c.arguments}${cls ? ' → ' + (c.error ? c.error : out).split('\n')[0].slice(0, 140) : ''}</span>`;
+    });
+    t.innerHTML = lines.join('\n') + `\n${r.agent} · ${r.ms} ms · ${r.tokens ?? '?'} tokens`;
+    wait.appendChild(t);
+    if (r.map) await showMap(r.map);
+  } catch (err) { wait.textContent = `Error: ${err.message}`; }
+}
+
+$('ask').addEventListener('submit', (e) => { e.preventDefault(); const q = $('q').value.trim(); if (q) { $('q').value = ''; ask(q); } });
+document.querySelectorAll('.examples button').forEach((b) => b.addEventListener('click', () => ask(b.textContent)));
+$('reset').addEventListener('click', async () => { await fetch('/api/reset', { method: 'POST' }); $('log').innerHTML = ''; });
+$('agent').addEventListener('change', async (e) => { await fetch('/api/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: e.target.value }) }); $('log').innerHTML = ''; });
+fetch('/api/info').then((r) => r.json()).then((i) => {
+  $('agent').innerHTML = i.agents.map((a) => `<option ${a === i.agent ? 'selected' : ''}>${a}</option>`).join('');
+  $('via').textContent = `MCP for the map: ${i.via}`;
+});
+</script>
+</body>
+</html>
