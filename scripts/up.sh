@@ -57,6 +57,8 @@ deploy_main() {
     -f "$PROJECT_DIR/infra/main.bicep" \
     -p "$PROJECT_DIR/infra/main.bicepparam" \
     -p userPrincipalId="$USER_ID" buildId="$BUILD_ID" allowedMcpServerUrl="$ALLOWED_MCP" entraClientId="$ENTRA_APP_ID" \
+       modelName="$MODEL_NAME" modelVersion="$MODEL_VERSION" modelSku="$MODEL_SKU" modelCapacity="$MODEL_CAPACITY" \
+       budgetAmount="$BUDGET" searchLocation="$SEARCH_LOCATION" searchSku="$SEARCH_SKU" mapsLocation="$MAPS_LOCATION" \
     --query properties.outputs -o json > "$OUTPUTS" 2> "$STATE_DIR/deploy.err"
 }
 # ARM sometimes refuses a brand-new Function app's identity with "Conflict ...

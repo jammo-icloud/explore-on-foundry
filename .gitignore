@@ -11,3 +11,5 @@ local/
 .env
 docs/runs/
 __pycache__/
+demo.env
+*.env.local

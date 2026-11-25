@@ -56,6 +56,10 @@ param docIntelSku string = 'S0'
 @description('Region for AI Search. Free-tier capacity varies by region (eastus2 had none on 2026-11-19).')
 param searchLocation string = 'eastus'
 
+@description('AI Search tier: free (one per subscription) or basic (about $75 a month).')
+@allowed([ 'free', 'basic' ])
+param searchSku string = 'free'
+
 @description('Embeddings model for document search.')
 param embedModel string = 'text-embedding-3-small'
 
@@ -364,7 +368,7 @@ resource search 'Microsoft.Search/searchServices@2024-06-01-preview' = {
   name: 'srch-${namePrefix}-${suffix}'
   location: searchLocation
   tags: tags
-  sku: { name: 'free' } // one per subscription: 50 MB, 3 indexes, vector search included
+  sku: { name: searchSku } // free: one per subscription, 50 MB, 3 indexes, vector search included
   properties: {
     disableLocalAuth: true
     publicNetworkAccess: 'enabled'

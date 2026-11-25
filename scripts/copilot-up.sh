@@ -15,10 +15,13 @@ source "$(dirname "$0")/_common.sh"
 
 [[ -f "$OUTPUTS" ]] || die "No .deploy/outputs.json. Run ./scripts/up.sh first."
 [[ -f "$STATE_DIR/entra.env" ]] || die "No .deploy/entra.env. Run ./scripts/up.sh first (it registers the Entra app)."
-source "$STATE_DIR/entra.env"
+load_settings "$STATE_DIR/entra.env" 'ENTRA_APP_ID'
 COPILOT_ENV="$STATE_DIR/copilot.env"
-[[ -f "$COPILOT_ENV" ]] && source "$COPILOT_ENV"
+load_settings "$COPILOT_ENV" 'TEAMS_APP_ID|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI'
 use_subscription
+need zip "zip builds the app package (it comes with macOS and most Linux; on Windows use WSL)"
+LIC=$(az rest --only-show-errors --method GET --url 'https://graph.microsoft.com/v1.0/me/licenseDetails?$select=skuPartNumber' --query 'value[].skuPartNumber' -o tsv 2>/dev/null || true)
+grep -qi copilot <<<"$LIC" || warn "your account has no Microsoft 365 Copilot licence in this tenant: the package builds, but you can't use the agent until an admin assigns one"
 MCP=$(output mcpEndpoint)
 
 # The app package's own id, made once per build and kept.

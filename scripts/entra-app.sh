@@ -30,7 +30,8 @@ entra_app() {
     ENTRA_APP_ID=$(az ad app list --display-name "$name" --query '[0].appId' -o tsv 2>/dev/null || true)
   fi
   if [[ -z "${ENTRA_APP_ID:-}" || "$ENTRA_APP_ID" == "None" ]]; then
-    ENTRA_APP_ID=$(az ad app create --display-name "$name" --sign-in-audience AzureADMyOrg --query appId -o tsv)
+    ENTRA_APP_ID=$(az ad app create --display-name "$name" --sign-in-audience AzureADMyOrg --query appId -o tsv) \
+      || die "couldn't create the app registration '$name'. You may not be allowed to here: ask an Entra admin for the Application Developer role, or to run ./scripts/up.sh's app step (scripts/entra-app.sh) once for you"
     ok "app registration created: $name"
   else
     ok "app registration: $name"
@@ -41,7 +42,8 @@ entra_app() {
   scope_id=$(az ad app show --id "$ENTRA_APP_ID" --query "api.oauth2PermissionScopes[?value=='user_impersonation'].id | [0]" -o tsv)
   [[ -z "$scope_id" || "$scope_id" == "None" ]] && scope_id=$(python3 -I -c 'import uuid; print(uuid.uuid4())')
   graph_scope=$(az ad sp show --id "$GRAPH_APP" --query "oauth2PermissionScopes[?value=='Files.ReadWrite'].id | [0]" -o tsv)
-  [[ -n "$graph_scope" ]] || die "couldn't look up Microsoft Graph's Files.ReadWrite permission"
+  [[ -n "$graph_scope" ]] || die "couldn't look up Microsoft Graph's Files.ReadWrite permission (is Microsoft Graph's service principal readable in this tenant?)"
+  local fail="couldn't update the app registration (you need to own it, or be an Application Administrator)"
 
   # Two steps: a scope must exist before anything may be pre-authorized for it.
   graph --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$obj" --headers 'Content-Type=application/json' --body "$(python3 -I - "$ENTRA_APP_ID" "$scope_id" "$TEAMS_CONSENT_REDIRECT" "$GRAPH_APP" "$graph_scope" <<'PY'
@@ -61,14 +63,14 @@ print(json.dumps({
   "requiredResourceAccess": [{"resourceAppId": graph, "resourceAccess": [{"id": files, "type": "Scope"}]}],
 }))
 PY
-)"
+)" || die "$fail"
   graph --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$obj" --headers 'Content-Type=application/json' --body "$(python3 -I - "$scope_id" "$AZURE_CLI" "$COPILOT_TOKEN_STORE" <<'PY'
 import json, sys
 scope, *clients = sys.argv[1:]
 print(json.dumps({"api": {"preAuthorizedApplications": [{"appId": c, "delegatedPermissionIds": [scope]} for c in clients]}}))
 PY
-)"
-  az ad sp show --id "$ENTRA_APP_ID" -o none 2>/dev/null || az ad sp create --id "$ENTRA_APP_ID" -o none
+)" || die "$fail"
+  az ad sp show --id "$ENTRA_APP_ID" -o none 2>/dev/null || az ad sp create --id "$ENTRA_APP_ID" -o none || die "couldn't create the app's service principal"
   printf 'ENTRA_APP_ID=%s\n' "$ENTRA_APP_ID" > "$ENTRA_ENV"
   export ENTRA_APP_ID
   ok "api://$ENTRA_APP_ID: scope user_impersonation; Azure CLI and Copilot pre-authorized; Graph Files.ReadWrite (delegated)"
@@ -86,7 +88,7 @@ import json, sys
 tenant, subject = sys.argv[1:3]
 print(json.dumps({"name": "function-obo", "issuer": f"https://login.microsoftonline.com/{tenant}/v2.0", "subject": subject, "audiences": ["api://AzureADTokenExchange"], "description": "The MCP Function's user-assigned identity, for the on-behalf-of exchange to Microsoft Graph."}))
 PY
-)"
+)" || die "couldn't add the federated credential to the app registration (you need to own it, or be an Application Administrator)"
   ok "federated credential: the Function's identity is trusted (no secret)"
 }
 

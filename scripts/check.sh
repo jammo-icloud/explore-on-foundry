@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Part A preflight: can this machine and this subscription run the demo? Creates nothing.
+# Preflight: can this machine, this subscription and this tenant run the demo? Creates nothing.
 #
-#   ./scripts/check.sh                      the signed-in subscription
+#   ./scripts/check.sh                      the settings in demo.env (see demo.env.example)
 #   SUBSCRIPTION=<name or id> RG=… LOCATION=… ./scripts/check.sh
 #
-# Checks: tools, Azure sign-in, the roles up.sh needs, model quota in the region, and the one
-# free AI Search service a subscription may have. Exits 1 if anything would stop up.sh.
+# Checks: tools, Azure sign-in and tenant, the roles up.sh needs, model quota in the region, the
+# one free AI Search service a subscription may have, and, for Microsoft 365 Copilot, your
+# Copilot licence, whether you can register the app and grant its Graph consent. Exits 1 if
+# anything would stop up.sh; Copilot gaps are warnings, with who can fix them.
 source "$(dirname "$0")/_common.sh"
 
 FAIL=0
@@ -41,9 +43,7 @@ else
 fi
 
 step "Model quota in $LOCATION"
-PARAMS="$PROJECT_DIR/infra/main.bicepparam"
-p() { sed -n "s/^param $1 = '\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "$PARAMS"; }
-MODEL=$(p modelName); SKU=$(p modelSku); CAP=$(p modelCapacity)
+MODEL=$MODEL_NAME; SKU=$MODEL_SKU; CAP=$MODEL_CAPACITY
 USAGE=$(az cognitiveservices usage list -l "$LOCATION" -o json 2>/dev/null || echo '[]')
 quota() {  # $1 usage name, $2 capacity needed, $3 label
   python3 -I -c '
@@ -61,19 +61,43 @@ NEW=1; [[ "$(az group exists -n "$RG")" == "true" ]] && NEW=0
 wanted() { (( NEW )) && echo "$1" || echo 0; }
 quota "OpenAI.$SKU.$MODEL" "$(wanted "$CAP")" "$MODEL ($SKU)" || FAIL=1
 quota "OpenAI.DataZoneStandard.text-embedding-3-small" "$(wanted 50)" "text-embedding-3-small (DataZoneStandard)" || FAIL=1
-(( FAIL )) && warn "no quota: pick another region (LOCATION=…), or change the model in infra/main.bicepparam"
+(( FAIL )) && warn "no quota: pick another region (LOCATION in demo.env), or another model (MODEL_NAME, MODEL_SKU)"
 
-step "AI Search (free tier, one per subscription)"
+step "AI Search ($SEARCH_SKU tier)"
+if [[ "$SEARCH_SKU" == "basic" ]]; then ok "Basic: no free-slot limit (about \$75 a month while it exists)"; else
 # az search service list needs a group, so ask Resource Manager across the subscription.
 free=$(az resource list --resource-type Microsoft.Search/searchServices --query "[?sku.name=='free'].[name,resourceGroup]" -o tsv 2>/dev/null || true)
 if [[ -z "$free" ]]; then ok "no free search service yet: up.sh can create one"
 elif awk -v rg="$RG" '$2==rg' <<<"$free" | grep -q .; then ok "this build's: $(awk '{print $1}' <<<"$free")"
-else bad "this subscription already has its free search service ($free); delete it, or use another subscription"; fi
+else bad "this subscription already has its free search service ($free); use another subscription, or SEARCH_SKU=basic in demo.env (about \$75 a month)"; fi
+fi
+
+step "Microsoft 365 Copilot and Entra (tenant $(az account show --query tenantDefaultDomain -o tsv 2>/dev/null))"
+# Read-only Graph calls as you, through the Azure CLI. Gaps here don't stop up.sh (the Azure side
+# works without Copilot); each says who can fix it.
+graph_get() { az rest --only-show-errors --method GET --url "https://graph.microsoft.com/v1.0/$1" -o json 2>/dev/null; }
+LIC=$(graph_get 'me/licenseDetails?$select=skuPartNumber' | python3 -I -c 'import json,sys; print(" ".join(s["skuPartNumber"] for s in json.load(sys.stdin).get("value", [])))' 2>/dev/null || true)
+if grep -qi copilot <<<"$LIC"; then ok "Microsoft 365 Copilot licence: $(tr ' ' '\n' <<<"$LIC" | grep -i copilot | head -1)"
+elif [[ -n "$LIC" ]]; then warn "no Microsoft 365 Copilot licence on your account ($LIC). Ask your Microsoft 365 admin to assign one; the Azure side still works"
+else warn "no Microsoft 365 licences on your account in this tenant: no Copilot here. Use a tenant with Microsoft 365 Copilot (docs/setup-microsoft-365.md)"; fi
+
+ROLES=$(graph_get 'me/memberOf/microsoft.graph.directoryRole?$select=displayName' | python3 -I -c 'import json,sys; print("|".join(r["displayName"] for r in json.load(sys.stdin).get("value", [])))' 2>/dev/null || true)
+CAN_CREATE=$(graph_get 'policies/authorizationPolicy?$select=defaultUserRolePermissions' | python3 -I -c 'import json,sys; d=json.load(sys.stdin); d=d.get("value",[d])[0] if "value" in d else d; print(str(d["defaultUserRolePermissions"]["allowedToCreateApps"]).lower())' 2>/dev/null || true)
+if [[ -f "$STATE_DIR/entra.env" ]]; then ok "app registration: this build's ($(sed -n 's/^ENTRA_APP_ID=//p' "$STATE_DIR/entra.env"))"
+elif [[ "$ROLES" =~ (Global Administrator|Application Administrator|Cloud Application Administrator|Application Developer) ]]; then ok "you can register the app (${BASH_REMATCH[1]})"
+elif [[ "$CAN_CREATE" == "true" ]]; then ok "you can register the app (users may create app registrations here)"
+else bad "you can't create app registrations here. Ask an Entra admin for the Application Developer role, or to run up.sh's app step for you (scripts/entra-app.sh)"; fi
+if [[ "$ROLES" =~ (Global Administrator|Privileged Role Administrator|Cloud Application Administrator|Application Administrator) ]]; then
+  ok "you can grant the Graph consent the SharePoint import needs (${BASH_REMATCH[1]})"
+else
+  warn "you can't grant tenant-wide consent. After up.sh, an Entra admin runs: az ad app permission admin-consent --id <the app id up.sh prints> (Graph Files.ReadWrite, delegated). Without it, SharePoint import fails; the rest works"
+fi
+warn "custom app upload can't be checked from here: in Teams, Apps > Manage your apps should offer 'Upload an app'. If not, a Teams admin allows custom apps for you (an app setup policy)"
 
 step "Result"
 if (( FAIL )); then die "fix the items above, then run ./scripts/up.sh"; fi
 cat <<EOF
   ok  ready for ./scripts/up.sh (about 10 minutes)
-      Resource group $RG in $LOCATION; AI Search in eastus. Costs: pennies an hour idle, a \$20 budget alert.
+      Resource group $RG in $LOCATION; AI Search in $SEARCH_LOCATION. Costs: pennies an hour idle, a \$$BUDGET budget alert.
       Region capacity can still run out mid-deploy ("InsufficientResourcesAvailable"); re-run with another LOCATION.
 EOF

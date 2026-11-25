@@ -31,6 +31,9 @@ Everything is reproducible from this repo, and nothing in Azure is created by ha
 
 ### Before you start
 
+**Setting it up in a new tenant, with Microsoft 365 Copilot?** Follow [docs/setup-microsoft-365.md](docs/setup-microsoft-365.md): what you need, what to ask an admin for, and every step. Your settings go in `demo.env` (copy `demo.env.example`), which is never committed.
+
+
 You need an **Azure subscription where you are Owner**, or Contributor plus Role Based Access Control Administrator, because `up.sh` creates role assignments. Each person uses their own subscription and their own sign-in. Nothing here relies on anyone else's account.
 
 ```bash
