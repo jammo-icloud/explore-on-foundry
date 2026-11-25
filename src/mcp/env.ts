@@ -1,0 +1,40 @@
+// What a tool gets from the request it runs in. The MCP server is built per request (stateless
+// streamable HTTP, src/functions/mcp.ts), so each tool sees this request's log, queue and caller.
+
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { InputError } from '../lib/usgs';
+
+export interface ToolEnv {
+  log(message: string): void;
+  warn(message: string, detail?: unknown): void;
+  error(message: string, detail?: unknown): void;
+  /** Put messages on the ingest queue (the Function's queue output for this request). */
+  enqueue(messages: object[]): void;
+  /** The signed-in user's Entra access token for this server, when App Service authentication passed one. */
+  userToken: string | null;
+  /** Who called, from App Service authentication: a user's name, or an app's client id. */
+  caller: string | null;
+}
+
+// Every tool answers in one text block of JSON, as the Functions MCP extension did, so agents and
+// question sets see the same results.
+export const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+
+/** Run a tool body; an InputError becomes invalid_input, anything else is logged and reported. */
+export async function run(env: ToolEnv, tool: string, fn: () => Promise<unknown>, failure = 'upstream_error'): Promise<CallToolResult> {
+  try {
+    const out = await fn();
+    env.log(`${tool} ok`);
+    return json(out);
+  } catch (err) {
+    if (err instanceof InputError) return json({ error: 'invalid_input', message: err.message });
+    env.error(`${tool} failed`, err);
+    return json({ error: failure, message: (err as Error).message });
+  }
+}
+
+// MCP tool annotations. Copilot skips its confirmation prompt for readOnlyHint tools (after the
+// first connection), and asks before any other.
+export const READ = { readOnlyHint: true, openWorldHint: false } as const;
+export const READ_WORLD = { readOnlyHint: true, openWorldHint: true } as const; // reads a public source (USGS)
+export const ACTION = { readOnlyHint: false, destructiveHint: false, idempotentHint: false } as const;

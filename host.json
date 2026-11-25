@@ -1,12 +1,5 @@
 {
   "version": "2.0",
-  "extensions": {
-    "mcp": {
-      "instructions": "Oil and gas operations tools. Seismic: live USGS earthquake catalog. Wells: Mesquite Basin Operating's saltwater disposal wells (fictional operator, real RRC locations), with read tools and three actions that change a well.",
-      "serverName": "explore-mcp",
-      "serverVersion": "0.1.0"
-    }
-  },
   "logging": {
     "applicationInsights": {
       "samplingSettings": {
@@ -16,7 +9,7 @@
     }
   },
   "extensionBundle": {
-    "id": "Microsoft.Azure.Functions.ExtensionBundle.Preview",
-    "version": "[4.40, 5.0.0)"
+    "id": "Microsoft.Azure.Functions.ExtensionBundle",
+    "version": "[4.*, 5.0.0)"
   }
 }

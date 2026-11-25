@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import truthFile from '../../corpus/truth.json';
 import { analyzeLayout, chatJson, deleteDocumentPassages, embed, figureImage, LAYOUT_API, upsertPassages } from './azure-ai';
 import { DocumentRecord, embeddingText, extractFacts, identifyForm, identifyWell, mentionedWells, PermitTruth, toPassages } from './documents';
-import { fileDocument, getBlob, getFigures, getReading, getRecord, readInbox, saveFigureImage, saveFigures, saveReading, saveRecord } from './doc-store';
+import { fileDocument, getBlob, getFigures, getReading, getRecord, inboxSource, readInbox, saveFigureImage, saveFigures, saveReading, saveRecord } from './doc-store';
 import { applyDescription, describeMessages, documentTops, figureCandidates, figureKey, FigureRecord, figurePassages, parseDescription } from './figures';
 import { shrinkPng } from './png';
 import { BASE } from './wells';
@@ -31,6 +31,7 @@ const known = BASE.map((w) => ({ well_id: w.well_id, api_no: w.rrc.api_no, uic_n
  */
 export async function importDocument(name: string, log: (m: string) => void = () => {}, opts: { reuseReading?: boolean } = {}): Promise<DocumentRecord> {
   const pdf = await readInbox(name);
+  const sourceUrl = await inboxSource(name).catch(() => null);
   const sha256 = createHash('sha256').update(pdf).digest('hex');
   const docId = sha256.slice(0, 16);
   const saved = opts.reuseReading ? await getReading(docId) : null;
@@ -55,7 +56,7 @@ export async function importDocument(name: string, log: (m: string) => void = ()
   if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)));
 
   const record: DocumentRecord = {
-    doc_id: docId, sha256, source_name: name, pages: reading.pages.length, form,
+    doc_id: docId, sha256, source_name: name, source_url: sourceUrl, pages: reading.pages.length, form,
     well_id: well?.well_id ?? null, api_no: well?.api_no ?? null, uic_no: well?.uic_no ?? null,
     location: base ? { type: 'Point', coordinates: [base.longitude, base.latitude] } : null,
     wells_mentioned: mentioned,

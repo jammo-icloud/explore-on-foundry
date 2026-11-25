@@ -1,0 +1,67 @@
+import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import type { ToolEnv } from '../mcp/env';
+import { buildServer, PROFILES } from '../mcp/server';
+import { queueOut } from './documents';
+
+// The MCP endpoint: POST /api/mcp, streamable HTTP without sessions (each request builds its own
+// server), JSON responses. Microsoft 365 Copilot, Foundry agents, our scripts and any other MCP
+// client call it here.
+//
+// Who may call is decided in front of this code, by the Function app's built-in authentication
+// (App Service authentication with Microsoft Entra ID, infra/main.bicep): a caller needs an Entra
+// token for this server, from an allowed client (Copilot, the Foundry project's managed identity,
+// the Azure CLI). Deployed without that authentication, this endpoint refuses everything rather
+// than run open. Locally (Core Tools) there is no authentication.
+
+const deployed = Boolean(process.env.WEBSITE_SITE_NAME);
+const authOn = () => String(process.env.WEBSITE_AUTH_ENABLED ?? '').toLowerCase() === 'true';
+
+function caller(req: HttpRequest): string | null {
+  return req.headers.get('x-ms-client-principal-name') || req.headers.get('x-ms-client-principal-id') || null;
+}
+
+function userToken(req: HttpRequest): string | null {
+  const bearer = req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  return bearer ?? req.headers.get('x-ms-token-aad-access-token') ?? null;
+}
+
+app.http('mcp', {
+  route: 'mcp',
+  methods: ['GET', 'POST', 'DELETE'],
+  authLevel: 'anonymous', // App Service authentication decides, before this code runs
+  extraOutputs: [queueOut],
+  handler: async (req: HttpRequest, c: InvocationContext): Promise<HttpResponseInit> => {
+    if (deployed && !authOn()) {
+      c.error('refused: App Service authentication is not on for this app');
+      return { status: 503, jsonBody: { error: 'authentication_not_configured' } };
+    }
+    if (deployed && !req.headers.get('x-ms-client-principal-id')) return { status: 401, jsonBody: { error: 'unauthenticated' } };
+
+    const queued: object[] = [];
+    const env: ToolEnv = {
+      log: (m) => c.log(m),
+      warn: (m, d) => c.warn(m, d ?? ''),
+      error: (m, d) => c.error(m, d ?? ''),
+      enqueue: (msgs) => { queued.push(...msgs); },
+      userToken: userToken(req),
+      caller: caller(req),
+    };
+    const profile = new URL(req.url).searchParams.get('profile');
+    if (profile && !PROFILES[profile]) return { status: 400, jsonBody: { error: 'unknown_profile', profiles: Object.keys(PROFILES) } };
+    const server = buildServer(env, profile);
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await server.connect(transport);
+    try {
+      const body = req.method === 'POST' ? await req.text() : undefined;
+      const res = await transport.handleRequest(new Request(req.url, { method: req.method, headers: req.headers, body }));
+      if (queued.length) c.extraOutputs.set(queueOut, queued);
+      const headers: Record<string, string> = {};
+      res.headers.forEach((v, k) => { headers[k] = v; });
+      return { status: res.status, headers, body: await res.text() };
+    } finally {
+      await transport.close();
+      await server.close();
+    }
+  },
+});

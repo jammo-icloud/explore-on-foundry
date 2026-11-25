@@ -1,6 +1,7 @@
-# Shared settings and helpers for up.sh, smoke.sh and down.sh. Source, don't run.
+# Shared settings and helpers for the scripts. Source, don't run.
 #
-# Override any of these from the environment, for example:
+# Settings, highest first: the environment; demo.env (or the file DEMO_ENV names); what an earlier
+# run saved in .deploy/settings.env; then defaults. demo.env.example lists every setting.
 #   RG=rg-explore-demo LOCATION=swedencentral ./scripts/up.sh
 
 set -euo pipefail
@@ -10,17 +11,39 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="$PROJECT_DIR/.deploy"
 OUTPUTS="$STATE_DIR/outputs.json"
 SETTINGS="$STATE_DIR/settings.env"   # written by up.sh on its first run, so every later script targets the same build
+DEMO_ENV="${DEMO_ENV:-$PROJECT_DIR/demo.env}"
+SETTING_KEYS='TENANT_ID|SUBSCRIPTION|RG|LOCATION|SEARCH_LOCATION|SEARCH_SKU|MAPS_LOCATION|MODEL_NAME|MODEL_VERSION|MODEL_SKU|MODEL_CAPACITY|BUDGET|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|SHAREPOINT_URL'
 
-# Settings: the environment first, then .deploy/settings.env, then defaults.
-# SUBSCRIPTION has no default: it is whatever `az account show` says, unless you set it.
-if [[ -f "$SETTINGS" ]]; then
-  while IFS='=' read -r k v; do
-    [[ "$k" =~ ^(SUBSCRIPTION|RG|LOCATION)$ && -z "${!k:-}" ]] && printf -v "$k" '%s' "$v"
-  done < "$SETTINGS"
-fi
+# Read KEY=value lines from a file into unset variables. Parsed, never executed: only the keys
+# above, quotes stripped, a " #" comment dropped.
+load_settings() {  # $1 file, $2 keys (a regex alternation)
+  [[ -f "$1" ]] || return 0
+  local k v
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ ^[[:space:]]*([A-Z_]+)=(.*)$ ]] || continue
+    k=${BASH_REMATCH[1]}; v=${BASH_REMATCH[2]}
+    [[ "$k" =~ ^($2)$ ]] || continue
+    v=${v%%[[:space:]]#*}; v=${v%"${v##*[![:space:]]}"}; v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
+    [[ -z "${!k:-}" && -n "$v" ]] && printf -v "$k" '%s' "$v"
+  done < "$1"
+  return 0
+}
+load_settings "$DEMO_ENV" "$SETTING_KEYS"
+load_settings "$SETTINGS" 'SUBSCRIPTION|RG|LOCATION|TENANT_ID'
 : "${RG:=rg-explore-foundry}"
 : "${LOCATION:=eastus2}"
 export RG LOCATION
+
+# The model and the other build parameters: demo.env, else infra/main.bicepparam's values.
+param_default() { sed -n "s/^param $1 = '\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "$PROJECT_DIR/infra/main.bicepparam"; }
+: "${MODEL_NAME:=$(param_default modelName)}"
+: "${MODEL_VERSION:=$(param_default modelVersion)}"
+: "${MODEL_SKU:=$(param_default modelSku)}"
+: "${MODEL_CAPACITY:=$(param_default modelCapacity)}"
+: "${BUDGET:=$(param_default budgetAmount)}"
+: "${SEARCH_LOCATION:=eastus}"
+: "${SEARCH_SKU:=free}"
+: "${MAPS_LOCATION:=eastus}"
 TAGS=(purpose=foundry-demo demo=explore-on-foundry)
 
 if [[ -t 1 ]]; then B=$'\033[1m'; G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; N=$'\033[0m'; else B= G= R= Y= N=; fi
@@ -47,26 +70,37 @@ use_subscription() {
     az account set --subscription "$SUBSCRIPTION" >/dev/null || die "Can't select subscription '$SUBSCRIPTION'. Set SUBSCRIPTION=<name or id>."
   fi
   SUBSCRIPTION=$(az account show --query id -o tsv); export SUBSCRIPTION
-  ok "subscription: $(az account show --query name -o tsv) (resource group $RG, region $LOCATION)"
+  local tenant domain
+  tenant=$(az account show --query tenantId -o tsv); domain=$(az account show --query tenantDefaultDomain -o tsv 2>/dev/null || true)
+  if [[ -n "${TENANT_ID:-}" && "$TENANT_ID" != "$tenant" && "$TENANT_ID" != "$domain" ]]; then
+    die "signed in to tenant ${domain:-$tenant}, but TENANT_ID is $TENANT_ID. Run: az login --tenant $TENANT_ID (then az account set --subscription <one in it>)"
+  fi
+  TENANT_ID=$tenant; export TENANT_ID
+  ok "subscription: $(az account show --query name -o tsv), tenant ${domain:-$tenant} (resource group $RG, region $LOCATION)"
 }
 
 # Remember where this build lives (up.sh calls it once the group exists).
 save_settings() {
   mkdir -p "$STATE_DIR"
-  printf 'SUBSCRIPTION=%s\nRG=%s\nLOCATION=%s\n' "$SUBSCRIPTION" "$RG" "$LOCATION" > "$SETTINGS"
+  printf 'SUBSCRIPTION=%s\nRG=%s\nLOCATION=%s\nTENANT_ID=%s\n' "$SUBSCRIPTION" "$RG" "$LOCATION" "$TENANT_ID" > "$SETTINGS"
 }
 
 output() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["value"])' "$OUTPUTS" "$1"; }
 
-# Foundry's direct connection explore-mcp to the Function (Part A). The mcp_extension key only
-# exists after publish, so this is its own deployment. The key goes in as a secure parameter
-# and is never printed. $1: the key (read from the Function if not given).
+# Foundry's direct connection explore-mcp to the MCP endpoint: Foundry signs in with its managed
+# identity (the Foundry caller identity, infra/main.bicep) for the endpoint's audience. No key.
 connect_direct() {
-  local key="${1:-}"
-  [[ -n "$key" ]] || key=$(az functionapp keys list -g "$RG" -n "$(output functionAppName)" --query systemKeys.mcp_extension -o tsv)
   az deployment group create -g "$RG" -n explore-connection \
     -f "$PROJECT_DIR/infra/connection.bicep" \
     -p foundryAccountName="$(output foundryAccountName)" projectName="$(output foundryProjectName)" \
-       mcpEndpoint="$(output mcpEndpoint)" mcpKey="$key" -o none
-  ok "project connection explore-mcp (header x-functions-key)"
+       mcpEndpoint="$(output mcpEndpoint)" authType=ProjectManagedIdentity audience="$(output mcpAudience)" -o none
+  ok "project connection explore-mcp (Microsoft Entra, project managed identity, audience $(output mcpAudience))"
+}
+
+# An Entra access token for the MCP endpoint, as the signed-in user, through the Azure CLI (a
+# pre-authorized client of the app registration). Printed to stdout for a caller to capture; never echoed.
+mcp_token() {
+  local aud; aud=$(output mcpAudience)
+  [[ -n "$aud" ]] || return 1
+  az account get-access-token --scope "$aud/user_impersonation" --query accessToken -o tsv
 }

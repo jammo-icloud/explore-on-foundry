@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Smoke test the deployed demo: the MCP endpoint refuses callers without the
-# mcp_extension key and answers those with it; the Foundry model deployment exists.
+# Smoke test the deployed demo: the MCP endpoint refuses callers without an Entra token for it
+# and answers a signed-in one; the Foundry model deployment exists; the agents answer.
 source "$(dirname "$0")/_common.sh"
 
 [[ -f "$OUTPUTS" ]] || die "No .deploy/outputs.json. Run ./scripts/up.sh first."
@@ -18,11 +18,10 @@ if [[ -f "$STATE_DIR/mcp-gateway/on" ]]; then
 fi
 
 step "MCP endpoint: $(output mcpEndpoint)"
-KEYS=$(az functionapp keys list -g "$RG" -n "$APP" -o json)
-export MCP_URL KEY_MCP KEY_FUNCTION
+export MCP_URL MCP_TOKEN MCP_WRONG_TOKEN
 MCP_URL=$(output mcpEndpoint)
-KEY_MCP=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["systemKeys"]["mcp_extension"])' <<<"$KEYS")
-KEY_FUNCTION=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["functionKeys"].get("default",""))' <<<"$KEYS")
+MCP_TOKEN=$(mcp_token) || die "couldn't get a token for the endpoint (az login, and run ./scripts/up.sh once)"
+MCP_WRONG_TOKEN=$(az account get-access-token --query accessToken -o tsv)
 node "$PROJECT_DIR/scripts/smoke.mjs"
 
 step "Foundry: $(output foundryAccountName)"

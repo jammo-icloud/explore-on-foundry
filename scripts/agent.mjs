@@ -63,6 +63,16 @@ export const AGENTS = {
       tools: [mcp('explore', [...READS, ...ACTIONS], { always: { tool_names: ACTIONS }, never: { tool_names: READS } })],
     },
   },
+  // The research agent behind ask_advisor (src/lib/advisor.ts): Microsoft 365 Copilot, or any
+  // harness, hands it questions. Read tools only, so no approvals; no show_map, because only a
+  // widget the harness calls itself can be shown.
+  'explore-advisor': {
+    description: 'Explore research advisor: answers questions about the disposal wells, nearby earthquakes and imported documents, with citations. Read-only; called by ask_advisor.',
+    definition: {
+      kind: 'prompt', model: out('modelDeploymentName'), instructions: instructions('explore-advisor'),
+      tools: [mcp('explore', READS.filter((t) => t !== 'show_map'), 'never')],
+    },
+  },
 };
 // The same operator through an MCP gateway, when one is set up (docs/gateway-hook.md). The
 // gateway names the agent and adds a note to its instructions. Foundry asks for no approval

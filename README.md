@@ -3,7 +3,10 @@
 Oil and gas operations advisors, built as Microsoft Foundry prompt agents, from Microsoft standard services only. Their MCP tools run on an Azure Function. It has:
 - agents that read live earthquakes and a disposal-well fleet, and can change wells, with a Foundry approval on every action;
 - an interactive map, served as an MCP Apps widget on Azure Maps, over two data shapes: Location and TimeSeries;
-- documents a customer imports and searches, with citations, figures described, and facts checked against the regulator's data.
+- documents a customer imports and searches, with citations, figures described, and facts checked against the regulator's data;
+- **Microsoft 365 Copilot as the experience:** a declarative agent asks the Foundry research agent, shows the map in the chat, and imports permits from SharePoint as the signed-in user (see "In Microsoft 365 Copilot" below).
+
+Foundry is the agent; Copilot, or any MCP client, is where people use it. Every caller signs in with Microsoft Entra ID: no keys.
 
 Everything is reproducible from this repo, and nothing in Azure is created by hand.
 
@@ -15,16 +18,21 @@ Everything is reproducible from this repo, and nothing in Azure is created by ha
 | | Microsoft standard | This repo |
 |---|---|---|
 | Agents | Foundry prompt agents, Responses API, Foundry approvals | Instructions and question sets (`agents/`, `evals/`) |
-| Tools | Azure Functions MCP extension | The MCP server (`src/`), the map widget (`widget/`) |
+| Experience | Microsoft 365 Copilot declarative agent, MCP Apps in Copilot | The agent package (`copilot/`) |
+| Tools | Azure Functions (HTTP trigger), the official MCP SDK | The MCP server (`src/`), the map widget (`widget/`) |
+| Identity | Microsoft Entra ID: App Service authentication, Copilot SSO, managed identities, on-behalf-of to Microsoft Graph | The app registration script (`scripts/entra-app.sh`), `infra/auth.bicep` |
 | Data | Azure Maps, Document Intelligence, AI Search, Azure OpenAI embeddings, Table and Blob storage | Wells (RRC locations), the regulator's permit data (`corpus/`), USGS calls |
 | Governance | toolControls, Azure Policy, RBAC | The scripts that set them |
-| Glue | | The map viewer (`viewer/`) |
+| Glue | | The map viewer (`viewer/`), for Foundry on its own |
 
 ---
 
 ## Run it
 
 ### Before you start
+
+**Setting it up in a new tenant, with Microsoft 365 Copilot?** Follow [docs/setup-microsoft-365.md](docs/setup-microsoft-365.md): what you need, what to ask an admin for, and every step. Your settings go in `demo.env` (copy `demo.env.example`), which is never committed.
+
 
 You need an **Azure subscription where you are Owner**, or Contributor plus Role Based Access Control Administrator, because `up.sh` creates role assignments. Each person uses their own subscription and their own sign-in. Nothing here relies on anyone else's account.
 
@@ -61,8 +69,10 @@ Settings come from the environment: `SUBSCRIPTION`, `RG` (default `rg-explore-fo
 | Log Analytics + Application Insights | Function and agent traces, linked by operation id | Ingestion capped at 0.1 GB a day |
 | Foundry account (AI Services) + project `explore` | Where the agents live | No platform fee for prompt agents. Entra only, with no account keys |
 | Model deployments `gpt-5.4-mini` and `text-embedding-3-small` | The agents' model; document embeddings | 20K and 50K tokens a minute |
-| Project connection `explore-mcp` | Lets the agents call the MCP server with the `mcp_extension` key | Created after publish (`infra/connection.bicep`) |
-| Agents `seismic-advisor` and `operator-advisor` | Earthquakes only; wells, map and documents, with a Foundry approval on every action (`scripts/agent.mjs`) | Pay per token only |
+| Entra app registration `explore-mcp (<group>)` | Secures the MCP endpoint: scope `user_impersonation`, the Azure CLI and Copilot pre-authorized, Graph `Files.ReadWrite` (delegated) for SharePoint import | No secret: the Function proves itself with a managed identity (`scripts/entra-app.sh`) |
+| Two user-assigned identities | `id-explore-foundry-*`: Foundry's identity for calling the tools. `id-explore-obo-*`: the Function's credential for reading SharePoint as the user | Free |
+| Project connection `explore-mcp` | Lets the agents call the MCP server, signed in as Foundry's identity (Microsoft Entra, project managed identity) | Created after publish (`infra/connection.bicep`) |
+| Agents `seismic-advisor`, `operator-advisor` and `explore-advisor` | Earthquakes only; wells, map and documents, with a Foundry approval on every action; read-only research for `ask_advisor` (`scripts/agent.mjs`) | Pay per token only |
 | Azure Maps account (Gen2), plus a signing identity | Map tiles for the widget, through short-lived SAS tokens | 5,000 free base-map transactions a month |
 | Document Intelligence (S0) | Reads imported PDFs (prebuilt-layout) | About $0.01 a page, only when importing |
 | AI Search, Free tier (East US) | Hybrid search over document passages | Free |
@@ -71,8 +81,8 @@ Settings come from the environment: `SUBSCRIPTION`, `RG` (default `rg-explore-fo
 You get the Foundry User role on the account, so you can also build agents in the portal at https://ai.azure.com (see [docs/phase1-portal.md](docs/phase1-portal.md)).
 
 **What the smoke test proves:**
-- The MCP endpoint refuses a caller with no key, a wrong key, or the app's default function key.
-- It answers a caller holding the `mcp_extension` key.
+- The MCP endpoint refuses a caller with no token, or with a token for another audience, and says how to sign in.
+- It answers a signed-in caller, every tool says whether it is read-only, and the widget's CSP comes back on read.
 - The model deployment is up.
 - `seismic-advisor` answers by calling `search_earthquakes`.
 - It refuses the two well actions in the question set without calling a tool.
@@ -147,6 +157,30 @@ Foundry's playground doesn't render MCP Apps, so `viewer/` is a small host.
 - It makes the widget's `map_data` call itself: directly, or through a gateway while one is on, as principal `viewer-mcp`.
 - The Functions host returns the widget's CSP on `resources/list` but not on `resources/read`, so the viewer falls back to the listing.
 
+## In Microsoft 365 Copilot
+
+The same tools, with Copilot as the experience and Foundry as the agent:
+1. **Research.** Copilot hands the question to `ask_advisor`, which runs the Foundry `explore-advisor` agent. That agent reads the wells, earthquakes and documents with its own tools and answers with citations.
+2. **Map.** Copilot calls `show_map` itself, and the interactive map opens in the chat.
+3. **Import.** The user gives a SharePoint link to a permit. `import_documents` fetches it through Microsoft Graph, on the user's behalf, and the usual pipeline reads, checks and indexes it.
+
+Copilot's plugin uses the endpoint's `copilot` profile: `ask_advisor`, `show_map`, `import_documents` and `list_documents`. The actions on wells stay with the Foundry operator agent, where each one needs an approval.
+
+```bash
+./scripts/up.sh             # the build, with Entra sign-in on the endpoint
+./scripts/copilot-up.sh     # prints one step in the Teams Developer Portal (Copilot's SSO registration), then builds the agent package
+```
+
+Then upload `.deploy/copilot/explore-copilot.zip` in Teams (Apps > Manage your apps > Upload a custom app), and pick Explore at https://m365.cloud.microsoft/chat.
+
+**Needs:**
+- a Microsoft 365 work tenant with Copilot licences;
+- custom app upload allowed for you;
+- the Azure subscription in the same Entra tenant;
+- tenant-wide consent for Graph `Files.ReadWrite`, which `up.sh` grants if you're an admin.
+
+**Not verified yet:** whether Copilot's widget sandbox lets Azure Maps start its `blob:` workers. If it doesn't, the widget needs a map without workers. See the plan and log.
+
 ## Tools
 
 | Tool | What it does |
@@ -156,7 +190,8 @@ Foundry's playground doesn't render MCP Apps, so `viewer/` is a small host.
 | `reduce_injection_rate`, `increase_injection_rate`, `shut_in_well` | Actions that change a well, recorded in Table storage (`node scripts/wells.mjs log`) |
 | `show_map` (+ app-only `map_data`) | The interactive map of wells and earthquakes with a time scrubber |
 | `list_documents`, `search_documents`, `get_document` | Imported documents: hybrid search with file, page and box citations; facts and their checks |
-| `import_documents` | Queues inbox files for import (at most 10 a request); a queue worker reads, checks and indexes each one |
+| `import_documents` | Imports PDFs from SharePoint or OneDrive links (as the signed-in user) or from the inbox, at most 10 a request; a queue worker reads, checks and indexes each one |
+| `ask_advisor` | Hands a research question to the Foundry `explore-advisor` agent and returns its cited answer |
 | `publish_well_record` | Writes a curated record of a well's verified facts (an action) |
 
 Every data source is public: USGS, the Texas RRC's open data (data.texas.gov) and documents, used non-commercially with acknowledgment.
@@ -167,14 +202,16 @@ Every data source is public: USGS, the Texas RRC's open data (data.texas.gov) an
 npm install
 npm test           # unit tests, no network
 npm run azurite    # terminal 1: storage emulator
-npm start          # terminal 2: MCP endpoint at http://localhost:7071/runtime/webhooks/mcp
+npm start          # terminal 2: MCP endpoint at http://localhost:7071/api/mcp
 ```
 
-Homebrew installs Core Tools as `azure-functions-core-tools@4`, and the scripts find it even when it isn't linked. The transport is streamable HTTP (protocol `2025-06-18`). Core Tools doesn't enforce keys locally. Deployed, the endpoint needs the `mcp_extension` system key in `x-functions-key`. While a gateway is on, only the gateway should hold it.
+Homebrew installs Core Tools as `azure-functions-core-tools@4`, and the scripts find it even when it isn't linked. The transport is streamable HTTP (protocol `2025-06-18`). Locally there is no sign-in. Deployed, App Service authentication requires an Entra token for `api://<app id>` from an allowed client, and the endpoint refuses everything if that authentication is off.
 
 **Layout:**
 - `src/lib/`: the logic, without Functions dependencies (USGS, wells, the map view, the ontology shapes, documents, the Azure AI clients).
-- `src/functions/`: the MCP tool triggers.
+- `src/mcp/`: the MCP server (official MCP SDK): the tools, their read-only labels, the widget resource, the profiles.
+- `src/functions/`: the HTTP trigger that serves it, and the ingest queue worker.
+- `copilot/`: the Microsoft 365 Copilot declarative agent and its MCP plugin (placeholders filled by `scripts/copilot-up.sh`).
 - `widget/`: the map app.
 - `viewer/`: the local MCP Apps host.
 - `infra/`: Bicep.
@@ -182,7 +219,7 @@ Homebrew installs Core Tools as `azure-functions-core-tools@4`, and the scripts 
 - `test/`: unit tests on recorded fixtures.
 
 **Never committed:**
-- `.deploy/` holds outputs, settings, and a gateway's hook folder with its tokens.
+- `.deploy/` holds outputs, settings, the app registration's id, Copilot's registration values and package, and a gateway's hook folder with its tokens.
 - `local/` holds your inbox PDFs and working files.
 
 ## License

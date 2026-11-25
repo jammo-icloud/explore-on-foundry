@@ -56,7 +56,7 @@ The folder is never committed (`.deploy/` is ignored). The demo never prints a t
 ## What the gateway does on its side
 
 The demo doesn't do any of this. It's listed here so a gateway knows what is expected of it.
-- **Make the Function answer only the gateway.** For example, rotate the `mcp_extension` key and give it only to the gateway, and add an access restriction for the gateway's IP.
+- **Make the Function answer only the gateway.** The endpoint signs callers in with Microsoft Entra ID (`infra/auth.bicep`). Give the gateway its own Entra identity, add its client id to the allowed client applications (`extraClientApps`), and remove the others while it's on. An access restriction for the gateway's IP is a second lock.
 - **Create the Foundry connection** named in `connection`.
 - **Write the folder and `on`, then re-run `up.sh`,** so toolControls allows only the gateway's URL.
-- **To turn the gateway off:** remove `on`, lift the restriction, and re-run `up.sh`. It restores the direct connection with the current key.
+- **To turn the gateway off:** remove `on`, lift the restriction, and re-run `up.sh`. It restores the direct connection, signed in with Foundry's identity.

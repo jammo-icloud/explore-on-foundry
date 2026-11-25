@@ -60,6 +60,19 @@ export async function readInbox(name: string): Promise<Buffer> {
   return container(INBOX).getBlobClient(name).downloadToBuffer();
 }
 
+/** Put a file in the inbox (an import from SharePoint), remembering where it came from. */
+export async function putInbox(name: string, bytes: Buffer, sourceUrl: string): Promise<void> {
+  const c = container(INBOX);
+  await c.createIfNotExists();
+  await c.getBlockBlobClient(name).uploadData(bytes, { blobHTTPHeaders: { blobContentType: 'application/pdf' }, metadata: { sourceurl: encodeURIComponent(sourceUrl) } });
+}
+
+/** Where an inbox file came from (a SharePoint link), when it was imported from one. */
+export async function inboxSource(name: string): Promise<string | null> {
+  const m = (await container(INBOX).getBlobClient(name).getProperties()).metadata ?? {};
+  return m.sourceurl ? decodeURIComponent(m.sourceurl) : null;
+}
+
 /** Move an imported file from the inbox to documents/<doc_id>.pdf, keeping its original name as metadata. */
 export async function fileDocument(name: string, docId: string, pdf: Buffer): Promise<void> {
   const docs = container(DOCUMENTS);
