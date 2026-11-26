@@ -139,4 +139,4 @@ It deletes the resource group and its soft-deleted leftovers. The app registrati
 | `this subscription already has its free search service` | Free tier: one per subscription | Another subscription, or `SEARCH_SKU=basic` (step 1) |
 | The endpoint answers 401 to Copilot | Copilot's Application ID URI isn't an accepted audience | Re-run `copilot-up.sh` with both values set |
 | A SharePoint import says it can't open the file | No Graph consent yet, or the user can't open that link | The admin consent command in step 2; check the link opens for that user |
-| The map shows a message instead of tiles | Copilot's sandbox blocked Azure Maps | See the plan and log, "Copilot as the experience"; the map needs a version without workers |
+| The map draws wells and earthquakes but no base map | The tile requests to `atlas.microsoft.com` were refused (the CSP) or failed (the SAS token) | The browser console (Copilot developer mode: `-developer on`). See the plan and log, "The map without workers" |

@@ -4,9 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Explore map</title>
-<!-- Azure Maps web SDK v3, from Microsoft's CDN (allowed by the resource's CSP: atlas.microsoft.com). -->
-<link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
-<script src="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.js"></script>
+<!-- No external scripts: Leaflet is bundled. Map tiles come from Azure Maps by fetch (connect-src). -->
 <style>
   :root { --bg:#ffffff; --fg:#1d232b; --muted:#5f6b7a; --line:#d9dee5; --panel:#f6f8fa; --accent:#0b6bcb; --quake:#d1495b; --well:#2e7d32; --win:rgba(11,107,203,.14); --winedge:#0b6bcb; }
   :root[data-theme="dark"] { --bg:#15191e; --fg:#e8ecf1; --muted:#9aa6b4; --line:#2c333c; --panel:#1c2128; --accent:#5aa9ff; --quake:#ff6b7d; --well:#6cc070; --win:rgba(90,169,255,.18); --winedge:#5aa9ff; }
@@ -17,8 +15,10 @@
   header h1 { margin:0; font-size:15px; font-weight:600; }
   header .sub { color:var(--muted); font-size:12px; margin-top:2px; }
   #map { flex:1; position:relative; min-height:300px; }
-  #nomap { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); background:var(--panel); }
-  .legend { max-width:calc(100% - 20px); position:absolute; left:10px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:2; }
+  #nomap { position:absolute; inset:0; z-index:1000; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); background:var(--panel); }
+  .legend { max-width:calc(100% - 20px); position:absolute; left:10px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:1000; }
+  #map.leaflet-container { background:var(--panel); font:inherit; }
+  .leaflet-control-attribution { font-size:10px; }
   .legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin:0 4px 0 8px; vertical-align:-1px; }
   .legend i:first-child { margin-left:0; }
   footer { border-top:1px solid var(--line); background:var(--panel); padding:8px 12px 10px; }

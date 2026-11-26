@@ -1,6 +1,6 @@
 ---
 title: "Explore on Foundry: learning plan (oil and gas)"
-updated: 2026-11-19
+updated: 2026-11-26
 status: "Agents, MCP tools on Functions, the MCP Apps map, and documents with figures are built and run. The governed-gateway phase is kept with the gateway's own repo; this repo has the neutral hook it uses (docs/gateway-hook.md)."
 ---
 
@@ -625,3 +625,24 @@ Decision (the user's): Foundry stays the agent and Microsoft 365 Copilot becomes
 **Not run against Azure yet:** `up.sh` with sign-in, the Foundry identity connection (and where its audience really goes), `ask_advisor` end to end, a SharePoint import, and Copilot itself (the package upload, SSO, the map's CSP and workers, and how long Copilot waits for `ask_advisor`).
 
 **For a gateway in front of the tools** (`docs/gateway-hook.md`): from this version it calls the endpoint with an Entra token of its own instead of the `mcp_extension` key.
+
+## The map without workers (2026-11-26)
+
+**The finding, in VS Code 1.148** (GitHub Copilot, the local agent, against this build run locally with Core Tools):
+- **VS Code draws MCP Apps widgets in the chat,** and takes the widget's CSP from `resources/read`. On the Functions MCP extension (v0.1.1), the read had no `_meta`, so VS Code used its strict default and the Azure Maps SDK couldn't load. On the MCP SDK server, the SDK loaded.
+- **Then the map stayed black.** VS Code's CSP sets no `worker-src`, so `script-src` covers workers, and it has no `blob:`. Each worker the Azure Maps SDK starts was refused: "Creating a worker from 'blob:vscode-webview://…' violates … script-src". MCP Apps' CSP fields have no way to ask for workers, and a worker from `atlas.microsoft.com` would be cross-origin. The Azure Maps web SDK draws with MapLibre, which needs workers, so it can't run in these hosts.
+- **Copilot CLI sessions in VS Code** didn't call `show_map`. With no map tool, the agent searched the workspace and started `viewer/` in a shell instead. Use the local agent, and `#show_map` to name the tool.
+
+**What changed:**
+- **The widget draws with Leaflet 1.9.4,** bundled into its one HTML file, on a canvas renderer. Wells and earthquakes are circle markers with the same sizes, colours, focus ring, label and popups. The timeline, scrubber and MCP Apps code are unchanged.
+- **Base-map tiles come from Azure Maps' Render API** as raster tiles (`/map/tile`, `microsoft.base.road`, or `microsoft.base.darkgrey` in the dark theme). The widget fetches each tile with `Authorization: jwt-sas <token>`, decodes it with `createImageBitmap` and draws it on the tile's canvas. That needs no `blob:` URLs, no `img-src` and no workers, only `connect-src`. The tile endpoint allows CORS from any origin, with the `authorization` header.
+- **The widget's CSP** (`src/mcp/map.ts`) is now only `connectDomains: https://atlas.microsoft.com`. No scripts or styles load from a CDN.
+- **The viewer is as strict as VS Code:** `worker-src 'none'`, and no `blob:` in `img-src`. A widget change that needs workers again fails in the viewer too.
+
+**Checked:**
+- `npm test`: 40 pass.
+- Under `default-src 'none'` with only `connect-src https://atlas.microsoft.com` (a test page in a browser): tiles, 100 wells, 259 earthquakes and the attribution draw. The 1M window leaves 42 earthquakes on the map. There are no CSP or tile errors.
+- **In VS Code 1.148:** the map draws in the chat, with tiles.
+
+**Not checked yet:** Microsoft 365 Copilot's sandbox. It should need nothing more than `connect-src`, which the resource declares.
+

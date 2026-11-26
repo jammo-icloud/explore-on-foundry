@@ -106,15 +106,17 @@ createServer(async (req, res) => {
     const src = (list) => (list ?? []).join(' ');
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
-      // The resource's declared CSP (MCP Apps: connectDomains -> connect-src, resourceDomains -> script/style/img/font).
+      // The resource's declared CSP (MCP Apps: connectDomains -> connect-src, resourceDomains -> script/style/img/font),
+      // as strict as the hosts we've seen (VS Code): no blob: and no workers, so a widget that
+      // needs them fails here too, not only in Copilot or VS Code.
       'content-security-policy': [
         `default-src 'none'`,
         `script-src 'unsafe-inline' ${src(csp.resourceDomains)}`,
         `style-src 'unsafe-inline' ${src(csp.resourceDomains)}`,
-        `img-src data: blob: ${src(csp.resourceDomains)}`,
+        `img-src data: ${src(csp.resourceDomains)}`,
         `font-src data: ${src(csp.resourceDomains)}`,
         `connect-src ${src(csp.connectDomains)}`,
-        `worker-src blob:`,
+        `worker-src 'none'`,
         `object-src 'none'`,
       ].join('; '),
     });
