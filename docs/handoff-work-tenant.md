@@ -57,7 +57,7 @@ For the session that does the first deploy on the work laptop. Read this first, 
 | **Foundry's MCP connection audience** | `infra/connection.bicep` puts it in `metadata.audience` for `ProjectManagedIdentity`; not confirmed | the smoke test's agent call: a 401 from the endpoint means the token's audience is wrong | find where the connection takes the audience; fix `connection.bicep` |
 | **Foundry's caller id** | `auth.bicep` allows the Foundry UAMI's client id; the token's `appid` may differ | Function logs: a refused call shows the caller | add the real id to the allowed client applications |
 | **`ask_advisor` timeout** | the advisor takes 10–60 s; Copilot's tool timeout is unknown | a long question in Copilot fails or times out | shorter advisor answers, or a lower `max_output_tokens` |
-| **The map widget's CSP** | Azure Maps v3 uses `blob:` workers, and a strict CSP blocks them | the map frame stays blank (Copilot developer mode: `-developer on`, browser console) | the worker-free canvas map, about a day's work; discuss first |
+| **The map widget in Copilot** | The widget now draws with Leaflet over Azure Maps raster tiles, with no workers (verified in VS Code 1.148). Copilot's sandbox isn't checked | the map draws with tiles; if not, Copilot developer mode (`-developer on`) and the browser console | a CSP error naming `atlas.microsoft.com`: Copilot didn't take the CSP from `resources/read`; a tile error 401/403: the SAS token |
 | **Admin consent** | `up.sh` grants it only when you're an admin | `import_documents` fails with a consent error | the admin runs the command `up.sh` printed |
 
 ## Not this session

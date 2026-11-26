@@ -150,10 +150,11 @@ Nothing in this repo depends on a particular gateway. The contract is [docs/gate
   - monthly injection in the TimeSeries shape (`src/lib/ontology.ts`);
   - a 30-minute Azure Maps SAS token.
 - **The widget** (`widget/`, built into one HTML file): drag the time window to scrub, drag either edge to resize it, or press play. Earthquakes outside the window are hidden, and each well is sized by its injection inside the window.
+- **How it draws:** Leaflet (bundled in) over Azure Maps raster tiles. The widget fetches each tile with the SAS token in a header and draws it on a canvas. It starts no web workers and loads nothing from a CDN, so its CSP needs only `connect-src` for `https://atlas.microsoft.com`. MCP Apps hosts give a widget no `worker-src`, and the Azure Maps web SDK, which needs `blob:` workers, stays black in them.
 
 Foundry's playground doesn't render MCP Apps, so `viewer/` is a small host.
 - It sends your question to the agent.
-- When the agent calls `show_map`, it runs the widget on a second origin under the CSP the resource declares.
+- When the agent calls `show_map`, it runs the widget on a second origin under the CSP the resource declares, as strictly as VS Code does: no `blob:` and no workers.
 - It makes the widget's `map_data` call itself: directly, or through a gateway while one is on, as principal `viewer-mcp`.
 - The Functions host returns the widget's CSP on `resources/list` but not on `resources/read`, so the viewer falls back to the listing.
 
@@ -179,7 +180,7 @@ Then upload `.deploy/copilot/explore-copilot.zip` in Teams (Apps > Manage your a
 - the Azure subscription in the same Entra tenant;
 - tenant-wide consent for Graph `Files.ReadWrite`, which `up.sh` grants if you're an admin.
 
-**Not verified yet:** whether Copilot's widget sandbox lets Azure Maps start its `blob:` workers. If it doesn't, the widget needs a map without workers. See the plan and log.
+**The map in an MCP Apps host.** Verified in VS Code 1.148 (GitHub Copilot, the local agent): the widget draws in the chat, under VS Code's CSP from `resources/read`. Microsoft 365 Copilot isn't checked yet. The widget needs no workers, so its sandbox should be enough. See the plan and log, "The map without workers".
 
 ## Tools
 

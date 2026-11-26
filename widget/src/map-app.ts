@@ -3,16 +3,22 @@
  *
  * The host passes show_map's result; its structuredContent is a MapView (src/lib/map.ts):
  * locations, the box around them, the time span, a starting window, monthly injection
- * series and an Azure Maps SAS token. This draws it with the Azure Maps web SDK and adds
- * a timeline: drag the window to scrub, drag an edge to resize it, or press play.
+ * series and an Azure Maps SAS token. This draws it with Leaflet over Azure Maps raster
+ * tiles and adds a timeline: drag the window to scrub, drag an edge to resize it, or press play.
  *
- * Earthquakes outside the window are filtered out on the map (a layer filter, so
- * redraws are instant). Each well's bubble is sized by its injection in the window.
+ * No web workers, on purpose. MCP Apps hosts run widgets under a strict CSP with no
+ * worker-src, so the Azure Maps web SDK (MapLibre, which starts blob: workers) can't draw
+ * there: VS Code refuses its workers and the map stays black. Leaflet draws on a canvas
+ * in the page. Tiles are fetched with the SAS token in a header and drawn to canvas, so
+ * they need only connect-src for atlas.microsoft.com, which the resource's CSP declares.
+ *
+ * Earthquakes outside the window are hidden on the map. Each well's bubble is sized by
+ * its injection in the window.
  */
 
 import { App } from '@modelcontextprotocol/ext-apps';
-
-declare const atlas: any; // the Azure Maps SDK, loaded from atlas.microsoft.com in index.html
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 
 interface Loc { id: string; kind: 'well' | 'earthquake'; label: string; geometry: { type: 'Point'; coordinates: [number, number] }; time?: string; properties: Record<string, any> }
 interface Series { id: string; entity_id: string; unit: string; points: { t: string; v: number }[] }
@@ -33,18 +39,22 @@ const fmtDay = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: '
 const fmtMonth = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 let view: MapView | null = null;
-let map: any = null;
-let source: any = null;
-let quakeLayer: any = null;
-let t0 = 0, t1 = 1;            // time extent, ms
+let map: L.Map | null = null;
+let tiles: AzureMapsTiles | null = null;
+let quakeGroup: L.LayerGroup | null = null;
+const wellMarkers: { marker: L.CircleMarker; loc: Loc }[] = [];
+const quakeMarkers: { marker: L.CircleMarker; loc: Loc; t: number }[] = [];
+let t0 = 0, t1 = 1;           // time extent, ms
 let w0 = 0, w1 = 1;            // window, ms
 let playing: number | null = null;
 const seriesById = new Map<string, Series>();
 
 // ---------- theme ----------
+const isDark = () => document.documentElement.dataset.theme === 'dark';
 function applyTheme(theme?: string) {
   document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
-  map?.setStyle({ style: theme === 'dark' ? 'grayscale_dark' : 'grayscale_light' });
+  tiles?.setTileset(tilesetFor());
+  styleMarkers();
   drawTrack();
 }
 
@@ -79,14 +89,18 @@ function applyWindow() {
   const quakes = view.features.filter((f) => f.kind === 'earthquake' && inWindow(f));
   const largest = quakes.reduce<Loc | null>((m, q) => (!m || (q.properties.magnitude ?? -9) > (m.properties.magnitude ?? -9) ? q : m), null);
   $('stats').textContent = `${quakes.length} earthquake${quakes.length === 1 ? '' : 's'} in window` + (largest ? ` · largest ${largest.label.split(' ')[0]} on ${largest.time!.slice(0, 10)}` : '');
-  if (!source) return;
-  quakeLayer.setOptions({ filter: ['all', ['==', ['get', 'kind'], 'earthquake'], ['>=', ['get', 't'], w0], ['<=', ['get', 't'], w1]] });
-  for (const shape of source.getShapes()) {
-    const p = shape.getProperties();
-    if (p.kind !== 'well') continue;
-    const r = windowRate(seriesById.get(p.id));
-    shape.setProperties({ ...p, wrate: r ?? p.rate_bbl_per_day ?? 0 });
+  if (!map || !quakeGroup) return;
+  for (const q of quakeMarkers) {
+    const show = q.t >= w0 && q.t <= w1;
+    if (show && !quakeGroup.hasLayer(q.marker)) quakeGroup.addLayer(q.marker);
+    else if (!show && quakeGroup.hasLayer(q.marker)) quakeGroup.removeLayer(q.marker);
   }
+  for (const w of wellMarkers) w.marker.setRadius(wellRadius(wellRate(w.loc)));
+}
+
+/** A well's mean daily injection in the window, or its current rate when it has no series. */
+function wellRate(l: Loc): number {
+  return windowRate(seriesById.get(l.id)) ?? l.properties.rate_bbl_per_day ?? 0;
 }
 
 // ---------- the track: earthquake counts per week, and the focus well's injection ----------
@@ -180,57 +194,112 @@ function stop() {
 }
 
 // ---------- the map ----------
+
+// Azure Maps raster tiles, fetched with the SAS token in a header and drawn to a canvas.
+// fetch needs only connect-src (atlas.microsoft.com, declared in the resource's CSP);
+// createImageBitmap decodes without a blob: URL or img-src; nothing runs in a worker.
+const TILE_URL = 'https://atlas.microsoft.com/map/tile?api-version=2024-04-01';
+const tilesetFor = () => (isDark() ? 'microsoft.base.darkgrey' : 'microsoft.base.road');
+
+class AzureMapsTiles extends L.GridLayer {
+  constructor(private token: string, private tileset: string) {
+    const year = new Date().getUTCFullYear();
+    super({ attribution: `© ${year} Microsoft Corporation, © ${year} TomTom`, maxZoom: 19, minZoom: 1 });
+  }
+  setTileset(tileset: string) {
+    if (tileset === this.tileset) return;
+    this.tileset = tileset;
+    this.redraw();
+  }
+  createTile(coords: L.Coords, done: L.DoneCallback): HTMLElement {
+    const size = this.getTileSize();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const canvas = document.createElement('canvas');
+    canvas.width = size.x * dpr; canvas.height = size.y * dpr;
+    const url = `${TILE_URL}&tilesetId=${this.tileset}&zoom=${coords.z}&x=${coords.x}&y=${coords.y}&tileSize=${dpr > 1 ? 512 : 256}&language=en-US`;
+    fetch(url, { headers: { Authorization: `jwt-sas ${this.token}` } })
+      .then((r) => { if (!r.ok) throw new Error(`tile ${r.status}`); return r.blob(); })
+      .then((b) => createImageBitmap(b))
+      .then((img) => { canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height); img.close(); done(undefined, canvas); })
+      .catch((err) => done(err as Error, canvas));
+    return canvas;
+  }
+}
+
+/** Piecewise-linear interpolation over [x, y] stops, clamped at both ends. */
+function interpolate(x: number, stops: [number, number][]): number {
+  if (x <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [x0, y0] = stops[i - 1], [x1, y1] = stops[i];
+    if (x <= x1) return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+  }
+  return stops[stops.length - 1][1];
+}
+const wellRadius = (rate: number) => interpolate(rate, [[0, 3], [5000, 7], [20000, 13], [40000, 18]]);
+const quakeRadius = (mag: number) => interpolate(mag, [[1, 3], [3, 8], [5, 18]]);
+const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** Colours follow the theme, so they are set again when it changes. */
+function styleMarkers() {
+  const well = cssVar('--well'), quake = cssVar('--quake');
+  for (const w of wellMarkers) {
+    const focus = w.loc.id === view?.focus;
+    w.marker.setStyle({
+      fillColor: w.loc.properties.status === 'injecting' ? well : '#999999', fillOpacity: 0.55,
+      color: focus ? (isDark() ? '#ffffff' : '#000000') : '#ffffff', weight: focus ? 3 : 1, opacity: 1,
+    });
+  }
+  for (const q of quakeMarkers) q.marker.setStyle({ fillColor: quake, fillOpacity: 0.8, color: '#ffffff', weight: 1, opacity: 1 });
+}
+
+function popupHtml(l: Loc): string {
+  const p = l.properties;
+  const body = l.kind === 'well'
+    ? `<b>${l.id}</b><br>${p.status}, ${p.rate_bbl_per_day} bbl/day now<br>${Math.round(wellRate(l))} bbl/day in window`
+    : `<b>${l.label}</b><br>${new Date(l.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC<br>depth ${p.depth_km ?? '?'} km`;
+  return `<div style="font:12px sans-serif;color:#1d232b">${body}</div>`;
+}
+
 function drawMap(v: MapView) {
   const el = $('map');
-  if (!v.maps || typeof atlas === 'undefined') {
-    const why = !v.maps ? 'This server has no Azure Maps access configured, so there are no map tiles.' : 'The Azure Maps SDK could not load (the host may block atlas.microsoft.com).';
+  map?.remove();
+  map = null; tiles = null; quakeGroup = null;
+  wellMarkers.length = 0; quakeMarkers.length = 0;
+
+  map = L.map(el, { preferCanvas: true, zoomSnap: 0.25, worldCopyJump: true });
+  map.attributionControl.setPrefix(false);
+  if (v.maps) {
+    tiles = new AzureMapsTiles(v.maps.token, tilesetFor());
+    tiles.on('tileerror', (e: any) => console.warn('Azure Maps tile failed', e?.error?.message ?? e));
+    tiles.addTo(map);
+  } else {
     Object.assign($('nomap').style, { display: 'flex' });
-    $('nomap').textContent = `${why} The timeline below still works.`;
-    return;
+    $('nomap').textContent = 'This server has no Azure Maps access configured, so there are no map tiles. The wells, earthquakes and timeline still work.';
   }
-  const bounds = v.bbox ?? undefined;
-  map = new atlas.Map(el, {
-    bounds, padding: 30, style: document.documentElement.dataset.theme === 'dark' ? 'grayscale_dark' : 'grayscale_light',
-    showFeedbackLink: false, showLogo: true, language: 'en-US',
-    authOptions: { authType: 'sas', sasToken: v.maps.token },
-  });
-  map.events.add('ready', () => {
-    source = new atlas.source.DataSource();
-    map.sources.add(source);
-    for (const f of v.features) {
-      const props: Record<string, unknown> = { ...f.properties, id: f.id, kind: f.kind, label: f.label, focus: f.id === v.focus };
-      if (f.time) props.t = Date.parse(f.time);
-      source.add(new atlas.data.Feature(new atlas.data.Point(f.geometry.coordinates), props));
+
+  const renderer = L.canvas({ padding: 0.5 });
+  const wellGroup = L.layerGroup().addTo(map);
+  quakeGroup = L.layerGroup().addTo(map);
+  for (const f of v.features) {
+    const [lng, lat] = f.geometry.coordinates;
+    if (f.kind === 'well') {
+      const marker = L.circleMarker([lat, lng], { renderer, radius: wellRadius(f.properties.rate_bbl_per_day ?? 0) }).addTo(wellGroup);
+      marker.on('click', () => marker.bindPopup(popupHtml(f), { closeButton: false }).openPopup());
+      if (f.id === v.focus) marker.bindTooltip(f.label, { permanent: true, direction: 'top', offset: [0, -8] });
+      wellMarkers.push({ marker, loc: f });
+    } else {
+      const marker = L.circleMarker([lat, lng], { renderer, radius: quakeRadius(f.properties.magnitude ?? 1) });
+      marker.on('click', () => marker.bindPopup(popupHtml(f), { closeButton: false }).openPopup());
+      quakeMarkers.push({ marker, loc: f, t: Date.parse(f.time!) });
     }
-    const css = getComputedStyle(document.documentElement);
-    const wellLayer = new atlas.layer.BubbleLayer(source, 'wells', {
-      filter: ['==', ['get', 'kind'], 'well'],
-      color: ['case', ['==', ['get', 'status'], 'injecting'], css.getPropertyValue('--well').trim(), '#999999'],
-      radius: ['interpolate', ['linear'], ['coalesce', ['get', 'wrate'], 0], 0, 3, 5000, 7, 20000, 13, 40000, 18],
-      opacity: 0.55, strokeColor: ['case', ['get', 'focus'], '#000000', '#ffffff'], strokeWidth: ['case', ['get', 'focus'], 3, 1],
-    });
-    quakeLayer = new atlas.layer.BubbleLayer(source, 'quakes', {
-      color: css.getPropertyValue('--quake').trim(), opacity: 0.8, strokeColor: '#ffffff', strokeWidth: 1,
-      radius: ['interpolate', ['linear'], ['coalesce', ['get', 'magnitude'], 1], 1, 3, 3, 8, 5, 18],
-    });
-    const labels = new atlas.layer.SymbolLayer(source, 'focus-label', {
-      filter: ['==', ['get', 'focus'], true], iconOptions: { image: 'none' },
-      textOptions: { textField: ['get', 'label'], offset: [0, -1.6], haloColor: '#ffffff', haloWidth: 2 },
-    });
-    map.layers.add([wellLayer, quakeLayer, labels]);
-    const popup = new atlas.Popup({ closeButton: false });
-    map.events.add('click', [wellLayer, quakeLayer], (e: any) => {
-      const p = e.shapes?.[0]?.getProperties?.() ?? e.shapes?.[0]?.properties;
-      if (!p) return;
-      const html = p.kind === 'well'
-        ? `<b>${p.id}</b><br>${p.status}, ${p.rate_bbl_per_day} bbl/day now<br>${Math.round(p.wrate ?? 0)} bbl/day in window`
-        : `<b>${p.label}</b><br>${new Date(p.t).toISOString().slice(0, 16).replace('T', ' ')} UTC<br>depth ${p.depth_km ?? '?'} km`;
-      popup.setOptions({ content: `<div style="padding:8px 10px;font:12px sans-serif;color:#1d232b">${html}</div>`, position: e.shapes[0].getCoordinates?.() ?? e.position });
-      popup.open(map);
-    });
-    if (bounds) map.setCamera({ bounds, padding: 30 });
-    applyWindow();
-  });
+  }
+  styleMarkers();
+
+  const bounds = v.bbox
+    ? L.latLngBounds([v.bbox[1], v.bbox[0]], [v.bbox[3], v.bbox[2]])
+    : L.latLngBounds(v.features.map((f) => [f.geometry.coordinates[1], f.geometry.coordinates[0]] as [number, number]));
+  if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30] }); else map.setView([31.5, -103.5], 7);
+  new ResizeObserver(() => map?.invalidateSize()).observe(el);
 }
 
 function render(v: MapView) {
