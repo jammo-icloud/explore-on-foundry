@@ -646,3 +646,16 @@ Decision (the user's): Foundry stays the agent and Microsoft 365 Copilot becomes
 
 **Not checked yet:** Microsoft 365 Copilot's sandbox. It should need nothing more than `connect-src`, which the resource declares.
 
+
+## A permit playbook as an agent skill (2026-12-04)
+
+Declarative agent manifest v1.9 adds `agent_skills`: up to eight folders in the app package, each with a `SKILL.md` in the [Agent Skills](https://agentskills.io/specification) format. Copilot loads a skill's name and description up front, and its body only when a question needs it.
+
+**What changed:**
+- **`copilot/appPackage/skills/permit-review/`** holds the permit playbook for the Copilot side: when to import first, how to ask `ask_advisor` (well id, which facts, citations, verification), how to show each fact with its file, page and status, and what verified, mismatch and unverified mean (the tolerances in `src/lib/documents.ts`). `references/forms.md` covers W-14, H-5, well records and seismicity plans, loaded only when needed.
+- **`declarativeAgent.json`** lists it under `agent_skills`. `instructions.txt` is unchanged, so the agent still behaves the same without the skill.
+- **`copilot-up.sh`** checks each skill (a `SKILL.md`, frontmatter name in the standard's format and the same as its folder, a description of 1 to 1,024 characters, at most eight skills) and zips the `skills/` folder into the package.
+
+**Checked:** the build step produces a zip with the skill and its reference file, and refuses a bad skill name. `npm test`: 40 pass.
+
+**Not checked yet:** Copilot itself: whether the upload accepts the skill, and whether Copilot loads it for permit questions. Learn doesn't say whether `agent_skills` is preview, or how Copilot picks a skill.
