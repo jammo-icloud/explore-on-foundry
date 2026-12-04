@@ -92,9 +92,25 @@ for name in ["manifest.json", "ai-plugin.json", "declarativeAgent.json"]:
         assert len(doc["instructions"]) <= 8000, "instructions are over Copilot's 8,000 characters"
     (dst / name).write_text(json.dumps(doc, indent=2))
 for icon in ["color.png", "outline.png"]: shutil.copy(src / icon, dst / icon)
+# Agent skills (declarative agent v1.9): each folder holds a SKILL.md, per the Agent Skills standard.
+import re
+skills = json.loads((src / "declarativeAgent.json").read_text()).get("agent_skills", [])
+assert len(skills) <= 8, "a declarative agent can have at most 8 skills"
+for s in skills:
+    rel = s["folder"].removeprefix("./")
+    folder = src / rel
+    assert ".." not in rel.split("/") and (folder / "SKILL.md").is_file(), f"{s['folder']}: no SKILL.md"
+    head = re.match(r"---\n(.*?)\n---\n", (folder / "SKILL.md").read_text(), re.S)
+    assert head, f"{rel}/SKILL.md: no frontmatter"
+    meta = dict(re.findall(r"^(name|description):\s*(.+)$", head.group(1), re.M))
+    name, desc = meta.get("name", ""), meta.get("description", "")
+    assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name) and len(name) <= 64, f"{rel}: bad skill name {name!r}"
+    assert name == folder.name, f"{rel}: the skill name must match its folder"
+    assert 0 < len(desc) <= 1024, f"{rel}: the description must be 1 to 1,024 characters"
+    shutil.copytree(folder, dst / rel)
 PY
 rm -f "$OUT/explore-copilot.zip"
-(cd "$STAGE" && zip -q -X "$OUT/explore-copilot.zip" manifest.json declarativeAgent.json ai-plugin.json color.png outline.png)
+(cd "$STAGE" && zip -q -X -r "$OUT/explore-copilot.zip" manifest.json declarativeAgent.json ai-plugin.json color.png outline.png $(ls -d skills 2>/dev/null))
 ok "$OUT/explore-copilot.zip"
 
 step "Next: upload it"
