@@ -105,5 +105,5 @@ One `show_map` call draws one map. For "show me the top wells in each area", the
 
 ## Later
 
-- **Formulas the customer owns.** Stored in their own table, proposed in chat, and live only after a Foundry approval, like a well action. Each one is versioned, and every result names its version.
+- **Formulas the customer owns.** Stored in their own table, proposed in chat, and live only after a Foundry approval, like a well action. Each one is versioned, and every result names its version. Scheduled checks against a threshold build on this: see [plan-future-state.md](plan-future-state.md).
 - **Cowork.** A long research task ("screen every area weekly and tell me what changed") would call this same tool. That's the future proof point, and nothing here depends on it.
