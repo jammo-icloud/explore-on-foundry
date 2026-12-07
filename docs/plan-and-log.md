@@ -659,3 +659,12 @@ Declarative agent manifest v1.9 adds `agent_skills`: up to eight folders in the 
 **Checked:** the build step produces a zip with the skill and its reference file, and refuses a bad skill name. `npm test`: 40 pass.
 
 **Not checked yet:** Copilot itself: whether the upload accepts the skill, and whether Copilot loads it for permit questions. Learn doesn't say whether `agent_skills` is preview, or how Copilot picks a skill.
+
+## The path, stated (2026-12-07)
+
+[plan-path.md](plan-path.md) is now the plan: the thesis, the three proofs, the architecture ([architecture-path.svg](architecture-path.svg)) and the next steps. Decisions behind it:
+- **Foundry stays the orchestrator,** on the basic setup. Customers write no agent loop, and its conversations, routines and Code Interpreter carry sessions, schedules and reports.
+- **Anything worth keeping is saved to the customer's own storage.** The Foundry conversation is working memory, deleted after 60 days.
+- **Set aside:** Foundry hosted agents, an agent loop of our own, and Standard setup with Cosmos DB unless a customer asks for it.
+
+The research is in [plan-data-in-tenant.md](plan-data-in-tenant.md) and [plan-future-state.md](plan-future-state.md). Nothing was built.
