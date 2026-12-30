@@ -28,7 +28,7 @@ Your Copilot users, the app registration and the Azure subscription must be in t
 | You need | Why | Who can grant it |
 |---|---|---|
 | Owner on the subscription, or Contributor plus Role Based Access Control Administrator | `up.sh` creates resources and role assignments | A subscription Owner |
-| A Microsoft 365 Copilot licence on your account | The agent runs in Copilot | A Microsoft 365 admin |
+| A Microsoft 365 Copilot licence on your account | The agent runs in Copilot. Microsoft's docs say Copilot Chat may do without one; not tested here | A Microsoft 365 admin |
 | Custom app upload allowed for you | To upload the agent's package in Teams | A Teams admin (an app setup policy with "Upload custom apps" on) |
 | The right to create app registrations | `up.sh` registers the app that secures the endpoint | Usually every user; otherwise an Entra admin grants Application Developer |
 | Tenant-wide consent for Microsoft Graph `Files.ReadWrite` (delegated) on that app | The SharePoint import reads a file as the user; the exchange can't ask for consent itself | Cloud Application Administrator or Global Administrator: one command, below |
@@ -111,7 +111,7 @@ Save it. Copy the **registration ID** and the **Application ID URI** it gives in
 - lets the endpoint accept it;
 - builds `.deploy/copilot/explore-copilot.zip`.
 
-**Don't publish it through the Microsoft 365 admin center for now:** a [Microsoft bug](https://github.com/OfficeDev/microsoft-365-agents-toolkit/issues/16643) stops the tools loading in agents published that way. A personal install works. If Teams doesn't offer "Upload a custom app", the [Agents Toolkit CLI](https://learn.microsoft.com/en-us/microsoftteams/platform/toolkit/microsoft-365-agents-toolkit-cli) can do it: `atk auth login m365`, then `atk install --file-path .deploy/copilot/explore-copilot.zip --scope Personal`. We tested that with dynamic tools (`"functions": []`, `"run_for_functions": ["*"]`), not yet with the pinned tools `copilot-up.sh` builds.
+**Don't publish it through the Microsoft 365 admin center for now:** a [Microsoft bug](https://github.com/OfficeDev/microsoft-365-agents-toolkit/issues/16643) stops the tools loading in agents published that way. A personal install works; [sideloading.md](sideloading.md) explains what that means and what it's good for. If Teams doesn't offer "Upload a custom app", the [Agents Toolkit CLI](https://learn.microsoft.com/en-us/microsoftteams/platform/toolkit/microsoft-365-agents-toolkit-cli) can do it: `atk auth login m365`, then `atk install --file-path .deploy/copilot/explore-copilot.zip --scope Personal`. We tested that with dynamic tools (`"functions": []`, `"run_for_functions": ["*"]`), not yet with the pinned tools `copilot-up.sh` builds.
 
 **Upload it:** in Teams, go to Apps > Manage your apps > Upload an app > Upload a custom app. Then open https://m365.cloud.microsoft/chat and pick **Explore**.
 
