@@ -1,11 +1,21 @@
 /**
- * USGS earthquake catalog (FDSN event web service), queried live.
- * https://earthquake.usgs.gov/fdsnws/event/1/  — public, no key.
+ * USGS earthquake catalog (FDSN event web service): https://earthquake.usgs.gov/fdsnws/event/1/
+ * Public, free, no key, so we ask it for one thing: the whole region, at most once
+ * a day (quake-cache.ts). Every search and lookup below runs against that saved copy.
  *
  * Fields map directly from USGS's GeoJSON (properties and geometry).
  */
 
+import { earthquakeCatalog } from './quake-cache';
+
 const FDSN = 'https://earthquake.usgs.gov/fdsnws/event/1/query';
+
+/** What the saved copy holds: the Permian Basin with room around it, two years, M1.5 and up. */
+export const REGION = { south: 29, north: 35, west: -107, east: -99, min_magnitude: 1.5, days: 24 * 31 };
+const REGION_TEXT = `the Permian Basin region (latitude ${REGION.south} to ${REGION.north}, longitude ${REGION.west} to ${REGION.east}), M${REGION.min_magnitude} and up`;
+
+export interface Catalog { as_of: string; earthquakes: Earthquake[] } // newest first
+export type LoadCatalog = () => Promise<Catalog>;
 
 export const LIMITS = {
   maxRadiusKm: 500,
@@ -28,6 +38,7 @@ export interface SearchParams {
   max_depth_km?: number;
   days?: number;
   limit?: number;
+  order_by?: 'time' | 'magnitude';
 }
 
 export interface Earthquake {
@@ -62,7 +73,7 @@ function inRange(n: number | undefined, lo: number, hi: number, name: string) {
 }
 
 /** Normalise raw tool arguments (strings or numbers) and validate them. */
-export function parseSearch(raw: Record<string, unknown> = {}, limits: Pick<typeof LIMITS, 'maxDays' | 'maxResults'> = LIMITS): Required<Pick<SearchParams, 'min_magnitude' | 'days' | 'limit'>> & SearchParams {
+export function parseSearch(raw: Record<string, unknown> = {}, limits: Pick<typeof LIMITS, 'maxDays' | 'maxResults'> = LIMITS): Required<Pick<SearchParams, 'min_magnitude' | 'days' | 'limit' | 'order_by'>> & SearchParams {
   const p: SearchParams = {};
   for (const k of ['latitude', 'longitude', 'radius_km', 'north', 'south', 'east', 'west', 'min_magnitude', 'max_depth_km', 'days', 'limit'] as const) {
     p[k] = num(raw[k], k);
@@ -78,6 +89,9 @@ export function parseSearch(raw: Record<string, unknown> = {}, limits: Pick<type
   inRange(p.days, 1, limits.maxDays, 'days');
   inRange(p.limit, 1, limits.maxResults, 'limit');
 
+  const order = raw.order_by === undefined || raw.order_by === '' ? 'time' : String(raw.order_by);
+  if (order !== 'time' && order !== 'magnitude') throw new InputError('order_by must be time or magnitude');
+
   const hasPoint = p.latitude !== undefined || p.longitude !== undefined;
   const hasBox = [p.north, p.south, p.east, p.west].some((v) => v !== undefined);
   if (hasPoint && hasBox) throw new InputError('give either latitude/longitude/radius_km or north/south/east/west, not both');
@@ -92,28 +106,22 @@ export function parseSearch(raw: Record<string, unknown> = {}, limits: Pick<type
     min_magnitude: p.min_magnitude ?? LIMITS.defaultMinMagnitude,
     days: p.days ?? LIMITS.defaultDays,
     limit: p.limit ?? LIMITS.defaultLimit,
+    order_by: order,
   };
 }
 
-export function buildSearchUrl(p: ReturnType<typeof parseSearch>, now = new Date()): string {
+/** USGS's most per request. The biggest page means the fewest requests; the region is one page today. */
+export const PAGE = 20_000;
+const MAX_PAGES = 5;
+
+export function catalogUrl(now = new Date(), offset = 1): string {
   const url = new URL(FDSN);
-  url.searchParams.set('format', 'geojson');
-  url.searchParams.set('starttime', new Date(now.getTime() - p.days * 86_400_000).toISOString());
-  url.searchParams.set('minmagnitude', String(p.min_magnitude));
-  url.searchParams.set('orderby', 'time');
-  url.searchParams.set('limit', String(p.limit));
-  if (p.latitude !== undefined) {
-    url.searchParams.set('latitude', String(p.latitude));
-    url.searchParams.set('longitude', String(p.longitude));
-    url.searchParams.set('maxradiuskm', String(p.radius_km));
-  }
-  if (p.north !== undefined) {
-    url.searchParams.set('minlatitude', String(p.south));
-    url.searchParams.set('maxlatitude', String(p.north));
-    url.searchParams.set('minlongitude', String(p.west));
-    url.searchParams.set('maxlongitude', String(p.east));
-  }
-  if (p.max_depth_km !== undefined) url.searchParams.set('maxdepth', String(p.max_depth_km));
+  const q = {
+    format: 'geojson', starttime: new Date(now.getTime() - REGION.days * 86_400_000).toISOString(),
+    minlatitude: REGION.south, maxlatitude: REGION.north, minlongitude: REGION.west, maxlongitude: REGION.east,
+    minmagnitude: REGION.min_magnitude, orderby: 'time', limit: PAGE, offset, // offset counts from 1
+  };
+  for (const [k, v] of Object.entries(q)) url.searchParams.set(k, String(v));
   return url.toString();
 }
 
@@ -147,35 +155,76 @@ export function mapFeature(f: any): Earthquake | null {
   };
 }
 
-type Fetch = typeof fetch;
-
-export async function searchEarthquakes(raw: Record<string, unknown>, fetchFn: Fetch = fetch, now = new Date(), limits: Pick<typeof LIMITS, 'maxDays' | 'maxResults'> = LIMITS) {
-  const p = parseSearch(raw, limits);
-  const url = buildSearchUrl(p, now);
-  const res = await fetchFn(url, { headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error(`USGS returned ${res.status}`);
-  const body = (await res.json()) as { features?: unknown[] };
-  const quakes = (body.features ?? []).map(mapFeature).filter((q): q is Earthquake => q !== null);
-  if (p.latitude !== undefined) {
-    for (const q of quakes) q.distance_km = Math.round(haversineKm(p.latitude, p.longitude!, q.latitude, q.longitude) * 10) / 10;
+/**
+ * The only place this app calls USGS, and only quake-cache.ts calls it. A full page means there may
+ * be more, so it asks for the next one, one at a time, until a short page. All or nothing: a failed
+ * page throws, so a partial catalog is never saved as if it were whole.
+ */
+export async function fetchCatalog(fetchFn: typeof fetch = fetch, now = new Date(), page = PAGE): Promise<Catalog> {
+  const all = new Map<string, Earthquake>(); // by id: an event added mid-way shifts the pages
+  for (let n = 0; ; n++) {
+    if (n === MAX_PAGES) throw new Error(`the USGS catalog for the region is over ${MAX_PAGES} pages; raise REGION.min_magnitude`);
+    const res = await fetchFn(catalogUrl(now, n * page + 1), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(60_000) });
+    if (!res.ok && res.status !== 204) throw new Error(`USGS returned ${res.status}`);
+    const features = res.status === 204 ? [] : ((await res.json()) as { features?: unknown[] }).features ?? [];
+    for (const q of features.map(mapFeature)) if (q) all.set(q.id, q);
+    if (features.length < page) break;
   }
+  if (!all.size) throw new Error('USGS returned no events'); // never replace a good copy with an empty one
+  return { as_of: now.toISOString(), earthquakes: [...all.values()] };
+}
+
+export async function searchEarthquakes(raw: Record<string, unknown>, load: LoadCatalog = earthquakeCatalog, now = new Date(), limits: Pick<typeof LIMITS, 'maxDays' | 'maxResults'> = LIMITS) {
+  const p = parseSearch(raw, limits);
+  const inside = (lat: number, lon: number) => lat >= REGION.south && lat <= REGION.north && lon >= REGION.west && lon <= REGION.east;
+  const point = p.latitude !== undefined;
+  const box = p.north !== undefined;
+  if (point && !inside(p.latitude!, p.longitude!)) throw new InputError(`earthquakes are only available for ${REGION_TEXT}`);
+  if (box && (p.south! > REGION.north || p.north! < REGION.south || p.west! > REGION.east || p.east! < REGION.west)) throw new InputError(`earthquakes are only available for ${REGION_TEXT}`);
+
+  const catalog = await load();
+  const since = now.getTime() - p.days * 86_400_000;
+  const found = catalog.earthquakes
+    .map((q) => (point ? { ...q, distance_km: Math.round(haversineKm(p.latitude!, p.longitude!, q.latitude, q.longitude) * 10) / 10 } : { ...q }))
+    .filter((q) => q.occurred_at !== null && Date.parse(q.occurred_at) >= since
+      && (q.magnitude ?? -9) >= p.min_magnitude
+      && (p.max_depth_km === undefined || (q.depth_km !== null && q.depth_km <= p.max_depth_km))
+      && (!point || q.distance_km! <= p.radius_km!)
+      && (!box || (q.latitude >= p.south! && q.latitude <= p.north! && q.longitude >= p.west! && q.longitude <= p.east!)));
+  if (p.order_by === 'magnitude') found.sort((a, b) => b.magnitude! - a.magnitude!);
+  const quakes = found.slice(0, p.limit);
+  const truncated = found.length > quakes.length;
+
+  // Where the search reaches past the copy's edge, say so: "none found" must not mean "not looked".
+  const reach = p.radius_km ?? 0;
+  const dLat = reach / 111;
+  const dLon = point ? reach / (111 * Math.cos((p.latitude! * Math.PI) / 180)) : 0;
+  const past = point
+    ? !inside(p.latitude! - dLat, p.longitude! - dLon) || !inside(p.latitude! + dLat, p.longitude! + dLon)
+    : !box || !inside(p.south!, p.west!) || !inside(p.north!, p.east!);
+  const notes = [
+    truncated && (p.order_by === 'time'
+      ? `Only the newest ${p.limit} of ${found.length} events are here; older ones, possibly larger, are missing. For the largest, search again with order_by "magnitude".`
+      : `Only the largest ${p.limit} of ${found.length} events are here; smaller ones are missing.`),
+    past && `Only events in ${REGION_TEXT}, are covered; the rest of the area asked about is not.`,
+    !past && p.min_magnitude < REGION.min_magnitude && `Only M${REGION.min_magnitude} and up is covered; smaller events are missing.`,
+  ].filter(Boolean);
   return {
-    query: { ...p, window_start: url.match(/starttime=([^&]+)/)?.[1] && decodeURIComponent(url.match(/starttime=([^&]+)/)![1]) },
+    query: { ...p, window_start: new Date(since).toISOString() },
     count: quakes.length,
-    truncated: quakes.length >= p.limit,
+    truncated,
+    ...(notes.length ? { warning: notes.join(' ') } : {}),
     earthquakes: quakes,
-    source: 'USGS Earthquake Hazards Program (FDSN event service)',
+    data_as_of: catalog.as_of,
+    source: 'USGS Earthquake Hazards Program (FDSN event service), copied at most once a day',
   };
 }
 
-export async function getEarthquake(eventId: unknown, fetchFn: Fetch = fetch) {
+export async function getEarthquake(eventId: unknown, load: LoadCatalog = earthquakeCatalog) {
   if (typeof eventId !== 'string' || !/^[a-z0-9]{4,40}$/i.test(eventId)) throw new InputError('event_id must be a USGS event id such as tx2026wlxsjc');
-  const url = new URL(FDSN);
-  url.searchParams.set('format', 'geojson');
-  url.searchParams.set('eventid', eventId);
-  const res = await fetchFn(url.toString(), { headers: { accept: 'application/json' } });
-  if (res.status === 404 || res.status === 204) return { found: false, event_id: eventId };
-  if (!res.ok) throw new Error(`USGS returned ${res.status}`);
-  const q = mapFeature(await res.json());
-  return q ? { found: true, earthquake: q } : { found: false, event_id: eventId };
+  const catalog = await load();
+  const q = catalog.earthquakes.find((e) => e.id.toLowerCase() === eventId.toLowerCase());
+  return q
+    ? { found: true, earthquake: q, data_as_of: catalog.as_of }
+    : { found: false, event_id: eventId, note: `Not in the saved copy, which covers ${REGION_TEXT}, for two years up to ${catalog.as_of}.` };
 }

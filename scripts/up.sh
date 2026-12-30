@@ -11,6 +11,9 @@ source "$(dirname "$0")/_common.sh"
 SMOKE=1
 [[ "${1:-}" == "--no-smoke" ]] && SMOKE=0
 
+# Keep a Mac awake until this script ends.
+command -v caffeinate >/dev/null && { caffeinate -i -w $$ & }
+
 step "Checking tools"
 need node "Install with: brew install node"
 need npm  "Install with: brew install node"
@@ -18,7 +21,7 @@ FUNC=$(find_func); ok "func: $FUNC"
 use_subscription
 
 step "Registering resource providers (no cost)"
-for p in Microsoft.Web Microsoft.Storage Microsoft.Insights Microsoft.OperationalInsights Microsoft.CognitiveServices Microsoft.Consumption; do
+for p in Microsoft.Web Microsoft.Storage Microsoft.Insights Microsoft.OperationalInsights Microsoft.CognitiveServices Microsoft.Search Microsoft.Maps Microsoft.ManagedIdentity Microsoft.Network Microsoft.App Microsoft.Consumption; do
   state=$(az provider show -n "$p" --query registrationState -o tsv)
   if [[ "$state" != "Registered" ]]; then az provider register -n "$p" --wait; fi
   ok "$p"
@@ -39,7 +42,7 @@ az group create -n "$RG" -l "$LOCATION" --tags "${TAGS[@]}" ${BUILD_ID:+buildId=
 ok "$RG (build id: ${BUILD_ID:-none, original names})"
 save_settings
 
-step "Deploying infra/main.bicep (Function app, Foundry account, project, model, budget)"
+step "Deploying infra/main.bicep (two Function apps, Foundry account, project, model, budget)"
 mkdir -p "$STATE_DIR"
 USER_ID=$(az ad signed-in-user show --query id -o tsv 2>/dev/null || true)
 [[ -z "$USER_ID" ]] && warn "couldn't read your user id; skipping the Foundry User role assignment"
@@ -59,6 +62,7 @@ deploy_main() {
     -p userPrincipalId="$USER_ID" buildId="$BUILD_ID" allowedMcpServerUrl="$ALLOWED_MCP" entraClientId="$ENTRA_APP_ID" \
        modelName="$MODEL_NAME" modelVersion="$MODEL_VERSION" modelSku="$MODEL_SKU" modelCapacity="$MODEL_CAPACITY" \
        budgetAmount="$BUDGET" searchLocation="$SEARCH_LOCATION" searchSku="$SEARCH_SKU" mapsLocation="$MAPS_LOCATION" \
+       privateStorage="$PRIVATE_STORAGE" \
     --query properties.outputs -o json > "$OUTPUTS" 2> "$STATE_DIR/deploy.err"
 }
 # ARM sometimes refuses a brand-new Function app's identity with "Conflict ...
@@ -73,7 +77,9 @@ if ! deploy_main; then
   fi
 fi
 APP=$(output functionAppName)
-ok "function app: $APP"
+TOOLS_APP=$(output toolsAppName)
+ok "function apps: $APP (Copilot), $TOOLS_APP (Foundry's tools)"
+[[ "$PRIVATE_STORAGE" == true ]] && ok "storage: private endpoints only, no public access" || warn "storage: public endpoint on (PRIVATE_STORAGE=false), Entra sign-in required"
 entra_fic "$(output oboIdentityPrincipalId)"
 entra_consent
 ok "foundry:      $(output foundryAccountName) / project $(output foundryProjectName) / model $(output modelDeploymentName)"
@@ -82,58 +88,83 @@ step "Building and testing the MCP server"
 cd "$PROJECT_DIR"
 npm ci --no-audit --no-fund --silent
 npm test --silent >/dev/null 2>&1 || { npm test; die "unit tests failed"; }
-ok "build and unit tests"
+# npm test compiles the server only; a fresh clone has no map widget yet.
+npm run build:widget --silent > "$STATE_DIR/widget.log" 2>&1 || { cat "$STATE_DIR/widget.log"; die "the map widget didn't build"; }
+[[ -f dist/widget/map.html ]] || die "the map widget is missing (dist/widget/map.html)"
+ok "build, unit tests and map widget"
 
 step "Staging a production-only package"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-cp host.json package.json package-lock.json .funcignore "$STAGE/"
+PKG="$STAGE/package"; mkdir "$PKG"
+cp host.json package.json package-lock.json .funcignore "$PKG/"
 # Tells Core Tools the worker runtime; .funcignore keeps it out of the upload.
-printf '{"IsEncrypted":false,"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}\n' > "$STAGE/local.settings.json"
-mkdir -p "$STAGE/dist" && cp -R dist/src dist/data dist/widget dist/corpus "$STAGE/dist/"   # dist/data: RRC well sample; dist/widget: map widget; dist/corpus: the regulator data facts are checked against
-(cd "$STAGE" && npm ci --omit=dev --no-audit --no-fund --silent)
-ok "staged $(du -sh "$STAGE" | cut -f1) (no TypeScript, Azurite or tests)"
+printf '{"IsEncrypted":false,"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}\n' > "$PKG/local.settings.json"
+mkdir -p "$PKG/dist" && cp -R dist/src dist/data dist/widget dist/corpus "$PKG/dist/"   # dist/data: RRC well sample; dist/widget: map widget; dist/corpus: the regulator data facts are checked against
+(cd "$PKG" && npm ci --omit=dev --no-audit --no-fund --silent)
+ok "staged $(du -sh "$PKG" | cut -f1) (no TypeScript, Azurite or tests)"
 
-step "Publishing to $APP"
+step "Publishing to both apps"
+# func never notices an upload whose connection dropped (a laptop that slept, say), so stop it
+# after 5 minutes and let the loop try again. A normal publish takes about a minute.
+publish() {  # $1 app, $2 log
+  local copy="$STAGE/$1"
+  rm -rf "$copy"; mkdir "$copy"; cp -R "$STAGE/package/." "$copy/"
+  (cd "$copy" && exec "$FUNC" azure functionapp publish "$1" --no-build > "$2" 2>&1) &
+  local pid=$! start=$SECONDS
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( SECONDS - start > 300 )); then
+      warn "$1: the upload has been stuck for 5 minutes; stopping it"
+      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true; return 1
+    fi
+    sleep 2
+  done
+  wait "$pid"
+}
 # A fresh app's managed identity can take a few minutes to get its storage roles,
 # so the first publish may fail. Retry rather than fail the whole run.
-for attempt in 1 2 3 4 5 6; do
-  if (cd "$STAGE" && "$FUNC" azure functionapp publish "$APP" --no-build > "$STATE_DIR/publish.log" 2>&1); then
-    ok "published (attempt $attempt)"; break
-  fi
-  # func's post-deploy health check is refused by the sign-in (401), or by a gateway's IP lock
-  # (403), so it can exit non-zero after a deployment that succeeded.
-  if grep -q "Deployment was successful" "$STATE_DIR/publish.log"; then
-    ok "published (attempt $attempt; func's own health check is refused by the sign-in, as expected)"; break
-  fi
-  [[ $attempt == 6 ]] && { tail -20 "$STATE_DIR/publish.log"; die "publish failed; full log in .deploy/publish.log"; }
-  warn "publish attempt $attempt failed; waiting 30s for role assignments to propagate"
-  sleep 30
-done
+publish_app() {
+  local app=$1 log="$STATE_DIR/publish-$1.log" attempt
+  for attempt in 1 2 3 4 5 6; do
+    if publish "$app" "$log"; then ok "$app published (attempt $attempt)"; return 0; fi
+    # func's post-deploy health check is refused by the sign-in (401), or by a gateway's IP lock
+    # (403), so it can exit non-zero after a deployment that succeeded.
+    if grep -q "Deployment was successful" "$log"; then
+      ok "$app published (attempt $attempt; func's own health check is refused by the sign-in, as expected)"; return 0
+    fi
+    [[ $attempt == 6 ]] && { tail -20 "$log"; return 1; }
+    warn "$app: publish attempt $attempt failed; waiting 30s for role assignments to propagate"
+    sleep 30
+  done
+}
+publish_app "$APP" & P1=$!
+publish_app "$TOOLS_APP" & P2=$!
+PUBLISHED=1; wait $P1 || PUBLISHED=0; wait $P2 || PUBLISHED=0
+[[ $PUBLISHED == 1 ]] || die "publish failed; full logs in .deploy/publish-*.log"
 
-step "Sign-in for the MCP endpoint (infra/auth.bicep)"
+step "Sign-in for both MCP endpoints (infra/auth.bicep)"
 # COPILOT_APP_ID_URI: the Application ID URI the declarative agent's Entra SSO registration gives
 # (scripts/copilot-up.sh), accepted as a second audience. Empty until the agent is set up.
 COPILOT_AUD=${COPILOT_APP_ID_URI:-}
 [[ -z "$COPILOT_AUD" && -f "$STATE_DIR/copilot.env" ]] && COPILOT_AUD=$(sed -n 's/^COPILOT_APP_ID_URI=//p' "$STATE_DIR/copilot.env")
-az deployment group create -g "$RG" -n explore-auth -f "$PROJECT_DIR/infra/auth.bicep" \
-  -p functionAppName="$APP" clientId="$ENTRA_APP_ID" foundryCallerClientId="$(output foundryCallerClientId)" \
-     extraAudiences="$(python3 -I -c 'import json,sys; print(json.dumps([a for a in sys.argv[1:] if a]))' "$COPILOT_AUD")" -o none
-ok "Entra sign-in required: audience api://$ENTRA_APP_ID${COPILOT_AUD:+ and $COPILOT_AUD}; clients Copilot, the Foundry caller identity, the Azure CLI"
+sign_in "$COPILOT_AUD"
+ok "Entra sign-in required: audience api://$ENTRA_APP_ID${COPILOT_AUD:+ and $COPILOT_AUD}; Copilot may call one app, the Foundry project's identity the other, the Azure CLI both"
 
-step "Waiting for the MCP endpoint"
+step "Waiting for both MCP endpoints"
 INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"up.sh","version":"1"}}}'
+for url in "$(output mcpEndpoint)" "$(output toolsEndpoint)"; do
 for i in $(seq 1 30); do
   TOKEN=$(mcp_token 2>/dev/null || true)
-  anon=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$(output mcpEndpoint)" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$INIT" || true)
-  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$(output mcpEndpoint)" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  anon=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$INIT" || true)
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
     -H "Authorization: Bearer $TOKEN" -d "$INIT" || true)
   unset TOKEN
-  [[ "$anon" == "401" && "$code" == "200" ]] && { ok "endpoint answering a signed-in caller, and refusing others (401)"; break; }
+  [[ "$anon" == "401" && "$code" == "200" ]] && { ok "$url answering a signed-in caller, and refusing others (401)"; break; }
   # Locked to a gateway: the Function refuses this laptop by IP (403), which means it is up.
-  [[ "$code" == "403" && -n "$ALLOWED_MCP" ]] && { ok "endpoint up (403 here: locked to the gateway's IP)"; break; }
-  [[ $i == 30 ]] && die "endpoint not ready after 5 minutes (last: $anon without a token, $code with one)"
+  [[ "$code" == "403" && -n "$ALLOWED_MCP" ]] && { ok "$url up (403 here: locked to the gateway's IP)"; break; }
+  [[ $i == 30 ]] && die "$url not ready after 5 minutes (last: $anon without a token, $code with one)"
   sleep 10
+done
 done
 
 if [[ -n "$ALLOWED_MCP" ]]; then
@@ -168,12 +199,13 @@ fi
 
 step "Ready"
 cat <<EOF
-  MCP endpoint:      $(output mcpEndpoint)
+  MCP for Copilot:   $(output mcpEndpoint)
+  MCP for Foundry:   $(output toolsEndpoint)
   Foundry project:   $(output foundryProjectEndpoint)
   Model deployment:  $(output modelDeploymentName)
   Portal:            https://ai.azure.com  (project "$(output foundryProjectName)")
 
-  The endpoint needs an Entra token for api://$ENTRA_APP_ID. From this machine:
+  Both need an Entra token for api://$ENTRA_APP_ID. From this machine:
     az account get-access-token --scope api://$ENTRA_APP_ID/user_impersonation --query accessToken -o tsv
   Microsoft 365 Copilot: ./scripts/copilot-up.sh
 

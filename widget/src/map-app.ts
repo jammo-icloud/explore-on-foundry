@@ -27,7 +27,7 @@ interface MapView {
   time_extent: [string, string]; window: [string, string]; focus: string | null;
   query: { months: number; min_magnitude: number; radius_km: number };
   features: Loc[]; series: Series[];
-  summary: { wells: number; injecting: number; earthquakes: number };
+  summary: { wells: number; injecting: number; earthquakes: number; earthquakes_matching: number; drawn_from_magnitude: number | null };
   maps: { auth: 'sas'; token: string; expires_at: string } | null; sources: string[];
 }
 
@@ -88,7 +88,8 @@ function applyWindow() {
   if (!view) return;
   const quakes = view.features.filter((f) => f.kind === 'earthquake' && inWindow(f));
   const largest = quakes.reduce<Loc | null>((m, q) => (!m || (q.properties.magnitude ?? -9) > (m.properties.magnitude ?? -9) ? q : m), null);
-  $('stats').textContent = `${quakes.length} earthquake${quakes.length === 1 ? '' : 's'} in window` + (largest ? ` · largest ${largest.label.split(' ')[0]} on ${largest.time!.slice(0, 10)}` : '');
+  const from = view.summary.drawn_from_magnitude;
+  $('stats').textContent = `${quakes.length} earthquake${quakes.length === 1 ? '' : 's'}${from == null ? '' : ` ≥ M${from}`} in window` + (largest ? ` · largest ${largest.label.split(' ')[0]} on ${largest.time!.slice(0, 10)}` : '');
   if (!map || !quakeGroup) return;
   for (const q of quakeMarkers) {
     const show = q.t >= w0 && q.t <= w1;
@@ -307,8 +308,10 @@ function render(v: MapView) {
   seriesById.clear();
   for (const s of v.series) seriesById.set(s.entity_id, s);
   $('title').textContent = v.title;
-  $('subtitle').textContent = `${v.summary.wells} wells (${v.summary.injecting} injecting) · ${v.summary.earthquakes} earthquakes ≥ M${v.query.min_magnitude} within ${v.query.radius_km} km · ${fmtMonth(Date.parse(v.time_extent[0]))} to ${fmtMonth(Date.parse(v.time_extent[1]))}`;
-  $('sources').textContent = v.sources.join(' · ');
+  // Some were left out: say from which size the map is complete, wherever it counts earthquakes.
+  const from = v.summary.drawn_from_magnitude;
+  $('subtitle').textContent = `${v.summary.wells} wells (${v.summary.injecting} injecting) · ${v.summary.drawn_from_magnitude == null ? v.summary.earthquakes : `largest ${v.summary.earthquakes} of ${v.summary.earthquakes_matching}`} earthquakes ≥ M${v.query.min_magnitude} within ${v.query.radius_km} km · ${fmtMonth(Date.parse(v.time_extent[0]))} to ${fmtMonth(Date.parse(v.time_extent[1]))}`;
+  $('sources').textContent = [...(from == null ? [] : [`Too many earthquakes to draw: M${from} and up are shown, smaller ones are left out`]), ...v.sources].join(' · ');
   t0 = Date.parse(v.time_extent[0]); t1 = Date.parse(v.time_extent[1]);
   $('t0').textContent = fmtMonth(t0); $('t1').textContent = fmtMonth(t1); $('tmid').textContent = fmtMonth((t0 + t1) / 2);
   drawMap(v);

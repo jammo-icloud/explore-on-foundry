@@ -1,11 +1,11 @@
-// Sign-in for the MCP endpoint: the Function app's built-in authentication (App Service
+// Sign-in for one MCP endpoint (deployed once per app): the Function app's built-in authentication (App Service
 // authentication, "Easy Auth") with Microsoft Entra ID. Deployed by up.sh after the main build,
 // once the app registration and the identities exist.
 //
 // Every request needs an Entra access token for this server (audience api://<client id>, or the
 // Application ID URI Copilot's SSO registration adds), from an allowed client application:
-// - Microsoft 365 Copilot's token store, for the declarative agent (Entra SSO);
-// - the Foundry caller identity, for the project connection explore-mcp;
+// - on the Copilot app, Microsoft 365 Copilot's token store, for the declarative agent (Entra SSO);
+// - on the tools app, the Foundry project's own managed identity, for the project connection explore-mcp;
 // - the Azure CLI, for our own scripts, smoke test and viewer (as the signed-in user);
 // - any others the caller passes (extraClientApps).
 // A request without one gets 401, with protected resource metadata (WEBSITE_AUTH_PRM_DEFAULT_WITH_SCOPES)
@@ -16,7 +16,11 @@ targetScope = 'resourceGroup'
 param functionAppName string
 param clientId string
 param tenantId string = tenant().tenantId
-param foundryCallerClientId string
+@description('App (client) id of the Foundry project\'s system-assigned identity. Set it on the tools app only.')
+param foundryCallerClientId string = ''
+
+@description('Let Microsoft 365 Copilot call. True on the Copilot app only.')
+param allowCopilot bool = false
 
 @description('Extra token audiences, such as the Application ID URI Copilot\'s Entra SSO registration gives.')
 param extraAudiences array = []
@@ -52,7 +56,7 @@ resource auth 'Microsoft.Web/sites/config@2024-04-01' = {
         validation: {
           allowedAudiences: concat([ 'api://${clientId}', clientId ], extraAudiences)
           defaultAuthorizationPolicy: {
-            allowedApplications: concat([ copilotTokenStore, foundryCallerClientId, azureCli ], extraClientApps)
+            allowedApplications: concat([ azureCli ], allowCopilot ? [ copilotTokenStore ] : [], empty(foundryCallerClientId) ? [] : [ foundryCallerClientId ], extraClientApps)
           }
         }
       }

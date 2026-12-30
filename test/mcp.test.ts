@@ -88,3 +88,12 @@ test('the copilot profile offers the advisor, the map and document import, and h
   assert.equal(r.isError, true); // not offered, so not callable
   assert.equal((await client.listResources()).resources.length, 1); // the widget is still there
 });
+
+test('each app offers only its own tools, whatever the URL asks for', async () => {
+  const { offers } = await import('../src/mcp/server');
+  assert.ok(offers('ask_advisor', 'copilot', 'copilot'));
+  assert.ok(!offers('search_earthquakes', null, 'copilot'));
+  assert.ok(offers('search_earthquakes', null, 'tools'));
+  assert.ok(!offers('ask_advisor', 'copilot', 'tools')); // Foundry's agent must not be able to call itself
+  assert.ok(offers('ask_advisor') && offers('shut_in_well')); // local: both apps in one
+});

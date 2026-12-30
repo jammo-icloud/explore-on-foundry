@@ -2,6 +2,8 @@
 // `inbox` container. Importing them is a separate, governed step: ask the agent, or call the
 // import_documents tool (through the MCP gateway while one is on).
 //
+// Needs PRIVATE_STORAGE=false. With private storage, import from SharePoint links instead.
+//
 //   node scripts/import.mjs [folder]      default local/inbox/; uploads *.pdf, skipping ones already there
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -11,6 +13,10 @@ import { DefaultAzureCredential } from '@azure/identity';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
+if (out.storagePrivate?.value) {
+  console.error('Storage is private (PRIVATE_STORAGE=true), so this laptop can\'t reach it. Put the PDFs in a SharePoint library and give the agent their links.');
+  process.exit(1);
+}
 const folder = process.argv[2] ?? join(root, 'local/inbox');
 const files = readdirSync(folder).filter((f) => f.toLowerCase().endsWith('.pdf'));
 if (!files.length) { console.log(`no PDFs in ${folder}`); process.exit(0); }

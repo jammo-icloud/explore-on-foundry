@@ -16,30 +16,36 @@ import { registerWells } from './wells';
 export const SERVER_NAME = 'explore-mcp';
 export const SERVER_VERSION = '0.2.0';
 const INSTRUCTIONS =
-  'Oil and gas operations tools. Seismic: the live USGS earthquake catalog. Wells: Mesquite Basin Operating\'s saltwater disposal wells ' +
+  'Oil and gas operations tools. Seismic: the USGS earthquake catalog for the Permian Basin, copied about once a day. Wells: Mesquite Basin Operating\'s saltwater disposal wells ' +
   '(a fictional operator at real RRC locations), with read tools and three actions that change a well. Documents: imported permits and ' +
   'records, searchable with page citations, their facts checked against the regulator\'s data. show_map draws wells and earthquakes for the user. ' +
   'ask_advisor hands a research question to the Foundry operations advisor, which answers with citations.';
 
-// Tool profiles: which tools a harness sees, by the endpoint's ?profile= (the declarative agent's
-// plugin URL says ?profile=copilot). Without one, every tool. Copilot gets the research advisor,
-// the map, and document import; actions on wells stay with the Foundry operator agent.
+// Tool profiles: which tools a harness sees, by the endpoint's ?profile=. Without one, every tool the
+// app's role allows (offers(), below). Copilot gets the research advisor, the map, and document
+// import; actions on wells stay with the Foundry operator agent.
 export const PROFILES: Record<string, readonly string[]> = {
   copilot: ['ask_advisor', 'show_map', 'map_data', 'import_documents', 'list_documents'],
 };
 
-export function buildServer(env: ToolEnv, profile?: string | null): McpServer {
+// The deployed app's role (APP_ROLE, infra/function-app.bicep). It outranks the URL, so neither app can
+// be asked for the other's tools: the Copilot app offers only Copilot's, and the tools app never
+// offers ask_advisor, which would let Foundry's agent call itself. Unset (local runs): everything.
+export function offers(tool: string, profile?: string | null, role?: string): boolean {
+  if (role === 'copilot' && !PROFILES.copilot.includes(tool)) return false;
+  if (role === 'tools' && tool === 'ask_advisor') return false;
+  return !profile || (PROFILES[profile] ?? []).includes(tool);
+}
+
+export function buildServer(env: ToolEnv, profile?: string | null, role?: string): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
-  const allow = profile ? new Set(PROFILES[profile] ?? []) : null;
-  if (allow) {
-    // Register everything, then hide what this profile doesn't offer (hidden tools can't be called).
-    const register = server.registerTool.bind(server) as (...a: unknown[]) => { remove(): void };
-    (server as unknown as { registerTool: unknown }).registerTool = (name: string, ...rest: unknown[]) => {
-      const tool = register(name, ...rest);
-      if (!allow.has(name)) tool.remove();
-      return tool;
-    };
-  }
+  // Register everything, then remove what this app or profile doesn't offer (removed tools can't be called).
+  const register = server.registerTool.bind(server) as (...a: unknown[]) => { remove(): void };
+  (server as unknown as { registerTool: unknown }).registerTool = (name: string, ...rest: unknown[]) => {
+    const tool = register(name, ...rest);
+    if (!offers(name, profile, role)) tool.remove();
+    return tool;
+  };
   registerSeismic(server, env);
   registerWells(server, env);
   registerMap(server, env);

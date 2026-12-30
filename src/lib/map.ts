@@ -16,6 +16,7 @@ import { Action, getWell, MAX_NEAR_KM, normaliseWellId, Well, wellsNear } from '
 export const MAP_WIDGET_URI = 'ui://explore/map.html';
 export const MAX_MONTHS = 24;
 export const MAX_WELLS = 100;
+/** Earthquakes drawn at most. Past this the smallest are left out, and the map and the summary say so. */
 export const MAX_QUAKES = 500;
 /** Series are sent for at most this many wells (nearest first), to keep the payload small. */
 export const MAX_SERIES = 60;
@@ -43,7 +44,12 @@ export interface MapView {
   summary: {
     wells: number;
     injecting: number;
+    /** Drawn on the map. */
     earthquakes: number;
+    /** Matching the question; more than `earthquakes` when the smallest were left out. */
+    earthquakes_matching: number;
+    /** The smallest magnitude drawn, when some were left out. Null when all are drawn. */
+    drawn_from_magnitude: number | null;
     largest: { id: string; label: string; time: string } | null;
     focus_change_pct: number | null;
   };
@@ -72,6 +78,19 @@ function km(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = (d: number) => (d * Math.PI) / 180;
   const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lon2 - lon1) / 2) ** 2;
   return 6371 * 2 * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * At most `max` earthquakes, the largest. The cut falls between two magnitudes, never inside one:
+ * the search returns newest first, so cutting inside one would keep its recent events and drop its
+ * old ones, and the timeline would show a rise that never happened.
+ */
+export function largestQuakes(all: Location[], max = MAX_QUAKES): Location[] {
+  if (all.length <= max) return all;
+  const mag = (q: Location) => Number(q.properties.magnitude ?? -9);
+  const sorted = [...all].sort((a, b) => mag(b) - mag(a));
+  const kept = sorted.filter((q) => mag(q) > mag(sorted[max]));
+  return kept.length ? kept : sorted.slice(0, max);
 }
 
 export async function buildMapView(
@@ -111,13 +130,16 @@ export async function buildMapView(
   const quakeRadius = named.length && raw.latitude === undefined
     ? Math.min(Math.max(...wells.map((w) => km(lat!, lon!, w.latitude, w.longitude))) + radius, MAX_NEAR_KM)
     : radius;
+  // Every match, from the saved copy: the search's own limit keeps the newest, which empties the early months.
+  const ALL = Number.MAX_SAFE_INTEGER;
   const found = await search(
-    { latitude: lat, longitude: lon, radius_km: Math.round(quakeRadius), days, min_magnitude: minMag, limit: MAX_QUAKES },
+    { latitude: lat, longitude: lon, radius_km: Math.round(quakeRadius), days, min_magnitude: minMag, limit: ALL },
     undefined,
     now,
-    { maxDays: MAX_MONTHS * 31, maxResults: MAX_QUAKES },
+    { maxDays: MAX_MONTHS * 31, maxResults: ALL },
   );
-  const quakes = found.earthquakes.map(quakeLocation).filter((q): q is Location => q !== null && q.time! >= start);
+  const matching = found.earthquakes.map(quakeLocation).filter((q): q is Location => q !== null && q.time! >= start);
+  const quakes = largestQuakes(matching);
 
   const wellLocs = wells.map(wellLocation);
   const byDistance = [...wells].sort((a, b) => km(lat!, lon!, a.latitude, a.longitude) - km(lat!, lon!, b.latitude, b.longitude));
@@ -146,12 +168,14 @@ export async function buildMapView(
       wells: wells.length,
       injecting: wells.filter((w) => w.status === 'injecting').length,
       earthquakes: quakes.length,
+      earthquakes_matching: matching.length,
+      drawn_from_magnitude: quakes.length < matching.length ? Math.min(...quakes.map((q) => Number(q.properties.magnitude))) : null,
       largest: largest ? { id: largest.id, label: largest.label, time: largest.time! } : null,
       focus_change_pct: focusSeries && firstV > 0 ? Math.round(((lastV - firstV) / firstV) * 100) : null,
     },
     maps: deps.maps ?? null,
     sources: [
-      'USGS Earthquake Hazards Program (FDSN event service), live',
+      'USGS Earthquake Hazards Program (FDSN event service), copied at most once a day',
       'Wells: real RRC locations, fictional operator; injection history synthetic',
     ],
   };
@@ -162,9 +186,10 @@ export function summarise(v: MapView): string {
   const s = v.summary;
   const lines = [
     `Map shown to the user: "${v.title}".`,
-    `${s.wells} wells (${s.injecting} injecting) and ${s.earthquakes} earthquakes of M${v.query.min_magnitude} or more within ${v.query.radius_km} km, ${v.time_extent[0].slice(0, 10)} to ${v.time_extent[1].slice(0, 10)}.`,
+    `${s.wells} wells (${s.injecting} injecting) and ${s.earthquakes_matching} earthquakes of M${v.query.min_magnitude} or more within ${v.query.radius_km} km, ${v.time_extent[0].slice(0, 10)} to ${v.time_extent[1].slice(0, 10)}.`,
     s.largest ? `Largest: ${s.largest.label} on ${s.largest.time.slice(0, 10)} (${s.largest.id}).` : 'No earthquakes in the period.',
   ];
+  if (s.drawn_from_magnitude !== null) lines.push(`Too many to draw: the map shows the largest ${s.earthquakes}, M${s.drawn_from_magnitude} and up, across the whole period. Tell the user the smaller ones are left out.`);
   if (v.focus && s.focus_change_pct !== null) lines.push(`${v.focus} monthly injection changed ${s.focus_change_pct >= 0 ? '+' : ''}${s.focus_change_pct}% over the period.`);
   lines.push('The user can scrub time and resize the window on the map; describe what it shows, not the raw data.');
   return lines.join('\n');

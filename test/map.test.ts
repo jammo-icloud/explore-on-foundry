@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildMapView, MAX_SERIES, summarise } from '../src/lib/map';
+import { buildMapView, MAX_QUAKES, MAX_SERIES, summarise } from '../src/lib/map';
 import { bboxOf, injectionHistory, monthStart, RISING } from '../src/lib/ontology';
-import { InputError } from '../src/lib/usgs';
+import { InputError, searchEarthquakes } from '../src/lib/usgs';
 import { BASE, getWell } from '../src/lib/wells';
 
 const NOW = new Date('2026-11-19T12:00:00Z');
@@ -73,6 +73,37 @@ test('show_map around the focus well: features, box, period, series and summary'
   const text = summarise(v);
   assert.ok(text.length < 600, String(text.length));
   assert.match(text, /SWD-014 monthly injection changed \+\d+%/);
+});
+
+// 1,200 quakes over a year, newest first like the saved copy, sizes spread evenly over time; the largest is the oldest.
+const many = Array.from({ length: 1200 }, (_, i) => ({
+  id: `tx${i}`, place: 'near Mentone, Texas', magnitude: i === 1199 ? 4 : Math.round((1.5 + (i % 10) / 10) * 10) / 10, magnitude_type: 'ml', depth_km: 6,
+  latitude: swd14.latitude + 0.05, longitude: swd14.longitude, occurred_at: new Date(NOW.getTime() - i * 0.29 * 86_400_000).toISOString(),
+  review_status: 'reviewed', felt_reports: null, alert_level: null, significance: null, tsunami: false, url: null,
+}));
+
+test('with too many earthquakes, the map keeps the largest across the whole period and says so', async () => {
+  // The real search, over a made-up saved copy: its own limit must not bite first.
+  const search = ((raw: Record<string, unknown>, _: unknown, now: Date, limits: any) => searchEarthquakes(raw, async () => ({ as_of: NOW.toISOString(), earthquakes: many }), now, limits)) as any;
+  const v = await buildMapView({ focus_well: RISING, min_magnitude: 1.5 }, [], { search, now: NOW });
+  const drawn = v.features.filter((f) => f.kind === 'earthquake');
+  const from = v.summary.drawn_from_magnitude!;
+  assert.ok(drawn.length > MAX_QUAKES / 2 && drawn.length <= MAX_QUAKES, String(drawn.length));
+  assert.equal(v.summary.earthquakes, drawn.length);
+  assert.equal(v.summary.earthquakes_matching, 1200);
+  assert.equal(v.summary.largest!.id, 'tx1199'); // the oldest one, which "newest 500" lost
+  // Complete from that size up, so no month looks quieter than it was.
+  assert.equal(drawn.length, many.filter((q) => q.magnitude >= from).length);
+  const early = drawn.filter((q) => Date.parse(q.time!) < NOW.getTime() - 174 * 86_400_000).length;
+  assert.ok(Math.abs(early - drawn.length / 2) < drawn.length * 0.05, `${early} of ${drawn.length} in the first half`);
+  assert.match(summarise(v), /1200 earthquakes of M1\.5 or more[\s\S]*largest \d+, M[\d.]+ and up[\s\S]*left out/);
+});
+
+test('when they all fit, nothing is left out and nothing is said about it', async () => {
+  const v = await buildMapView({ focus_well: RISING }, [], { search: fakeSearch, now: NOW });
+  assert.equal(v.summary.drawn_from_magnitude, null);
+  assert.equal(v.summary.earthquakes, v.summary.earthquakes_matching);
+  assert.doesNotMatch(summarise(v), /left out/);
 });
 
 test('show_map validates its inputs', async () => {

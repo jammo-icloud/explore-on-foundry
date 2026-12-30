@@ -1,12 +1,10 @@
-import { app, InvocationContext, output } from '@azure/functions';
+import { app, InvocationContext } from '@azure/functions';
 import { describeFigures, importDocument } from '../lib/ingest';
+import { QUEUE, queueOut } from '../lib/ingest-queue';
 
 // The ingest worker. import_documents (src/mcp/documents.ts) puts one message per file on this
 // queue and returns at once; each file is then read, identified, checked and indexed here, so a
 // long document never has to finish inside a tool call.
-
-export const QUEUE = 'ingest';
-export const queueOut = output.storageQueue({ queueName: QUEUE, connection: 'AzureWebJobsStorage' });
 
 // The worker: one message, one step. Retries come from the queue (5 tries, then poison queue).
 // - { name }: import an inbox file; if it has figures, queue its describe step.

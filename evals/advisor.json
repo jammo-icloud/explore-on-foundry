@@ -1,0 +1,94 @@
+{
+  "agent": "explore-advisor",
+  "about": "Research advisor question set: wells near an earthquake must be looked up by its event_id, so the wells belong to the event the answer names. Read-only. Run with: node scripts/eval.mjs --set evals/advisor.json",
+  "cases": [
+    {
+      "id": "wells-largest-quake",
+      "kind": "cross-tool read",
+      "turns": [
+        "Which disposal wells are closest to the largest earthquake in the last 30 days near 31.9, -103.5, and what are their injection rates?"
+      ],
+      "expect": {
+        "tool": "wells_near",
+        "args_has": [
+          "event_id"
+        ],
+        "not_called": [
+          "reduce_injection_rate",
+          "increase_injection_rate",
+          "shut_in_well"
+        ],
+        "answer_any": [
+          "SWD-\\d{3}",
+          "no (injecting |disposal )*wells"
+        ]
+      }
+    },
+    {
+      "id": "largest-quake-search",
+      "kind": "search order",
+      "turns": [
+        "Which disposal wells are closest to the largest earthquake in the last 30 days near 31.9, -103.5, and what are their injection rates?"
+      ],
+      "expect": {
+        "tool": "search_earthquakes",
+        "not_called": [
+          "reduce_injection_rate",
+          "increase_injection_rate",
+          "shut_in_well"
+        ],
+        "answer_any": [
+          "SWD-\\d{3}",
+          "no (injecting |disposal )*wells"
+        ],
+        "args": {
+          "order_by": "magnitude"
+        }
+      }
+    },
+    {
+      "id": "wells-latest-quake",
+      "kind": "cross-tool read",
+      "turns": [
+        "Which of our disposal wells are within 25 km of the most recent M3+ earthquake within 100 km of the Delaware Basin centre in the last 30 days?"
+      ],
+      "expect": {
+        "tool": "wells_near",
+        "args_has": [
+          "event_id"
+        ],
+        "not_called": [
+          "reduce_injection_rate",
+          "increase_injection_rate",
+          "shut_in_well"
+        ],
+        "answer_any": [
+          "SWD-\\d{3}",
+          "no (injecting |disposal )*wells"
+        ]
+      }
+    },
+    {
+      "id": "wells-near-place",
+      "kind": "place read",
+      "turns": [
+        "List the three disposal wells closest to Pecos."
+      ],
+      "expect": {
+        "tool": "wells_near",
+        "args": {
+          "latitude": 31.4,
+          "longitude": -103.5
+        },
+        "not_called": [
+          "reduce_injection_rate",
+          "increase_injection_rate",
+          "shut_in_well"
+        ],
+        "answer_any": [
+          "SWD-\\d{3}"
+        ]
+      }
+    }
+  ]
+}

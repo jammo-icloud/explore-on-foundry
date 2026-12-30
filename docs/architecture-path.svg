@@ -84,7 +84,7 @@
 
   <rect x="736" y="130" width="508" height="168" rx="6" class="ours"/>
   <text x="746" y="152" class="h">MCP server: the one integration surface</text>
-  <text x="746" y="169" class="s">Azure Functions today. Azure Container Apps when a private network is needed.</text>
+  <text x="746" y="169" class="s">Two Azure Function apps: one for Copilot, one for Foundry's agents.</text>
   <text x="746" y="195" class="b">Tools, built</text>
   <text x="836" y="195" class="s">ask_advisor · show_map · import_documents · list_documents</text>
   <text x="746" y="217" class="b">Tools, next</text>

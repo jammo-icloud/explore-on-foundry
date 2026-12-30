@@ -75,7 +75,7 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
   }, async (a) => {
     try {
       const view = await buildMapView(a, await actionStore().list(), { maps: null });
-      env.log(`show_map ok: ${view.summary.wells} wells, ${view.summary.earthquakes} quakes, ${JSON.stringify(view.bbox)}`);
+      env.log(`show_map ok: ${view.summary.wells} wells, ${view.summary.earthquakes} of ${view.summary.earthquakes_matching} quakes, ${JSON.stringify(view.bbox)}`);
       return {
         content: [{ type: 'text', text: summarise(view) }],
         structuredContent: { kind: 'explore.map_ref', arguments: a, title: view.title, summary: view.summary },

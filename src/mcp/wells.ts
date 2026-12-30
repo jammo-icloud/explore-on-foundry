@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { actionStore } from '../lib/well-store';
-import { type ActionTool, getWell, planAction, wellsNear } from '../lib/wells';
+import { type ActionTool, getWell, planAction, wellsNearPointOrEvent } from '../lib/wells';
 import { ACTION, READ, run, type ToolEnv } from './env';
 
 // Operator tools over the synthetic SWD fleet (src/lib/wells.ts). Two reads, three actions.
@@ -29,17 +29,18 @@ export function registerWells(server: McpServer, env: ToolEnv): void {
   }, (a) => run(env, 'get_well', async () => getWell(a.well_id, await actionStore().list())));
 
   server.registerTool('wells_near', {
-    title: 'Wells near a point',
-    description: "List Mesquite Basin Operating's disposal wells within a radius of a point, nearest first, with status, injection rate and pressure. Use with an earthquake's coordinates to find wells near it. Read-only.",
+    title: 'Wells near an earthquake or a point',
+    description: "List Mesquite Basin Operating's disposal wells within a radius of an earthquake or a point, nearest first, with status, injection rate and pressure. For wells near an earthquake, give its event_id from search_earthquakes, not coordinates. Read-only.",
     inputSchema: {
-      latitude: z.number().describe('Centre latitude, decimal degrees.'),
-      longitude: z.number().describe('Centre longitude, decimal degrees (negative for the western hemisphere).'),
+      event_id: z.string().describe('USGS event id, exactly as search_earthquakes returned it: searches around that earthquake. Needs the search result first.').optional(),
+      latitude: z.number().describe('Centre latitude, decimal degrees, for a place. Use with longitude, when there is no event_id.').optional(),
+      longitude: z.number().describe('Centre longitude, decimal degrees (negative for the western hemisphere).').optional(),
       radius_km: z.number().describe('Radius in km, 1–100. Default 25.').optional(),
       status: z.string().describe('Only wells with this status: injecting, shut_in or maintenance.').optional(),
       limit: z.number().int().describe('Maximum wells to return, 1–100. Default 20.').optional(),
     },
     annotations: READ,
-  }, (a) => run(env, 'wells_near', async () => wellsNear(a, await actionStore().list())));
+  }, (a) => run(env, 'wells_near', async () => wellsNearPointOrEvent(a, await actionStore().list())));
 
   server.registerTool('reduce_injection_rate', {
     title: 'Reduce injection rate',

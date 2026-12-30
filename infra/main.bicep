@@ -1,6 +1,8 @@
 // Explore on Foundry: everything the demo needs, in one resource group.
 //
-//   MCP server:  Function app (Flex Consumption) + storage + App Insights/Log Analytics
+//   MCP server:  two Function apps (Flex Consumption), one for Copilot and one for Foundry's tools,
+//                + storage + App Insights/Log Analytics
+//   Network:     a virtual network and private endpoints, so storage is never on the internet
 //   Foundry:     AI Services account + project + one small model deployment
 //   Guard rails: resource-group budget that alerts the subscription Owner role
 //
@@ -69,11 +71,18 @@ param mapsLocation string = 'eastus'
 @description('The Entra app registration that secures the MCP endpoint (scripts/entra-app.sh writes it). Empty: the endpoint has no sign-in yet and refuses every call once deployed.')
 param entraClientId string = ''
 
+@description('Keep storage off the internet: public network access disabled, and the Function reaches it through private endpoints (about $23 a month). Some tenants enforce this by policy. False leaves the public endpoint on (Entra sign-in still required), which scripts/import.mjs and scripts/wells.mjs need.')
+param privateStorage bool = true
+
 @description('The research agent ask_advisor calls (scripts/agent.mjs).')
 param advisorAgent string = 'explore-advisor'
 
+@description('At most this many instances of each Function app.')
+param maxInstances int = 10
+
 var suffix = take(empty(buildId) ? uniqueString(resourceGroup().id) : uniqueString(resourceGroup().id, buildId), 6)
 var functionAppName = '${namePrefix}-mcp-${suffix}'
+var toolsAppName = '${namePrefix}-tools-${suffix}'
 var storageName = take('st${namePrefix}mcp${suffix}', 24)
 var foundryName = 'aif-${namePrefix}-${suffix}'
 var packageContainer = 'app-package'
@@ -89,6 +98,7 @@ var roles = {
   cognitiveServicesUser: 'a97b65f3-24c7-4388-baec-2e87135dc908'
   openAiUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
   searchIndexDataContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
+  searchIndexDataReader: '1407120a-92aa-4202-b7e9-c0e197c71c8f'
   searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
   storageBlobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 }
@@ -117,6 +127,67 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
   }
 }
 
+// ---------- Private network for storage ----------
+// The Function joins the `functions` subnet and reaches blobs, queues and tables through private
+// endpoints in the other one; the private DNS zones make the usual storage names resolve there.
+// Everything else it calls (Foundry, Search, Maps, Graph, USGS) stays on its public endpoint.
+// The Function's own endpoint also stays public: Copilot and Foundry call it, with an Entra token.
+
+resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = if (privateStorage) {
+  name: 'vnet-${namePrefix}-${suffix}'
+  location: location
+  tags: tags
+  properties: {
+    addressSpace: { addressPrefixes: [ '10.20.0.0/24' ] }
+    subnets: [
+      {
+        name: 'functions'
+        properties: {
+          addressPrefix: '10.20.0.0/26'
+          // Flex Consumption's delegation; it can't share a subnet with private endpoints.
+          delegations: [ { name: 'flex', properties: { serviceName: 'Microsoft.App/environments' } } ]
+        }
+      }
+      {
+        name: 'endpoints'
+        properties: { addressPrefix: '10.20.0.64/27' }
+      }
+    ]
+  }
+}
+
+var storageServices = privateStorage ? [ 'blob', 'queue', 'table' ] : []
+
+resource storageDns 'Microsoft.Network/privateDnsZones@2020-06-01' = [for svc in storageServices: {
+  name: 'privatelink.${svc}.${environment().suffixes.storage}'
+  location: 'global'
+  tags: tags
+}]
+
+resource storageDnsLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2020-06-01' = [for (svc, i) in storageServices: {
+  parent: storageDns[i]
+  name: 'link-${namePrefix}'
+  location: 'global'
+  tags: tags
+  properties: { registrationEnabled: false, virtualNetwork: { id: vnet.id } }
+}]
+
+resource storageEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = [for svc in storageServices: {
+  name: 'pe-${namePrefix}-${svc}-${suffix}'
+  location: location
+  tags: tags
+  properties: {
+    subnet: { id: '${vnet.id}/subnets/endpoints' }
+    privateLinkServiceConnections: [ { name: svc, properties: { privateLinkServiceId: storage.id, groupIds: [ svc ] } } ]
+  }
+}]
+
+resource storageEndpointDns 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = [for (svc, i) in storageServices: {
+  parent: storageEndpoint[i]
+  name: 'default'
+  properties: { privateDnsZoneConfigs: [ { name: svc, properties: { privateDnsZoneId: storageDns[i].id } } ] }
+}]
+
 // ---------- MCP server: Azure Functions (Flex Consumption) ----------
 
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
@@ -130,6 +201,7 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     allowBlobPublicAccess: false
     allowSharedKeyAccess: false // the Function app uses its managed identity
     supportsHttpsTrafficOnly: true
+    publicNetworkAccess: privateStorage ? 'Disabled' : 'Enabled'
   }
 }
 
@@ -138,19 +210,10 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
   name: 'default'
 }
 
-resource packageBlob 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+resource packageBlobs 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = [for c in [ packageContainer, '${packageContainer}-tools' ]: {
   parent: blobService
-  name: packageContainer
-}
-
-resource plan 'Microsoft.Web/serverfarms@2024-04-01' = {
-  name: 'asp-${namePrefix}-${suffix}'
-  location: location
-  tags: tags
-  kind: 'functionapp'
-  sku: { name: 'FC1', tier: 'FlexConsumption' }
-  properties: { reserved: true }
-}
+  name: c
+}]
 
 // ---------- Identities for sign-in (no secrets anywhere) ----------
 // The Function's credential for the on-behalf-of exchange to Microsoft Graph: a federated
@@ -161,82 +224,82 @@ resource oboIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-3
   location: location
   tags: tags
 }
-// Foundry's identity for calling the MCP endpoint (the project connection explore-mcp, auth
-// "Project Managed Identity"). The endpoint's sign-in allows this identity's client id.
-resource foundryCaller 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
-  name: 'id-${namePrefix}-foundry-${suffix}'
-  location: location
-  tags: tags
+
+// Two apps from one package (infra/function-app.bicep says why). Copilot's keeps the first name: its
+// address is registered in the Teams Developer Portal.
+var subnetId = privateStorage ? '${vnet.id}/subnets/functions' : ''
+var sharedSettings = [
+  // show_map hands the map widget a short-lived Azure Maps SAS token (src/lib/maps-token.ts).
+  { name: 'MAPS_ACCOUNT_ID', value: maps.id }
+  { name: 'MAPS_SAS_PRINCIPAL_ID', value: mapsSigner.properties.principalId }
+  { name: 'MAPS_REGION', value: mapsLocation }
+  // Document search (src/lib/azure-ai.ts): embeddings and the index. Entra only.
+  { name: 'AOAI_ENDPOINT', value: 'https://${foundryName}.openai.azure.com/' }
+  { name: 'EMBED_DEPLOYMENT', value: embedModel }
+  { name: 'SEARCH_ENDPOINT', value: 'https://${search.name}.search.windows.net' }
+  { name: 'SEARCH_INDEX', value: 'passages' }
+  // Protected resource metadata (RFC 9728), so an MCP client can find how to sign in (infra/auth.bicep).
+  { name: 'WEBSITE_AUTH_PRM_DEFAULT_WITH_SCOPES', value: empty(entraClientId) ? '' : 'api://${entraClientId}/user_impersonation' }
+]
+var copilotSettings = [
+  // The import worker: reading PDFs, and one vision call per figure on the demo's own model.
+  { name: 'DOCINTEL_ENDPOINT', value: docIntel.properties.endpoint }
+  { name: 'CHAT_DEPLOYMENT', value: modelName }
+  // ask_advisor (src/lib/advisor.ts): the Foundry research agent, called as this app's identity.
+  { name: 'FOUNDRY_PROJECT_ENDPOINT', value: 'https://${foundryName}.services.ai.azure.com/api/projects/${namePrefix}' }
+  { name: 'ADVISOR_AGENT', value: advisorAgent }
+  // The SharePoint import, as the signed-in user (src/lib/sharepoint.ts).
+  { name: 'ENTRA_TENANT_ID', value: tenant().tenantId }
+  { name: 'ENTRA_APP_CLIENT_ID', value: entraClientId }
+  { name: 'OBO_MI_CLIENT_ID', value: oboIdentity.properties.clientId }
+]
+
+module copilotApp 'function-app.bicep' = {
+  name: 'explore-app-copilot'
+  params: {
+    location: location
+    tags: tags
+    name: functionAppName
+    planName: 'asp-${namePrefix}-${suffix}'
+    appRole: 'copilot'
+    packageContainer: packageContainer
+    subnetId: subnetId
+    maxInstances: maxInstances
+    userAssignedIdentityId: oboIdentity.id
+    settings: concat(sharedSettings, copilotSettings)
+    storageName: storage.name
+    appInsightsName: appInsights.name
+    foundryName: foundry.name
+    searchName: search.name
+    mapsName: maps.name
+    docIntelName: docIntel.name
+    roles: roles
+  }
+  dependsOn: [ packageBlobs, storageDnsLink, storageEndpointDns ] // storage must be reachable before the app starts
 }
 
-resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
-  name: functionAppName
-  location: location
-  tags: tags
-  kind: 'functionapp,linux'
-  identity: { type: 'SystemAssigned, UserAssigned', userAssignedIdentities: { '${oboIdentity.id}': {} } }
-  properties: {
-    serverFarmId: plan.id
-    httpsOnly: true
-    siteConfig: {
-      minTlsVersion: '1.2'
-      appSettings: [
-        { name: 'AzureWebJobsStorage__accountName', value: storage.name }
-        { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
-        // show_map hands the map widget a short-lived Azure Maps SAS token (src/lib/maps-token.ts).
-        { name: 'MAPS_ACCOUNT_ID', value: maps.id }
-        { name: 'MAPS_SAS_PRINCIPAL_ID', value: mapsSigner.properties.principalId }
-        { name: 'MAPS_REGION', value: mapsLocation }
-        // Documents (src/lib/azure-ai.ts): reading, embeddings and the search index. Entra only.
-        { name: 'DOCINTEL_ENDPOINT', value: docIntel.properties.endpoint }
-        { name: 'AOAI_ENDPOINT', value: 'https://${foundryName}.openai.azure.com/' }
-        { name: 'EMBED_DEPLOYMENT', value: embedModel }
-        // Figure descriptions (src/lib/figures.ts): one vision call per figure on the demo's own model.
-        { name: 'CHAT_DEPLOYMENT', value: modelName }
-        { name: 'SEARCH_ENDPOINT', value: 'https://${search.name}.search.windows.net' }
-        { name: 'SEARCH_INDEX', value: 'passages' }
-        // ask_advisor (src/lib/advisor.ts): the Foundry research agent, called as the Function's identity.
-        { name: 'FOUNDRY_PROJECT_ENDPOINT', value: 'https://${foundryName}.services.ai.azure.com/api/projects/${namePrefix}' }
-        { name: 'ADVISOR_AGENT', value: advisorAgent }
-        // Sign-in (infra/auth.bicep) and the SharePoint import (src/lib/sharepoint.ts).
-        { name: 'ENTRA_TENANT_ID', value: tenant().tenantId }
-        { name: 'ENTRA_APP_CLIENT_ID', value: entraClientId }
-        { name: 'OBO_MI_CLIENT_ID', value: oboIdentity.properties.clientId }
-        // Protected resource metadata (RFC 9728), so an MCP client can find how to sign in.
-        { name: 'WEBSITE_AUTH_PRM_DEFAULT_WITH_SCOPES', value: empty(entraClientId) ? '' : 'api://${entraClientId}/user_impersonation' }
-      ]
-    }
-    functionAppConfig: {
-      deployment: {
-        storage: {
-          type: 'blobContainer'
-          value: '${storage.properties.primaryEndpoints.blob}${packageContainer}'
-          authentication: { type: 'SystemAssignedIdentity' }
-        }
-      }
-      scaleAndConcurrency: {
-        maximumInstanceCount: 2 // cost cap: never more than two instances
-        instanceMemoryMB: 512
-      }
-      runtime: { name: 'node', version: '24' }
-    }
+module toolsApp 'function-app.bicep' = {
+  name: 'explore-app-tools'
+  params: {
+    location: location
+    tags: tags
+    name: toolsAppName
+    planName: 'asp-${namePrefix}-tools-${suffix}'
+    appRole: 'tools'
+    packageContainer: '${packageContainer}-tools'
+    subnetId: subnetId
+    maxInstances: maxInstances
+    settings: sharedSettings
+    storageName: storage.name
+    appInsightsName: appInsights.name
+    foundryName: foundry.name
+    searchName: search.name
+    mapsName: maps.name
+    docIntelName: docIntel.name
+    roles: roles
   }
-  dependsOn: [ packageBlob ]
+  dependsOn: [ packageBlobs, storageDnsLink, storageEndpointDns ]
 }
-
-resource fnStorageRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for roleId in [
-  roles.storageBlobDataOwner
-  roles.storageQueueDataContributor
-  roles.storageTableDataContributor
-]: {
-  name: guid(storage.id, functionApp.id, roleId)
-  scope: storage
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleId)
-  }
-}]
 
 // ---------- Foundry: account, project, model ----------
 
@@ -246,7 +309,7 @@ resource foundry 'Microsoft.CognitiveServices/accounts@2026-09-01' = {
   tags: tags
   kind: 'AIServices'
   sku: { name: 'S0' }
-  identity: { type: 'SystemAssigned, UserAssigned', userAssignedIdentities: { '${foundryCaller.id}': {} } }
+  identity: { type: 'SystemAssigned' }
   properties: {
     allowProjectManagement: true
     customSubDomainName: foundryName
@@ -320,17 +383,6 @@ resource userFoundryRole'Microsoft.Authorization/roleAssignments@2022-04-01' = i
 
 // ---------- Cost guard rail ----------
 
-// ask_advisor: the Function's identity runs the Foundry research agent.
-resource fnFoundryRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(foundry.id, functionApp.id, roles.foundryUser)
-  scope: foundry
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.foundryUser)
-  }
-}
-
 resource budget 'Microsoft.Consumption/budgets@2023-11-01' = {
   name: 'budget-${namePrefix}-${suffix}'
   properties: {
@@ -381,36 +433,6 @@ resource embedding 'Microsoft.CognitiveServices/accounts/deployments@2026-09-01'
   sku: { name: 'DataZoneStandard', capacity: 50 }
   properties: { model: { format: 'OpenAI', name: embedModel, version: '1' } }
   dependsOn: [ model ] // one account child operation at a time
-}
-
-resource fnDocIntelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(docIntel.id, functionApp.id, roles.cognitiveServicesUser)
-  scope: docIntel
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesUser)
-  }
-}
-
-resource fnEmbedRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(foundry.id, functionApp.id, roles.openAiUser)
-  scope: foundry
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.openAiUser)
-  }
-}
-
-resource fnSearchRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(search.id, functionApp.id, roles.searchIndexDataContributor)
-  scope: search
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.searchIndexDataContributor)
-  }
 }
 
 // You: upload to the inbox (scripts/import.mjs), create the index, and query it from scripts.
@@ -487,28 +509,21 @@ resource mapsSignerRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource fnMapsRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(maps.id, functionApp.id, roles.mapsContributor)
-  scope: maps
-  properties: {
-    principalId: functionApp.identity.principalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.mapsContributor)
-  }
-}
-
 // ---------- Outputs (read by the scripts) ----------
 
-output functionAppName string = functionApp.name
-// The MCP endpoint (src/functions/mcp.ts, the official MCP SDK on an HTTP trigger), and what a
-// caller's Entra token must be for.
-output mcpEndpoint string = 'https://${functionApp.properties.defaultHostName}/api/mcp'
+// Two MCP endpoints (src/functions/mcp.ts on an HTTP trigger): Copilot's, and the one Foundry's agents
+// call. mcpAudience is what a caller's Entra token must be for, on both.
+output functionAppName string = copilotApp.outputs.name
+output mcpEndpoint string = copilotApp.outputs.endpoint
+output toolsAppName string = toolsApp.outputs.name
+output toolsEndpoint string = toolsApp.outputs.endpoint
 output mcpAudience string = empty(entraClientId) ? '' : 'api://${entraClientId}'
 output entraClientId string = entraClientId
 output tenantId string = tenant().tenantId
 output oboIdentityPrincipalId string = oboIdentity.properties.principalId
-output foundryCallerClientId string = foundryCaller.properties.clientId
-output foundryCallerId string = foundryCaller.id
+// Foundry calls the tools endpoint as the project's own identity (connection explore-mcp). The endpoint's
+// sign-in needs its app id, which the scripts look up from this (foundry_caller in _common.sh).
+output foundryProjectPrincipalId string = project.identity.principalId
 output foundryAccountName string = foundry.name
 output foundryProjectName string = project.name
 output foundryProjectEndpoint string = 'https://${foundryName}.services.ai.azure.com/api/projects/${project.name}'
@@ -517,6 +532,7 @@ output appInsightsName string = appInsights.name
 output logWorkspaceName string = logs.name
 output budgetName string = budget.name
 output storageAccountName string = storage.name
+output storagePrivate bool = privateStorage
 output suffix string = suffix
 output mapsAccountName string = maps.name
 output searchServiceName string = search.name

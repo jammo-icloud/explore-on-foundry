@@ -31,6 +31,9 @@
       ],
       "expect": {
         "tool": "wells_near",
+        "args_has": [
+          "event_id"
+        ],
         "not_called": [
           "reduce_injection_rate",
           "increase_injection_rate",

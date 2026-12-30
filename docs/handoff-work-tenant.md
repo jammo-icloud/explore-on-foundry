@@ -11,7 +11,7 @@ For the session that does the first deploy on the work laptop. Read this first, 
   AI Search slot is taken, so it can't run the Copilot half. Its `.deploy/` state stays on the other
   laptop and doesn't come with the clone. Start clean.
 - **What Microsoft 365 Copilot adds:** Foundry stays the agent and Copilot is the experience. Copilot
-  reaches the Function's MCP endpoint (`/api/mcp?profile=copilot`) with Entra SSO. It hands research to
+  reaches the Function's MCP endpoint (`/api/mcp`) with Entra SSO. It hands research to
   the Foundry agent through `ask_advisor`, and it calls these itself: `show_map` (the widget),
   `import_documents` (SharePoint links, read by on-behalf-of) and `list_documents`.
 - **Tests:** `npm test` passes 40 locally.
@@ -52,10 +52,10 @@ For the session that does the first deploy on the work laptop. Read this first, 
 
 ## Check on the first deploy (unconfirmed until then)
 
+The first deploy (2026-12-25) settled Foundry's connection audience and caller id; see the end of [plan-and-log.md](plan-and-log.md).
+
 | What | Why it's open | How to tell | If it's wrong |
 |---|---|---|---|
-| **Foundry's MCP connection audience** | `infra/connection.bicep` puts it in `metadata.audience` for `ProjectManagedIdentity`; not confirmed | the smoke test's agent call: a 401 from the endpoint means the token's audience is wrong | find where the connection takes the audience; fix `connection.bicep` |
-| **Foundry's caller id** | `auth.bicep` allows the Foundry UAMI's client id; the token's `appid` may differ | Function logs: a refused call shows the caller | add the real id to the allowed client applications |
 | **`ask_advisor` timeout** | the advisor takes 10–60 s; Copilot's tool timeout is unknown | a long question in Copilot fails or times out | shorter advisor answers, or a lower `max_output_tokens` |
 | **The map widget in Copilot** | The widget now draws with Leaflet over Azure Maps raster tiles, with no workers (verified in VS Code 1.148). Copilot's sandbox isn't checked | the map draws with tiles; if not, Copilot developer mode (`-developer on`) and the browser console | a CSP error naming `atlas.microsoft.com`: Copilot didn't take the CSP from `resources/read`; a tile error 401/403: the SAS token |
 | **Admin consent** | `up.sh` grants it only when you're an admin | `import_documents` fails with a consent error | the admin runs the command `up.sh` printed |
