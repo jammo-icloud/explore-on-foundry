@@ -5,7 +5,6 @@ source "$(dirname "$0")/_common.sh"
 
 [[ -f "$OUTPUTS" ]] || die "No .deploy/outputs.json. Run ./scripts/up.sh first."
 use_subscription
-APP=$(output functionAppName)
 
 # While an MCP gateway is on (docs/gateway-hook.md), the Function answers only the gateway and
 # the project allows MCP only there, so the direct checks would fail by design. The gateway's
@@ -17,12 +16,14 @@ if [[ -f "$STATE_DIR/mcp-gateway/on" ]]; then
   exit 0
 fi
 
-step "MCP endpoint: $(output mcpEndpoint)"
-export MCP_URL MCP_TOKEN MCP_WRONG_TOKEN
-MCP_URL=$(output mcpEndpoint)
+export MCP_URL MCP_TOKEN MCP_WRONG_TOKEN MCP_APP
 MCP_TOKEN=$(mcp_token) || die "couldn't get a token for the endpoint (az login, and run ./scripts/up.sh once)"
 MCP_WRONG_TOKEN=$(az account get-access-token --query accessToken -o tsv)
-node "$PROJECT_DIR/scripts/smoke.mjs"
+for MCP_APP in copilot tools; do
+  MCP_URL=$(output "$([[ $MCP_APP == copilot ]] && echo mcpEndpoint || echo toolsEndpoint)")
+  step "MCP endpoint, $MCP_APP app: $MCP_URL"
+  node "$PROJECT_DIR/scripts/smoke.mjs"
+done
 
 step "Foundry: $(output foundryAccountName)"
 state=$(az cognitiveservices account deployment show -g "$RG" -n "$(output foundryAccountName)" \
@@ -38,6 +39,10 @@ for attempt in $(seq 1 20); do
     break
   fi
   [[ $attempt == 20 ]] && { cat "$STATE_DIR/ask.err"; die "agent endpoint still failing after 10 minutes"; }
+  # Foundry reached the agent, but our endpoint refused Foundry: waiting longer than a sign-in change takes won't help.
+  if (( attempt >= 5 )) && grep -q tool_user_error "$STATE_DIR/ask.err"; then
+    die "Foundry can't call the MCP endpoint (tool_user_error): check the audience on connection explore-mcp, and that infra/auth.bicep allows the project's identity"
+  fi
   [[ $attempt == 1 ]] && warn "agent endpoint not ready yet ($(grep -o '"message":"[^"]*"' "$STATE_DIR/ask.err" | head -1)); retrying every 30s"
   sleep 30
 done

@@ -7,4 +7,4 @@ param modelVersion = '2026-03-17'
 param modelSku = 'DataZoneStandard'
 param modelCapacity = 20
 
-param budgetAmount = 20
+param budgetAmount = 50

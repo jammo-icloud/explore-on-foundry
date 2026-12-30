@@ -76,6 +76,8 @@ function check(expect, turn) {
 
 // A set that changes wells starts from the generated fleet (append-only reset marker).
 if (set.reset_wells) {
+  const out = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
+  if (out.storagePrivate?.value) { console.error('This set resets the wells first, which needs a build with PRIVATE_STORAGE=false.'); process.exit(1); }
   const { execFileSync } = await import('node:child_process');
   console.log(execFileSync('node', [join(root, 'scripts/wells.mjs'), 'reset', `eval ${set.agent} start`], { encoding: 'utf8' }).trim());
 }

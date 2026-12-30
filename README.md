@@ -1,6 +1,6 @@
 # Explore on Foundry
 
-Oil and gas operations advisors, built as Microsoft Foundry prompt agents, from Microsoft standard services only. Their MCP tools run on an Azure Function. It has:
+Oil and gas operations advisors, built as Microsoft Foundry prompt agents, from Microsoft standard services only. Their MCP tools run on Azure Functions. It has:
 - agents that read live earthquakes and a disposal-well fleet, and can change wells, with a Foundry approval on every action;
 - an interactive map, served as an MCP Apps widget on Azure Maps, over two data shapes: Location and TimeSeries;
 - documents a customer imports and searches, with citations, figures described, and facts checked against the regulator's data;
@@ -13,7 +13,7 @@ Everything is reproducible from this repo, and nothing in Azure is created by ha
 - **Architecture:** [docs/architecture.svg](docs/architecture.svg).
 - **Plan, results and learnings:** [docs/plan-and-log.md](docs/plan-and-log.md).
 - **With Claude Code:** the project skill `explore-setup` walks through the steps below, checks what's missing, and runs the scripts. It lives in `.claude/skills/`.
-- **A gateway in front of the tools:** any MCP gateway can be put between Foundry and the Function without changing this code. See [docs/gateway-hook.md](docs/gateway-hook.md).
+- **A gateway in front of the tools:** any MCP gateway can be put between Foundry and its tools app without changing this code. See [docs/gateway-hook.md](docs/gateway-hook.md).
 
 | | Microsoft standard | This repo |
 |---|---|---|
@@ -64,26 +64,29 @@ Settings come from the environment: `SUBSCRIPTION`, `RG` (default `rg-explore-fo
 
 | Resource | Why | Cost control |
 |---|---|---|
-| Function app, Flex Consumption, Node 24 | Hosts the MCP server | Scales to zero; at most 2 instances of 512 MB |
+| Two Function apps, Flex Consumption, Node 24 | The same MCP server twice: `explore-mcp-*` for Copilot (with `ask_advisor` and the import worker), `explore-tools-*` for Foundry's agents. Apart, so a question can't take the request slots its own tools need | Scale to zero; at most 10 instances of 512 MB each (`maxInstances` in `infra/main.bicep`) |
 | Storage account | Function package and state; tables `wellactions`, `documents`, `wellrecords`; blob containers `inbox`, `documents`; the `ingest` queue | No shared keys; the app uses its managed identity |
+| Virtual network, three private endpoints, three private DNS zones | The Function reaches storage privately; storage has no public access | About $23 a month. `PRIVATE_STORAGE=false` in `demo.env` leaves them out |
 | Log Analytics + Application Insights | Function and agent traces, linked by operation id | Ingestion capped at 0.1 GB a day |
 | Foundry account (AI Services) + project `explore` | Where the agents live | No platform fee for prompt agents. Entra only, with no account keys |
 | Model deployments `gpt-5.4-mini` and `text-embedding-3-small` | The agents' model; document embeddings | 20K and 50K tokens a minute |
 | Entra app registration `explore-mcp (<group>)` | Secures the MCP endpoint: scope `user_impersonation`, the Azure CLI and Copilot pre-authorized, Graph `Files.ReadWrite` (delegated) for SharePoint import | No secret: the Function proves itself with a managed identity (`scripts/entra-app.sh`) |
-| Two user-assigned identities | `id-explore-foundry-*`: Foundry's identity for calling the tools. `id-explore-obo-*`: the Function's credential for reading SharePoint as the user | Free |
-| Project connection `explore-mcp` | Lets the agents call the MCP server, signed in as Foundry's identity (Microsoft Entra, project managed identity) | Created after publish (`infra/connection.bicep`) |
+| User-assigned identity `id-explore-obo-*` | The Function's credential for reading SharePoint as the user | Free |
+| Project connection `explore-mcp` | Lets the agents call the tools app, signed in as the Foundry project's own identity (Microsoft Entra, project managed identity) | Created after publish (`infra/connection.bicep`) |
 | Agents `seismic-advisor`, `operator-advisor` and `explore-advisor` | Earthquakes only; wells, map and documents, with a Foundry approval on every action; read-only research for `ask_advisor` (`scripts/agent.mjs`) | Pay per token only |
 | Azure Maps account (Gen2), plus a signing identity | Map tiles for the widget, through short-lived SAS tokens | 5,000 free base-map transactions a month |
 | Document Intelligence (S0) | Reads imported PDFs (prebuilt-layout) | About $0.01 a page, only when importing |
 | AI Search, Free tier (East US) | Hybrid search over document passages | Free |
-| Budget, $20 a month | Alerts at 50% and 80% actual, and 100% forecast | Emails the subscription Owner role |
+| Budget, $50 a month | Alerts at 50% and 80% actual, and 100% forecast | Emails the subscription Owner role |
 
 You get the Foundry User role on the account, so you can also build agents in the portal at https://ai.azure.com (see [docs/phase1-portal.md](docs/phase1-portal.md)).
 
 **What the smoke test proves:**
-- The MCP endpoint refuses a caller with no token, or with a token for another audience, and says how to sign in.
-- It answers a signed-in caller, every tool says whether it is read-only, and the widget's CSP comes back on read.
+- Each MCP endpoint offers only its own tools.
+- Each refuses a caller with no token, or with a token for another audience, and says how to sign in.
+- Each answers a signed-in caller, every tool says whether it is read-only, and the widget's CSP comes back on read.
 - The model deployment is up.
+- `ask_advisor` answers through Foundry and the tools app.
 - `seismic-advisor` answers by calling `search_earthquakes`.
 - It refuses the two well actions in the question set without calling a tool.
 
@@ -98,9 +101,10 @@ node scripts/agent.mjs ask "Any M3+ quakes near Pecos this month?"   # one quest
 **Documents.** The customer brings their own files, which is part of the story:
 
 1. Download RRC documents for the demo wells by hand. [corpus/DOWNLOAD.md](corpus/DOWNLOAD.md) lists the wells and the links. The RRC site doesn't allow automated downloads.
-2. Put them in `local/inbox/`.
-3. Run `node scripts/import.mjs`, which uploads them to the inbox container.
-4. Ask the agent to import them, or run `node scripts/docs.mjs import all`.
+2. Put them in a SharePoint or OneDrive library.
+3. In Copilot, give the agent their links and ask it to import them.
+
+Without Copilot, build with `PRIVATE_STORAGE=false`: put the files in `local/inbox/`, run `node scripts/import.mjs` to upload them, then `node scripts/docs.mjs import all`.
 
 Each file is then read, identified (which well, which form), checked against the regulator's data, and indexed. The agent answers with the file name and page. `node scripts/docs.mjs list | search "…" | get <doc_id>` does the same from the command line.
 
@@ -108,7 +112,7 @@ Each file is then read, identified (which well, which form), checked against the
 - `node scripts/agent.mjs chat "q1" "q2"`: one conversation, then what Foundry stored.
 - `agent.mjs versions` lists every version of an agent.
 - `--version N` pins a version.
-- `node scripts/eval.mjs --set evals/operator.json` runs a question set with deterministic checks.
+- `node scripts/eval.mjs --set evals/operator.json` runs a question set with deterministic checks. This set resets the wells first, so it needs `PRIVATE_STORAGE=false`.
 - `node scripts/foundry-eval.mjs` runs Foundry's LLM-judge evaluators.
 
 Editing an agent's instructions and running `node scripts/agent.mjs deploy` adds a new version.
@@ -186,14 +190,16 @@ Then upload `.deploy/copilot/explore-copilot.zip` in Teams (Apps > Manage your a
 
 | Tool | What it does |
 |---|---|
-| `search_earthquakes`, `get_earthquake` | Live USGS catalog search, by point and radius or by box; one event by id |
-| `get_well`, `wells_near` | Mesquite Basin Operating's disposal wells (a fictional operator at 300 real RRC locations, `src/lib/wells.ts`) |
-| `reduce_injection_rate`, `increase_injection_rate`, `shut_in_well` | Actions that change a well, recorded in Table storage (`node scripts/wells.mjs log`) |
+| `search_earthquakes`, `get_earthquake` | USGS catalog search for the Permian Basin (M1.5 and up, two years), by point and radius or by box; one event by id. From a saved copy, fetched at most once every 25 hours |
+| `get_well`, `wells_near` (around an earthquake's id, or a point) | Mesquite Basin Operating's disposal wells (a fictional operator at 300 real RRC locations, `src/lib/wells.ts`) |
+| `reduce_injection_rate`, `increase_injection_rate`, `shut_in_well` | Actions that change a well, recorded in Table storage (`node scripts/wells.mjs log`, with `PRIVATE_STORAGE=false`) |
 | `show_map` (+ app-only `map_data`) | The interactive map of wells and earthquakes with a time scrubber |
 | `list_documents`, `search_documents`, `get_document` | Imported documents: hybrid search with file, page and box citations; facts and their checks |
 | `import_documents` | Imports PDFs from SharePoint or OneDrive links (as the signed-in user) or from the inbox, at most 10 a request; a queue worker reads, checks and indexes each one |
 | `ask_advisor` | Hands a research question to the Foundry `explore-advisor` agent and returns its cited answer |
 | `publish_well_record` | Writes a curated record of a well's verified facts (an action) |
+
+**USGS is never queried per question.** `src/lib/quake-cache.ts` keeps one copy of the region's catalog in your storage, shared by every instance and refreshed at most once every 25 hours.
 
 Every data source is public: USGS, the Texas RRC's open data (data.texas.gov) and documents, used non-commercially with acknowledgment.
 

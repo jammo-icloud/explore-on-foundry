@@ -5,6 +5,7 @@
 // for another audience), and that the tools work for a signed-in caller.
 
 const url = process.env.MCP_URL;
+const copilot = process.env.MCP_APP === 'copilot'; // which of the two apps this is
 const tokens = {
   mcp: process.env.MCP_TOKEN,          // the signed-in user's token for the endpoint (Azure CLI)
   other: process.env.MCP_WRONG_TOKEN,  // a real token for another audience (Azure Resource Manager)
@@ -59,16 +60,21 @@ check('a signed-in caller initializes', hello.status === 200 && !!hello.body?.re
 const session = hello.session;
 const keys = { mcp: tokens.mcp }; // the calls below pass keys.mcp as the bearer token
 
+// MCP clients also try a GET for an event stream. It must be refused at once: a hanging one holds a request slot.
+const stream = await fetch(url, { headers: { ...headers(tokens.mcp), Accept: 'text/event-stream' }, signal: AbortSignal.timeout(15_000) }).then((r) => r.status, (e) => e.name);
+check('a GET (event stream) is refused at once, not left hanging', stream === 405, `expect 405, got ${stream}`);
+
 const list = await rpc('tools/list', {}, keys.mcp, session);
 const names = (list.body?.result?.tools ?? []).map((t) => t.name).sort();
-const expected = ['ask_advisor', 'get_document', 'get_earthquake', 'get_well', 'import_documents', 'increase_injection_rate', 'list_documents', 'map_data', 'publish_well_record', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'show_map', 'shut_in_well', 'wells_near'];
-check('all fifteen tools listed (seismic, wells, map, documents, advisor)', expected.every((n) => names.includes(n)), names.join(', '));
+const expected = copilot ? ['ask_advisor', 'import_documents', 'list_documents', 'map_data', 'show_map'] : ['get_document', 'get_earthquake', 'get_well', 'import_documents', 'increase_injection_rate', 'list_documents', 'map_data', 'publish_well_record', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'show_map', 'shut_in_well', 'wells_near'];
+check(copilot ? "only Copilot's five tools" : 'the fourteen tools for agents, and not ask_advisor', expected.join() === names.join(), names.join(', '));
 const tools = list.body?.result?.tools ?? [];
 const unlabelled = tools.filter((t) => typeof t.annotations?.readOnlyHint !== 'boolean').map((t) => t.name);
 check('every tool says whether it is read-only (Copilot asks only before actions)', unlabelled.length === 0, unlabelled.join(', ') || 'all labelled');
 const showMapTool = (list.body?.result?.tools ?? []).find((t) => t.name === 'show_map');
 check('show_map names its widget (_meta.ui.resourceUri)', showMapTool?._meta?.ui?.resourceUri === 'ui://explore/map.html', JSON.stringify(showMapTool?._meta ?? null));
 
+if (!copilot) {
 const call = await rpc('tools/call', {
   name: 'search_earthquakes',
   arguments: { latitude: 31.9, longitude: -103.5, radius_km: 100, min_magnitude: 3, days: 30 },
@@ -76,8 +82,9 @@ const call = await rpc('tools/call', {
 let payload = null;
 try { payload = JSON.parse(call.body?.result?.content?.[0]?.text ?? 'null'); } catch { /* reported below */ }
 const events = payload?.earthquakes;
-check('Permian search returns events from USGS', Array.isArray(events) && !payload.error,
+check('Permian search returns events from the saved USGS copy', Array.isArray(events) && !payload.error && Boolean(payload.data_as_of),
   Array.isArray(events) ? `${events.length} M3+ events within 100 km in 30 days` : JSON.stringify(payload ?? call.body).slice(0, 200));
+}
 
 // The map: the widget resource, and show_map's two parts (summary for the model, MapView for the widget).
 const widget = await rpc('resources/read', { uri: 'ui://explore/map.html' }, keys.mcp, session);
@@ -107,12 +114,22 @@ try { docList = JSON.parse(docs.body?.result?.content?.[0]?.text ?? 'null'); } c
 check('list_documents reads the inbox and the document records', Array.isArray(docList?.inbox) && Array.isArray(docList?.imported),
   docList ? `${docList.inbox.length} in the inbox, ${docList.imported.length} imported` : JSON.stringify(docs.body).slice(0, 300));
 
+if (!copilot) {
 // Wells: a read only. Smoke never calls an action, so it never changes a well.
 const near = await rpc('tools/call', { name: 'wells_near', arguments: { latitude: 31.9, longitude: -103.5, radius_km: 50, limit: 3 } }, keys.mcp, session);
 let wells = null;
 try { wells = JSON.parse(near.body?.result?.content?.[0]?.text ?? 'null'); } catch { /* reported below */ }
 check('wells_near reads the synthetic fleet (and its action log)', Array.isArray(wells?.wells) && wells.wells.length > 0 && !wells.error,
   wells?.wells ? `${wells.count} wells within 50 km of the basin centre; nearest ${wells.wells[0].well_id} at ${wells.wells[0].distance_km} km` : JSON.stringify(wells ?? near.body).slice(0, 200));
+} else {
+  // The whole path: this app, the Foundry agent, and its tools in the other app.
+  const started = Date.now();
+  const asked = await rpc('tools/call', { name: 'ask_advisor', arguments: { question: 'List the three disposal wells closest to Pecos.' } }, keys.mcp, session);
+  let answer = null;
+  try { answer = JSON.parse(asked.body?.result?.content?.[0]?.text ?? 'null'); } catch { /* reported below */ }
+  check('ask_advisor answers through Foundry and the tools app', /SWD-\d{3}/.test(answer?.answer ?? '') && answer.tools_used?.some((t) => t.name === 'wells_near' && !t.error),
+    answer?.answer ? `${Date.now() - started} ms, ${answer.tools_used.map((t) => t.name).join(' > ')}` : JSON.stringify(answer ?? asked.body).slice(0, 200));
+}
 
 // Report
 let failed = 0;

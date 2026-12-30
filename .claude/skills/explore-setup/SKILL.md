@@ -26,7 +26,7 @@ The scripts do the work. This skill puts them in order and explains failures. Th
    - **Model quota.** Another `LOCATION`, or `MODEL_NAME`/`MODEL_SKU` they have quota for, in `demo.env`.
    - **Free AI Search slot taken.** The user decides: another subscription, or `SEARCH_SKU=basic` (about $75 a month).
    - **No Copilot licence, can't register apps, can't grant consent, custom app upload unknown.** These are for their admins. Offer the message in `docs/setup-microsoft-365.md`, step 2. The Azure side works without them.
-4. **Confirm before creating anything.** Say which tenant, subscription, resource group and region will be used. Mention the costs: pennies an hour idle, a budget alert, and $75 a month if Basic search. Mention that an Entra app registration is created. Wait for a yes.
+4. **Confirm before creating anything.** Say which tenant, subscription, resource group and region will be used. Mention the costs: about 5 cents an hour idle (mostly private endpoints for storage, about $23 a month), a budget alert, and $75 a month if Basic search. Mention that an Entra app registration is created. Wait for a yes.
 5. **Build Azure.** Run `./scripts/up.sh` in the background; it takes about 10 minutes and ends with the smoke test.
    - On `InsufficientResourcesAvailable`, change `LOCATION`, or `SEARCH_LOCATION` and `MAPS_LOCATION`, and re-run.
    - On "agent service never saw the project", re-run after a few minutes.
@@ -38,7 +38,7 @@ The scripts do the work. This skill puts them in order and explains failures. Th
 7. **Show it.**
    - **In Copilot:** the conversation starters. Research goes through `ask_advisor` to the Foundry agent; the map appears in the chat; permits are imported from SharePoint links.
    - **Without Copilot:** `node scripts/demo.mjs`, or the viewer (`node viewer/server.mjs`, then http://127.0.0.1:8797).
-   - **Documents:** the user downloads RRC PDFs by hand ([corpus/DOWNLOAD.md](../../../corpus/DOWNLOAD.md)) into a SharePoint library, or into `local/inbox/` for `node scripts/import.mjs`. Never fetch them with a robot.
+   - **Documents:** the user downloads RRC PDFs by hand ([corpus/DOWNLOAD.md](../../../corpus/DOWNLOAD.md)) into a SharePoint library, or, on a build with `PRIVATE_STORAGE=false`, into `local/inbox/` for `node scripts/import.mjs`. Never fetch them with a robot.
 8. **Take it down,** only when the user asks: `./scripts/down.sh --confirm`. It deletes everything in the group. The app registration, the Developer Portal registration and the uploaded app are removed by hand (the guide, step 8).
 
 ## Rules

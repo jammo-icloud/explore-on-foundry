@@ -41,7 +41,7 @@ const READS = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near',
 const mcp = (label, allowed, require_approval) => ({
   type: 'mcp',
   server_label: label,
-  server_url: out('mcpEndpoint'),
+  server_url: out('toolsEndpoint'), // Foundry's own app, not the one ask_advisor runs in
   project_connection_id: 'explore-mcp',
   allowed_tools: allowed,
   require_approval,
@@ -50,7 +50,7 @@ const instructions = (name) => readFileSync(join(root, `agents/${name}.instructi
 
 export const AGENTS = {
   'seismic-advisor': {
-    description: 'Seismic Advisor: live USGS earthquakes for a Permian operator, through the explore-mcp server on Azure Functions.',
+    description: 'Seismic Advisor: USGS earthquakes (a daily copy) for a Permian operator, through the explore-mcp server on Azure Functions.',
     definition: {
       kind: 'prompt', model: out('modelDeploymentName'), instructions: instructions('seismic-advisor'),
       tools: [mcp('seismic', ['search_earthquakes', 'get_earthquake'], 'never')],

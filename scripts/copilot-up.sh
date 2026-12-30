@@ -20,8 +20,9 @@ COPILOT_ENV="$STATE_DIR/copilot.env"
 load_settings "$COPILOT_ENV" 'TEAMS_APP_ID|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI'
 use_subscription
 need zip "zip builds the app package (it comes with macOS and most Linux; on Windows use WSL)"
-LIC=$(az rest --only-show-errors --method GET --url 'https://graph.microsoft.com/v1.0/me/licenseDetails?$select=skuPartNumber' --query 'value[].skuPartNumber' -o tsv 2>/dev/null || true)
-grep -qi copilot <<<"$LIC" || warn "your account has no Microsoft 365 Copilot licence in this tenant: the package builds, but you can't use the agent until an admin assigns one"
+# Copilot is its own licence, or part of a suite (Microsoft 365 E7), so look for its service plan.
+PLANS=$(az rest --only-show-errors --method GET --url 'https://graph.microsoft.com/v1.0/me/licenseDetails' --query "value[].servicePlans[] | [?provisioningStatus=='Success'].servicePlanName" -o tsv 2>/dev/null || true)
+grep -q '^M365_COPILOT_BUSINESS_CHAT$' <<<"$PLANS" || warn "your account has no Microsoft 365 Copilot licence in this tenant: the package builds, but you can't use the agent until an admin assigns one"
 MCP=$(output mcpEndpoint)
 
 # The app package's own id, made once per build and kept.
@@ -36,6 +37,7 @@ save_copilot() {
     printf 'TEAMS_APP_ID=%s\nDEVELOPER_NAME="%s"\nDEVELOPER_URL=%s\n' "$TEAMS_APP_ID" "$DEVELOPER_NAME" "$DEVELOPER_URL"
     [[ -n "${COPILOT_SSO_REFERENCE_ID:-}" ]] && printf 'COPILOT_SSO_REFERENCE_ID=%s\n' "$COPILOT_SSO_REFERENCE_ID"
     [[ -n "${COPILOT_APP_ID_URI:-}" ]] && printf 'COPILOT_APP_ID_URI=%s\n' "$COPILOT_APP_ID_URI"
+    true # blank values on the first run must not stop the script (set -e)
   } > "$COPILOT_ENV")
 }
 save_copilot
@@ -67,20 +69,27 @@ else
 fi
 
 step "The endpoint's sign-in accepts it as an audience (infra/auth.bicep)"
-az deployment group create -g "$RG" -n explore-auth -f "$PROJECT_DIR/infra/auth.bicep" \
-  -p functionAppName="$(output functionAppName)" clientId="$ENTRA_APP_ID" foundryCallerClientId="$(output foundryCallerClientId)" \
-     extraAudiences="$(python3 -I -c 'import json,sys; print(json.dumps([sys.argv[1]]))' "$COPILOT_APP_ID_URI")" -o none
+sign_in "$COPILOT_APP_ID_URI"
 ok "audiences api://$ENTRA_APP_ID and $COPILOT_APP_ID_URI"
 
 step "Building the app package"
 OUT="$STATE_DIR/copilot"
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$OUT"
-python3 -I - "$PROJECT_DIR/copilot/appPackage" "$STAGE" "$TEAMS_APP_ID" "$DEVELOPER_NAME" "$DEVELOPER_URL" "$COPILOT_SSO_REFERENCE_ID" "$MCP" <<'PY'
+# The tools travel in the package (plugin manifest 2.4, mcp_tool_description), read from the live endpoint.
+# Left to discover them, Copilot never called the endpoint at all (docs/plan-and-log.md, "Two apps").
+# So a changed tool needs a new package: raise the version in manifest.json and re-run this.
+TOKEN=$(mcp_token) || die "couldn't get a token for the endpoint"
+curl -sf -m 90 -X POST "$MCP" -H @<(printf 'Authorization: Bearer %s' "$TOKEN") -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' > "$STATE_DIR/copilot-tools.json" \
+  || die "the endpoint didn't list its tools ($MCP)"
+python3 -I - "$PROJECT_DIR/copilot/appPackage" "$STAGE" "$TEAMS_APP_ID" "$DEVELOPER_NAME" "$DEVELOPER_URL" "$COPILOT_SSO_REFERENCE_ID" "$MCP" "$STATE_DIR/copilot-tools.json" <<'PY'
 import json, pathlib, shutil, sys
-src, dst, app_id, dev_name, dev_url, ref_id, mcp = sys.argv[1:8]
+src, dst, app_id, dev_name, dev_url, ref_id, mcp, tools_file = sys.argv[1:9]
 src, dst = pathlib.Path(src), pathlib.Path(dst)
 values = {"TEAMS_APP_ID": app_id, "DEVELOPER_NAME": dev_name, "DEVELOPER_URL": dev_url, "COPILOT_SSO_REFERENCE_ID": ref_id, "MCP_ENDPOINT": mcp}
+tools = json.loads(pathlib.Path(tools_file).read_text())["result"]["tools"]
+assert {"ask_advisor", "show_map"} <= {t["name"] for t in tools}, "the endpoint isn't offering Copilot's tools"
 def fill(text):
     for k, v in values.items(): text = text.replace("${{%s}}" % k, v)
     assert "${{" not in text, "unfilled placeholder"
@@ -90,6 +99,17 @@ for name in ["manifest.json", "ai-plugin.json", "declarativeAgent.json"]:
     if name == "declarativeAgent.json":
         doc["instructions"] = (src / "instructions.txt").read_text().strip()
         assert len(doc["instructions"]) <= 8000, "instructions are over Copilot's 8,000 characters"
+    if name == "manifest.json":
+        assert not doc["version"].startswith("0"), "the upload check rejects an app version that starts with 0"
+    if name == "ai-plugin.json": # the upload check rejects longer ones
+        assert len(doc["description_for_human"]) <= 100, "description_for_human is over 100 characters"
+        assert len(doc["name_for_human"]) <= 20, "name_for_human is over 20 characters"
+        names = [t["name"] for t in tools]
+        # Learn calls description optional; the upload check requires it.
+        doc["functions"] = [{"name": t["name"], "description": t["description"]} for t in tools]
+        doc["runtimes"][0]["run_for_functions"] = names
+        doc["runtimes"][0]["spec"]["mcp_tool_description"] = {"file": "mcp-tools.json"}
+        (dst / "mcp-tools.json").write_text(json.dumps({"tools": tools}, indent=2))
     (dst / name).write_text(json.dumps(doc, indent=2))
 for icon in ["color.png", "outline.png"]: shutil.copy(src / icon, dst / icon)
 # Agent skills (declarative agent v1.9): each folder holds a SKILL.md, per the Agent Skills standard.
@@ -110,7 +130,9 @@ for s in skills:
     shutil.copytree(folder, dst / rel)
 PY
 rm -f "$OUT/explore-copilot.zip"
-(cd "$STAGE" && zip -q -X -r "$OUT/explore-copilot.zip" manifest.json declarativeAgent.json ai-plugin.json color.png outline.png $(ls -d skills 2>/dev/null))
+# -D: files only. The upload check said it couldn't find SKILL.md when the zip had folder entries and
+# the manifest said "./skills/...", so neither is used now.
+(cd "$STAGE" && zip -q -X -D -r "$OUT/explore-copilot.zip" manifest.json declarativeAgent.json ai-plugin.json mcp-tools.json color.png outline.png $(ls -d skills 2>/dev/null))
 ok "$OUT/explore-copilot.zip"
 
 step "Next: upload it"
@@ -120,6 +142,5 @@ cat <<EOF
   (or Microsoft 365 Agents Toolkit: Provision, with this folder's package). Then open
   https://m365.cloud.microsoft/chat and pick Explore in the agents list.
 
-  The map needs the widget's CSP to allow Azure Maps' blob: workers. To see the CSP Copilot
-  really applies, type "-developer on" in the chat, then open the browser's developer tools on the widget.
+  If the map doesn't draw, look at the CSP Copilot really applies: type "-developer on" in the chat, then open the browser's developer tools on the widget.
 EOF

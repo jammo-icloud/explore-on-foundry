@@ -7,7 +7,7 @@ Everything runs as you, in your own Azure subscription and Microsoft 365 tenant.
 ## What it builds
 
 - **Azure (`./scripts/up.sh`):**
-  - the Function with the MCP tools;
+  - two Function apps with the MCP tools, one for Copilot and one for Foundry's agents;
   - Foundry, with the agents and models;
   - Azure Maps, Document Intelligence, AI Search and storage;
   - two managed identities;
@@ -110,6 +110,8 @@ Save it. Copy the **registration ID** and the **Application ID URI** it gives in
 - adds the URI to the app registration;
 - lets the endpoint accept it;
 - builds `.deploy/copilot/explore-copilot.zip`.
+
+**Don't publish it through the Microsoft 365 admin center for now:** a [Microsoft bug](https://github.com/OfficeDev/microsoft-365-agents-toolkit/issues/16643) stops the tools loading in agents published that way. A personal install works. If Teams doesn't offer "Upload a custom app", the [Agents Toolkit CLI](https://learn.microsoft.com/en-us/microsoftteams/platform/toolkit/microsoft-365-agents-toolkit-cli) can do it: `atk auth login m365`, then `atk install --file-path .deploy/copilot/explore-copilot.zip --scope Personal`. We tested that with dynamic tools (`"functions": []`, `"run_for_functions": ["*"]`), not yet with the pinned tools `copilot-up.sh` builds.
 
 **Upload it:** in Teams, go to Apps > Manage your apps > Upload an app > Upload a custom app. Then open https://m365.cloud.microsoft/chat and pick **Explore**.
 

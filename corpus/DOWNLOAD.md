@@ -2,7 +2,7 @@
 
 Twenty of the demo's wells, picked for long, recent injection histories in the RRC's H-10 data (60+ months, permitted 2010 or later, still reporting in 2025-26).
 
-**How:** open each link in a normal browser, open each document listed, and save the PDF into `local/inbox/` (any filename; the pipeline identifies the well and form from the document itself, as it would for a customer's own files). TIFF-only items can be skipped.
+**How:** open each link in a normal browser, open each document listed, and save the PDF into a SharePoint or OneDrive library, or into `local/inbox/` on a build with `PRIVATE_STORAGE=false` (any filename; the pipeline identifies the well and form from the document itself, as it would for a customer's own files). TIFF-only items can be skipped.
 
 - **W-14:** the disposal permit (profile 5). Usually one per well.
 - **H-5:** mechanical integrity tests (profile 7, online filings 2018 on). The most recent one or two are enough.

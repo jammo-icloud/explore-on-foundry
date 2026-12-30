@@ -12,7 +12,7 @@ STATE_DIR="$PROJECT_DIR/.deploy"
 OUTPUTS="$STATE_DIR/outputs.json"
 SETTINGS="$STATE_DIR/settings.env"   # written by up.sh on its first run, so every later script targets the same build
 DEMO_ENV="${DEMO_ENV:-$PROJECT_DIR/demo.env}"
-SETTING_KEYS='TENANT_ID|SUBSCRIPTION|RG|LOCATION|SEARCH_LOCATION|SEARCH_SKU|MAPS_LOCATION|MODEL_NAME|MODEL_VERSION|MODEL_SKU|MODEL_CAPACITY|BUDGET|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|SHAREPOINT_URL'
+SETTING_KEYS='TENANT_ID|SUBSCRIPTION|RG|LOCATION|SEARCH_LOCATION|SEARCH_SKU|MAPS_LOCATION|PRIVATE_STORAGE|MODEL_NAME|MODEL_VERSION|MODEL_SKU|MODEL_CAPACITY|BUDGET|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|SHAREPOINT_URL'
 
 # Read KEY=value lines from a file into unset variables. Parsed, never executed: only the keys
 # above, quotes stripped, a " #" comment dropped.
@@ -44,6 +44,8 @@ param_default() { sed -n "s/^param $1 = '\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "$PROJE
 : "${SEARCH_LOCATION:=eastus}"
 : "${SEARCH_SKU:=free}"
 : "${MAPS_LOCATION:=eastus}"
+: "${PRIVATE_STORAGE:=true}"
+[[ "$PRIVATE_STORAGE" == true || "$PRIVATE_STORAGE" == false ]] || { echo "PRIVATE_STORAGE must be true or false, not '$PRIVATE_STORAGE'" >&2; exit 1; }
 TAGS=(purpose=foundry-demo demo=explore-on-foundry)
 
 if [[ -t 1 ]]; then B=$'\033[1m'; G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; N=$'\033[0m'; else B= G= R= Y= N=; fi
@@ -87,14 +89,26 @@ save_settings() {
 
 output() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["value"])' "$OUTPUTS" "$1"; }
 
-# Foundry's direct connection explore-mcp to the MCP endpoint: Foundry signs in with its managed
-# identity (the Foundry caller identity, infra/main.bicep) for the endpoint's audience. No key.
+# Foundry's direct connection explore-mcp to the tools app's MCP endpoint: Foundry signs in with the
+# project's own managed identity, for the endpoint's audience. No key.
 connect_direct() {
   az deployment group create -g "$RG" -n explore-connection \
     -f "$PROJECT_DIR/infra/connection.bicep" \
     -p foundryAccountName="$(output foundryAccountName)" projectName="$(output foundryProjectName)" \
-       mcpEndpoint="$(output mcpEndpoint)" authType=ProjectManagedIdentity audience="$(output mcpAudience)" -o none
+       mcpEndpoint="$(output toolsEndpoint)" authType=ProjectManagedIdentity audience="$(output mcpAudience)" -o none
   ok "project connection explore-mcp (Microsoft Entra, project managed identity, audience $(output mcpAudience))"
+}
+
+# The app id of the Foundry project's managed identity, which the endpoint's sign-in must allow.
+# Entra can take a minute to show a new identity.
+foundry_caller() {
+  local id
+  for _ in 1 2 3 4 5 6; do
+    id=$(az ad sp show --id "$(output foundryProjectPrincipalId)" --query appId -o tsv 2>/dev/null || true)
+    [[ -n "$id" ]] && { echo "$id"; return; }
+    sleep 10
+  done
+  die "couldn't look up the Foundry project's identity in Entra"
 }
 
 # An Entra access token for the MCP endpoint, as the signed-in user, through the Azure CLI (a
@@ -103,4 +117,14 @@ mcp_token() {
   local aud; aud=$(output mcpAudience)
   [[ -n "$aud" ]] || return 1
   az account get-access-token --scope "$aud/user_impersonation" --query accessToken -o tsv
+}
+
+# Sign-in for the two MCP endpoints (infra/auth.bicep). Each accepts only its own caller, and the Azure
+# CLI. $1: Copilot's Application ID URI, or empty before the agent is set up. Needs ENTRA_APP_ID.
+sign_in() {
+  local caller; caller=$(foundry_caller)
+  local auth=(az deployment group create -g "$RG" -f "$PROJECT_DIR/infra/auth.bicep" -o none)
+  "${auth[@]}" -n explore-auth -p functionAppName="$(output functionAppName)" clientId="$ENTRA_APP_ID" allowCopilot=true \
+    extraAudiences="$(python3 -I -c 'import json,sys; print(json.dumps([a for a in sys.argv[1:] if a]))' "${1:-}")"
+  "${auth[@]}" -n explore-auth-tools -p functionAppName="$(output toolsAppName)" clientId="$ENTRA_APP_ID" foundryCallerClientId="$caller"
 }

@@ -26,7 +26,8 @@ export function resourceGroup() {
   return m ? m[1].trim() : 'rg-explore-foundry';
 }
 
-export function target(who = 'viewer') {
+// app: 'tools' (the wells, earthquake, document and map tools) or 'copilot' (what Copilot sees, with ask_advisor).
+export function target(who = 'viewer', app = 'tools') {
   // Through the gateway while one is on, or when asked to with VIA=gateway; otherwise straight to the Function.
   const viaGateway = process.env.VIA ? process.env.VIA === 'gateway' : gatewayOn();
   const token = viaGateway && gateway() ? gatewayToken(who) : null;
@@ -34,11 +35,11 @@ export function target(who = 'viewer') {
   const out = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
   // The signed-in user's Entra token for the endpoint, through the Azure CLI (a pre-authorized client).
   const userToken = az('account', 'get-access-token', '--scope', `${out.mcpAudience.value}/user_impersonation`, '--query', 'accessToken', '-o', 'tsv');
-  return { url: out.mcpEndpoint.value, headers: { Authorization: `Bearer ${userToken}` }, via: 'the Function directly, signed in with Entra (no gateway)' };
+  return { url: (app === 'copilot' ? out.mcpEndpoint : out.toolsEndpoint).value, headers: { Authorization: `Bearer ${userToken}` }, via: `the ${app} app directly, signed in with Entra (no gateway)` };
 }
 
-export async function connect(who = 'viewer', clientName = 'explore-viewer') {
-  const t = target(who);
+export async function connect(who = 'viewer', clientName = 'explore-viewer', app = 'tools') {
+  const t = target(who, app);
   let session = null;
   let id = 0;
   async function post(method, params, notify = false) {

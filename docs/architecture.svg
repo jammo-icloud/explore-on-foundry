@@ -112,7 +112,7 @@
   <text x="962" y="454" class="s">SAS token the Function mints</text>
   <rect x="950" y="484" width="310" height="66" rx="8" class="ext"/>
   <text x="962" y="506" class="h">Public data</text>
-  <text x="962" y="523" class="s">USGS earthquakes (live); RRC open data and</text>
+  <text x="962" y="523" class="s">USGS earthquakes (daily); RRC open data and</text>
   <text x="962" y="538" class="s">documents; a fictional operator's wells</text>
 
   <!-- arrows -->

@@ -11,5 +11,5 @@
     { "title": "What does the permit say?", "text": "What are SWD-034's permitted injection interval and maximum pressure, and are they verified?" }
   ],
   "actions": [ { "id": "explorePlugin", "file": "ai-plugin.json" } ],
-  "agent_skills": [ { "folder": "./skills/permit-review" } ]
+  "agent_skills": [ { "folder": "skills/permit-review" } ]
 }

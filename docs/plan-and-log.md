@@ -18,7 +18,7 @@ status: "Agents, MCP tools on Functions, the MCP Apps map, and documents with fi
 
 | Advisor | Data | Key? | Built from |
 |---|---|---|---|
-| **Seismic** | USGS FDSN event API, live (M2.5 and up) | No | USGS's own GeoJSON schema |
+| **Seismic** | USGS FDSN event API, one saved copy a day (M1.5 and up) | No | USGS's own GeoJSON schema |
 | **Weather** | NWS active alerts and `/points` forecast, live | No | NWS's public API |
 | **Air quality** | AirNow public files (`monitoring_site_locations.dat`, `reportingarea.dat`) | No | AirNow's published file formats |
 | **Operator (synthetic wells)** | Deterministic generator: real well locations, synthetic operator and volumes | No | A seeded generator (FNV-1a and mulberry32, both public algorithms) |
@@ -668,3 +668,63 @@ Declarative agent manifest v1.9 adds `agent_skills`: up to eight folders in the 
 - **Set aside:** Foundry hosted agents, an agent loop of our own, and Standard setup with Cosmos DB unless a customer asks for it.
 
 The research is in [plan-data-in-tenant.md](plan-data-in-tenant.md) and [plan-future-state.md](plan-future-state.md). Nothing was built.
+
+## Storage goes private (2026-12-23)
+
+The first Copilot-ready tenant has a policy that turns off public network access on every storage account. The Function keeps its package, documents, tables and queue there, so the earlier build would not have started.
+
+- **Decision:** keep to the policy instead of using its exemption tag. The Function joins a virtual network and reaches blobs, queues and tables through private endpoints (`infra/main.bicep`). It fits the point that the customer's data stays private.
+- **Unchanged:** the MCP endpoint is still public behind Entra, because Copilot and Foundry call it. Foundry, Document Intelligence, AI Search and Maps keep their public endpoints, Entra only (Maps tiles use SAS).
+- **Cost:** about $23 a month at list price (three endpoints at $0.01 an hour, three DNS zones at $0.50 a month), plus data. The default budget alert goes from $20 to $50.
+- **Lost:** a laptop can't reach storage, so `scripts/import.mjs`, `scripts/wells.mjs` and the operator question set need `PRIVATE_STORAGE=false`. Import from SharePoint links instead.
+- **Checked:** Azure validated both modes, and what-if shows storage `Disabled` and the Function in its subnet. Nothing was deployed.
+- **To confirm on the first deploy:** publishing from a laptop outside the network (Microsoft's docs say tools send the package to the app's own endpoint, and don't cover this exact case); the queue waking the Function from zero; outbound calls without a NAT gateway; `down.sh` removing the delegated subnet cleanly.
+
+### First build in a Copilot-ready tenant (2026-12-23 to 2026-12-25)
+
+- **Publishing from a laptop works with private storage.** The package goes to the app's deployment endpoint, which stores it over the private network. Outbound calls (USGS, Foundry, Maps) work with no NAT gateway.
+- **Foundry's connection to the tools needed two fixes** (the smoke test showed `tool_user_error`):
+  - the audience belongs in the connection's own `audience` property; in `metadata.audience` it was ignored (`infra/connection.bicep`);
+  - `ProjectManagedIdentity` signs in as the project's system-assigned identity, not a user-assigned one on the account. `infra/auth.bicep` now allows that identity's app id, and the extra identity is gone.
+- **`ask_advisor` took 4 seconds, then 45,** on the same two-tool question. Copilot's timeout is still an open question.
+- **`up.sh` fixes:** a fresh clone never built the map widget; a dropped upload hung for more than a day (now stopped after 5 minutes and retried); a re-run warned about consent that was already granted. `copilot-up.sh` stopped silently on its first run.
+- **A wrong answer to fix:** asked for the wells nearest the largest recent earthquake, `explore-advisor` named the right event (31.668, -104.195) but called `wells_near` at 32.3149, -104.152. All five wells it listed were wrong; the nearest is SWD-127, 6.3 km away. It repeated on a second try, so it isn't chance. Likely fix: let `wells_near` take the earthquake's id, so the model never copies coordinates.
+- **Still open:** the queue waking the Function from zero (needs a real import), everything inside Copilot, and `down.sh` removing the delegated subnet.
+
+### The wrong wells, fixed (2026-12-28)
+
+- **Two causes, both fixed in the tools, not only in the prompt:**
+  - the model copied the event's coordinates wrongly: `wells_near` now takes an `event_id` and looks the location up itself; a made-up id is an error;
+  - it took the largest of the newest 50 events: `search_earthquakes` now has `order_by` "magnitude", and a cut-off result carries a warning.
+- **Checked live:** `evals/advisor.json` passes 4 of 4 on `explore-advisor` version 3, and the wells in its three earthquake answers match the true nearest wells. One run each, so not a pass rate.
+- **Rate limit:** `MODEL_CAPACITY` is now 200 (200K tokens a minute). It wasn't the main cause of the timeouts; see below.
+
+### Slow calls, and USGS (2026-12-28)
+
+- **Calls can wait about a minute before they reach the Function.** Eight light `wells_near` calls at once, with no Foundry, model or USGS call involved: the slowest took 56 seconds, and the server's log shows it arriving late and then running in under 0.1 s. The platform's cause isn't proven.
+- **One cause fixed:** MCP clients opened a GET event stream that never closed and held a request slot. The endpoint now answers 405.
+- **USGS was queried on every search, event lookup and map, with no cache.** Fixed: `src/lib/quake-cache.ts` keeps one copy of the region (Permian Basin, M1.5 and up, two years) in our storage.
+  - At most one fetch every 25 hours across all instances: a conditional write in storage decides who fetches.
+  - It reads page by page (20,000 events a page, USGS's most) and saves only a complete catalog. The region is one page today, 9,707 events.
+  - If USGS is down, the old copy is served and tries are 15 minutes apart. If storage is down, nothing is fetched.
+  - The cost: earthquakes can be up to a day old, and searches outside the region are refused. Results carry `data_as_of`.
+- **After the change:** the burst test ran three times. Eight calls at once took under 0.5 s; sixteen took 0.6 to 10.6 s; four advisor questions at once took 3 to 9 s. One advisor question took 16 s just after publishing. `evals/advisor.json` 4 of 4, seismic 9 of 9.
+- **Why it got faster is probably capacity, not the cache.** The stalled runs had two instances, our cap (`maximumInstanceCount: 2`). The fast runs, just after a publish, had four or five, though the setting still says 2. The stalled `wells_near` calls never touched USGS. Expect the waits to return when the app settles back to two, so raise the cap.
+
+### Two apps (2026-12-28)
+
+- **Built:** one package, two Function apps (`infra/function-app.bicep`), told apart by `APP_ROLE`:
+  - `explore-mcp-*`, for Copilot: `ask_advisor`, the map, `import_documents`, `list_documents`, and the import worker. It keeps the first app's name, because the Teams Developer Portal registration holds its address.
+  - `explore-tools-*`, for Foundry's agents: every tool except `ask_advisor`, so an agent can't call itself.
+- **Each app accepts only its own caller** (Copilot, or the Foundry project's identity), plus the Azure CLI for our scripts. The role outranks `?profile=`.
+- **`maxInstances` is 10** for each app, up from 2. No new fixed-cost resource: both share the storage, the network and the one USGS copy. A Flex plan holds one app, so there are two plans.
+- **Fixed on the way:** `up.sh` reset the app registration's addresses each run and dropped Copilot's until `copilot-up.sh` ran again.
+- **Checked live:** every smoke check on both apps; `evals/advisor.json` 4 of 4, seismic 9 of 9. Straight after publishing, eight advisor questions at once all answered in 3 to 10 s.
+- **After nine idle minutes:** no failures and no minute-long waits. Eight advisor questions at once took 3 to 14 s; bursts of light calls took up to 9 s. Those waits look like cold starts: 15 on the tools app in that run.
+- **The cap is soft:** the tools app used 14 instances over about a minute and a half with `maximumInstanceCount` at 10.
+- **To try next:** more requests per instance than the default 4 at 512 MB. The calls mostly wait on other services, so fewer instances should need to start.
+- **First upload, two errors:** `description_for_human` was over 100 characters (now checked when building), and the check couldn't find `skills/permit-review/SKILL.md`, though it was in the zip. Learn doesn't explain the second. Dropped the leading `./` and the zip's folder entries, and the next upload no longer reported it. That one refused an app version starting with 0, so the package is now 1.0.0; raise it for each update.
+- **First try in Copilot:** the agent loads, but its tools don't. Neither app got a call and Entra shows no token request from Copilot, so it stops before our endpoint. Package 1.0.1 drops `?profile=copilot`, because Learn says the plugin's URL must match the registration's Base URL; the Copilot app offers only Copilot's tools without it. It didn't fix it.
+- **What 1.0.1 showed:** Copilot's token store got valid tokens for our app (Entra's sign-in log), but asked to call `show_map`, Copilot said the tool "isn't available in this session". So it never got the tool list. Package 1.0.2 carries the list (`mcp-tools.json`, read from the live endpoint by `copilot-up.sh`) instead of leaving Copilot to discover it. A changed tool now needs a new package. **It didn't fix it:** on 1.0.2 (2026-12-29) Copilot loads the permit-review skill but still none of the five tools, with no debug card, no call and no new token. Next: a throwaway agent without the skill, holding our tools (Entra SSO) and Microsoft Learn's public MCP server (no sign-in) as a control, to tell apart the skill, the sign-in and the tenant. **Result (2026-12-29): neither set loaded**, on Auto or on GPT-6.2, so the skill isn't the cause. Agent and plugin access allows everything and User access is All users. One gap: both sets shared an agent, so a fault in ours could have taken Learn's down. Next: a second agent holding only Learn's tools, found dynamically, which is also the smallest case to give Microsoft support. **That failed too, so it isn't our server, sign-in or package.** It matches an open Microsoft bug, [microsoft-365-agents-toolkit 16643](https://github.com/OfficeDev/microsoft-365-agents-toolkit/issues/16643): tools in an agent published through the admin center never load, with pinned or dynamic tools and with or without sign-in. A Microsoft maintainer calls it a bug (2026-11-24); no fix is posted. In that thread the same package works when installed personally, and once began working about a day after publishing. Next: install Explore personally, under its own app ID, with dynamic tools. Not yet tried. Blocked for now: "Upload custom apps" is off in the Teams default setup policy. A separate policy with it on exists ("Explore custom app upload"), and is assigned through a one-person security group ("Explore app uploaders"), because the Teams admin center's user search doesn't find the admin account. Waiting for it to take effect. The first "Explore personal" upload went to the organization catalog, because Teams offered nothing else, so it isn't a test of the personal route. `explore-sideload.zip` has its own app ID for that. **Installed personally with the Agents Toolkit (`atk install --scope Personal`), the same agent gets further (2026-12-29):** Copilot finds the tools and asks to connect to "Explore tools", which no published copy ever did. After one Allow, **the SWD-034 map draws in the Copilot chat, and `ask_advisor` answers through Foundry with sources** (19.8 s; Copilot waited past the 10 s its docs give). Copilot dropped one request during a cold start, retried, and got through. This install is for one account only; giving it to others still waits on Microsoft's bug. **The map no longer drops old earthquakes (2026-12-29):** it kept the newest 500, so a wide search emptied the early months and lost the year's largest (M4.0, October 11). It now draws the largest, up to 500, cut between two magnitudes so every month is treated alike, and the map and the summary both say what was left out. Checked in Copilot: 415 of 3,150 drawn, M2.3 and up. The [Copilot Managed Runtime](https://learn.microsoft.com/en-us/copilot/managed-runtime/) governance settings cover apps hosted in that runtime; the pages we read don't mention declarative agents or their MCP servers.
+- **Blind spot:** calls the sign-in refuses don't reach Application Insights, and `AppServiceAuthenticationLogs` recorded nothing here, not even our own test refusals.
+- **Still open:** Copilot for anyone but the person who installed it (Microsoft's bug), and the import worker waking from zero (needs a real import).

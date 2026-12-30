@@ -12,12 +12,13 @@
  * - Actions (reduce, increase, shut in) are appended to an action log; a well's
  *   current state is its generated state with its actions applied in order.
  *
- * Pure: no I/O. The action log is passed in (see well-store.ts).
+ * No I/O, except wellsNearPointOrEvent, which looks an earthquake up in the saved USGS copy. The action log is
+ * passed in (see well-store.ts).
  */
 
 import data from '../../data/permian-swd.json';
 import { rngFloat, rngFor, rngWeighted } from './rng';
-import { InputError } from './usgs';
+import { getEarthquake, InputError, type LoadCatalog } from './usgs';
 
 export const SEED = 'mesquite-basin-2026';
 export const OPERATOR = 'Mesquite Basin Operating (fictional)';
@@ -153,6 +154,19 @@ export function wellsNear(params: Record<string, unknown>, actions: ReadonlyArra
       wellhead_pressure_psi: w.wellhead_pressure_psi, latitude: w.latitude, longitude: w.longitude,
     })),
   };
+}
+
+/**
+ * wells_near's entry point. With event_id, the centre is that earthquake's own location, looked up
+ * here: a model that copies coordinates between calls can get them wrong, and the wells with them
+ * (seen on 2026-12-25). An event_id wins over any coordinates given with it.
+ */
+export async function wellsNearPointOrEvent(params: Record<string, unknown>, actions: ReadonlyArray<Action>, load?: LoadCatalog) {
+  if (params.event_id === undefined || params.event_id === '') return wellsNear(params, actions);
+  const r = await getEarthquake(params.event_id, load);
+  if (!r.found || !r.earthquake) throw new InputError(`no earthquake ${String(params.event_id)} in the saved USGS catalog; use an id exactly as search_earthquakes returned it`);
+  const { id, place, magnitude, occurred_at, latitude, longitude } = r.earthquake;
+  return { earthquake: { id, place, magnitude, occurred_at }, ...wellsNear({ ...params, latitude, longitude }, actions) };
 }
 
 function reason(params: Record<string, unknown>): string {

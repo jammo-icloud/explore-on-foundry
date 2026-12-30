@@ -45,12 +45,16 @@ entra_app() {
   [[ -n "$graph_scope" ]] || die "couldn't look up Microsoft Graph's Files.ReadWrite permission (is Microsoft Graph's service principal readable in this tenant?)"
   local fail="couldn't update the app registration (you need to own it, or be an Application Administrator)"
 
+  # This update replaces the addresses, so keep the one Copilot's sign-in uses (scripts/copilot-up.sh).
+  local copilot_uri=${COPILOT_APP_ID_URI:-}
+  [[ -z "$copilot_uri" && -f "$STATE_DIR/copilot.env" ]] && copilot_uri=$(sed -n 's/^COPILOT_APP_ID_URI=//p' "$STATE_DIR/copilot.env")
+
   # Two steps: a scope must exist before anything may be pre-authorized for it.
-  graph --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$obj" --headers 'Content-Type=application/json' --body "$(python3 -I - "$ENTRA_APP_ID" "$scope_id" "$TEAMS_CONSENT_REDIRECT" "$GRAPH_APP" "$graph_scope" <<'PY'
+  graph --method PATCH --url "https://graph.microsoft.com/v1.0/applications/$obj" --headers 'Content-Type=application/json' --body "$(python3 -I - "$ENTRA_APP_ID" "$scope_id" "$TEAMS_CONSENT_REDIRECT" "$GRAPH_APP" "$graph_scope" "$copilot_uri" <<'PY'
 import json, sys
-app, scope, redirect, graph, files = sys.argv[1:6]
+app, scope, redirect, graph, files, copilot = sys.argv[1:7]
 print(json.dumps({
-  "identifierUris": [f"api://{app}"],
+  "identifierUris": [f"api://{app}"] + ([copilot] if copilot else []),
   "api": {
     "requestedAccessTokenVersion": 2,
     "oauth2PermissionScopes": [{
@@ -95,6 +99,8 @@ PY
 entra_consent() {
   if az ad app permission admin-consent --id "$ENTRA_APP_ID" -o none 2>/dev/null; then
     ok "Graph Files.ReadWrite consented for the tenant"
+  elif [[ -n "$(graph --method GET --url "https://graph.microsoft.com/v1.0/servicePrincipals(appId='$ENTRA_APP_ID')/oauth2PermissionGrants" --query "value[?consentType=='AllPrincipals' && contains(scope, 'Files.ReadWrite')].id | [0]" -o tsv 2>/dev/null)" ]]; then
+    ok "Graph Files.ReadWrite already consented for the tenant"
   else
     warn "couldn't grant tenant-wide consent for Graph Files.ReadWrite (needs an admin). Each user is asked the first time they import from SharePoint, or an admin runs: az ad app permission admin-consent --id $ENTRA_APP_ID"
   fi

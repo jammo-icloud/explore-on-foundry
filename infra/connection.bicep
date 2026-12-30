@@ -42,8 +42,6 @@ resource project 'Microsoft.CognitiveServices/accounts/projects@2026-09-01' exis
   name: projectName
 }
 
-// The audience's place for ProjectManagedIdentity (metadata.audience) follows the portal's
-// "Microsoft Entra / Project Managed Identity" connection; checked on the first deploy (plan and log).
 resource connection 'Microsoft.CognitiveServices/accounts/projects/connections@2026-09-01' = {
   parent: project
   name: connectionName
@@ -51,10 +49,10 @@ resource connection 'Microsoft.CognitiveServices/accounts/projects/connections@2
     category: 'RemoteTool'
     target: mcpEndpoint
     authType: 'ProjectManagedIdentity'
+    audience: audience // a property of its own: Foundry ignores metadata.audience
     isSharedToAll: false
     metadata: {
       description: connectionDescription
-      audience: audience
     }
   } : {
     category: 'RemoteTool'

@@ -6,6 +6,7 @@
 //   node scripts/wells.mjs reset "why"         export, then add a reset marker: later reads
 //                                              start from the generated fleet again
 //
+// Needs PRIVATE_STORAGE=false: private storage can't be reached from a laptop.
 // The table is append-only: reset never deletes anything. Uses your Azure CLI
 // sign-in (DefaultAzureCredential); up.sh gives you Storage Table Data Contributor.
 
@@ -19,6 +20,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outputs = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
 const account = outputs.storageAccountName?.value;
 if (!account) { console.error('No storageAccountName in .deploy/outputs.json; run ./scripts/up.sh'); process.exit(1); }
+if (outputs.storagePrivate?.value) {
+  console.error('Storage is private (PRIVATE_STORAGE=true), so this laptop can\'t reach it. The action log and reset need a build with PRIVATE_STORAGE=false.');
+  process.exit(1);
+}
 const table = new TableClient(`https://${account}.table.core.windows.net`, 'wellactions', new DefaultAzureCredential());
 const RESET = '_reset';
 

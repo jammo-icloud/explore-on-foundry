@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { InputError } from '../src/lib/usgs';
+import { InputError, mapFeature } from '../src/lib/usgs';
 import { MemoryStore } from '../src/lib/well-store';
-import { Action, BASE, getWell, normaliseWellId, planAction, wellsNear } from '../src/lib/wells';
+import { Action, BASE, getWell, normaliseWellId, planAction, wellsNear, wellsNearPointOrEvent } from '../src/lib/wells';
 
 const NOW = new Date('2026-11-19T12:00:00Z');
 
@@ -57,4 +57,17 @@ test('actions validate, then change the well once stored', async () => {
   const log = await store.list();
   assert.throws(() => planAction('shut_in_well', { well_id: injecting.well_id, reason: 'again please' }, log, NOW, 'a3'), InputError);
   assert.throws(() => planAction('increase_injection_rate', { well_id: injecting.well_id, rate_bbl_per_day: 100, reason: 'restart it' }, log, NOW, 'a3'), InputError);
+});
+
+test('wells_near with an event_id searches around that earthquake, whatever coordinates came with it', async () => {
+  const at = { latitude: 31.668, longitude: -104.195 };
+  const feature = { id: 'tx2026yabuvf', geometry: { type: 'Point', coordinates: [at.longitude, at.latitude, 6.1] }, properties: { mag: 3.5, place: '54 km NW of Toyah, Texas', time: 0 } };
+  const usgs = async () => ({ as_of: '2026-12-28T00:00:00Z', earthquakes: [mapFeature(feature)!] });
+  const r = await wellsNearPointOrEvent({ event_id: 'tx2026yabuvf', latitude: 32.3149, longitude: -104.152, radius_km: 100 }, [], usgs);
+  assert.deepEqual(r.center, at);
+  assert.deepEqual(r.wells, wellsNear({ ...at, radius_km: 100 }, []).wells);
+  assert.equal(r.wells[0].well_id, 'SWD-127');
+  assert.equal((r as { earthquake?: { id: string } }).earthquake?.id, 'tx2026yabuvf');
+  await assert.rejects(wellsNearPointOrEvent({ event_id: 'tx2026nosuch' }, [], usgs), InputError); // a made-up id is an error, not a wrong answer
+  assert.deepEqual(await wellsNearPointOrEvent({ ...at }, [], usgs), wellsNear(at, []));
 });

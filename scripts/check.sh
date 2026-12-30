@@ -53,15 +53,22 @@ u = next((x for x in json.load(sys.stdin) if x["name"]["value"] == name), None)
 if u is None: print(f"fail  {label}: no {name} quota in this region"); sys.exit(1)
 free = u["limit"] - u["currentValue"]
 note = f"needs {need:g}K" if need else "this build already holds its share"
-print(f"{"  ok" if free >= need else "fail"}  {label}: {free:g}K tokens/min free of {u["limit"]:g}K ({note})")
+mark, limit = "  ok" if free >= need else "fail", u["limit"]
+print(f"{mark}  {label}: {free:g}K tokens/min free of {limit:g}K ({note})")
 sys.exit(0 if free >= need else 1)' "$1" "$2" "$3" <<<"$USAGE"
 }
 # A re-run on a live build already holds its capacity, so only a new build needs it free.
 NEW=1; [[ "$(az group exists -n "$RG")" == "true" ]] && NEW=0
 wanted() { (( NEW )) && echo "$1" || echo 0; }
-quota "OpenAI.$SKU.$MODEL" "$(wanted "$CAP")" "$MODEL ($SKU)" || FAIL=1
-quota "OpenAI.DataZoneStandard.text-embedding-3-small" "$(wanted 50)" "text-embedding-3-small (DataZoneStandard)" || FAIL=1
-(( FAIL )) && warn "no quota: pick another region (LOCATION in demo.env), or another model (MODEL_NAME, MODEL_SKU)"
+# A new subscription reports no quota at all until the provider is registered (up.sh registers it).
+if [[ "$(az provider show -n Microsoft.CognitiveServices --query registrationState -o tsv 2>/dev/null)" != "Registered" ]]; then
+  bad "can't read model quota yet: this subscription hasn't registered Microsoft.CognitiveServices (no cost): az provider register -n Microsoft.CognitiveServices --wait"
+else
+  QUOTA=1
+  quota "OpenAI.$SKU.$MODEL" "$(wanted "$CAP")" "$MODEL ($SKU)" || QUOTA=0
+  quota "OpenAI.DataZoneStandard.text-embedding-3-small" "$(wanted 50)" "text-embedding-3-small (DataZoneStandard)" || QUOTA=0
+  (( QUOTA )) || { FAIL=1; warn "no quota: pick another region (LOCATION in demo.env), or another model (MODEL_NAME, MODEL_SKU)"; }
+fi
 
 step "AI Search ($SEARCH_SKU tier)"
 if [[ "$SEARCH_SKU" == "basic" ]]; then ok "Basic: no free-slot limit (about \$75 a month while it exists)"; else
@@ -76,8 +83,13 @@ step "Microsoft 365 Copilot and Entra (tenant $(az account show --query tenantDe
 # Read-only Graph calls as you, through the Azure CLI. Gaps here don't stop up.sh (the Azure side
 # works without Copilot); each says who can fix it.
 graph_get() { az rest --only-show-errors --method GET --url "https://graph.microsoft.com/v1.0/$1" -o json 2>/dev/null; }
-LIC=$(graph_get 'me/licenseDetails?$select=skuPartNumber' | python3 -I -c 'import json,sys; print(" ".join(s["skuPartNumber"] for s in json.load(sys.stdin).get("value", [])))' 2>/dev/null || true)
-if grep -qi copilot <<<"$LIC"; then ok "Microsoft 365 Copilot licence: $(tr ' ' '\n' <<<"$LIC" | grep -i copilot | head -1)"
+LICENCES=$(graph_get 'me/licenseDetails' || true)
+LIC=$(python3 -I -c 'import json,sys; print(" ".join(s["skuPartNumber"] for s in json.load(sys.stdin).get("value", [])))' 2>/dev/null <<<"$LICENCES" || true)
+# Copilot is its own licence, or part of a suite (Microsoft 365 E7), so look for its service plan.
+COPILOT=$(python3 -I -c 'import json,sys
+print(next((s["skuPartNumber"] for s in json.load(sys.stdin).get("value", []) for p in s["servicePlans"]
+  if p["servicePlanName"] == "M365_COPILOT_BUSINESS_CHAT" and p["provisioningStatus"] == "Success"), ""))' 2>/dev/null <<<"$LICENCES" || true)
+if [[ -n "$COPILOT" ]]; then ok "Microsoft 365 Copilot licence (in $COPILOT)"
 elif [[ -n "$LIC" ]]; then warn "no Microsoft 365 Copilot licence on your account ($LIC). Ask your Microsoft 365 admin to assign one; the Azure side still works"
 else warn "no Microsoft 365 licences on your account in this tenant: no Copilot here. Use a tenant with Microsoft 365 Copilot (docs/setup-microsoft-365.md)"; fi
 
@@ -94,10 +106,14 @@ else
 fi
 warn "custom app upload can't be checked from here: in Teams, Apps > Manage your apps should offer 'Upload an app'. If not, a Teams admin allows custom apps for you (an app setup policy)"
 
+step "Storage network"
+if [[ "$PRIVATE_STORAGE" == true ]]; then ok "private: the Function reaches storage through private endpoints (about \$23 a month while the build exists)"
+else warn "public endpoint on (PRIVATE_STORAGE=false). A tenant policy that turns public access off would stop the Function from starting"; fi
+
 step "Result"
 if (( FAIL )); then die "fix the items above, then run ./scripts/up.sh"; fi
 cat <<EOF
   ok  ready for ./scripts/up.sh (about 10 minutes)
-      Resource group $RG in $LOCATION; AI Search in $SEARCH_LOCATION. Costs: pennies an hour idle, a \$$BUDGET budget alert.
+      Resource group $RG in $LOCATION; AI Search in $SEARCH_LOCATION. Costs: about 5 cents an hour idle, a \$$BUDGET budget alert.
       Region capacity can still run out mid-deploy ("InsufficientResourcesAvailable"); re-run with another LOCATION.
 EOF

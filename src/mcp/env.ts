@@ -36,5 +36,4 @@ export async function run(env: ToolEnv, tool: string, fn: () => Promise<unknown>
 // MCP tool annotations. Copilot skips its confirmation prompt for readOnlyHint tools (after the
 // first connection), and asks before any other.
 export const READ = { readOnlyHint: true, openWorldHint: false } as const;
-export const READ_WORLD = { readOnlyHint: true, openWorldHint: true } as const; // reads a public source (USGS)
 export const ACTION = { readOnlyHint: false, destructiveHint: false, idempotentHint: false } as const;
