@@ -226,7 +226,7 @@ npm run azurite    # terminal 1: storage emulator
 npm start          # terminal 2: MCP endpoint at http://localhost:7071/api/mcp
 ```
 
-Homebrew installs Core Tools as `azure-functions-core-tools@4`, and the scripts find it even when it isn't linked. The transport is streamable HTTP (protocol `2025-06-18`). Locally there is no sign-in. Deployed, App Service authentication requires an Entra token for `api://<app id>` from an allowed client, and the endpoint refuses everything if that authentication is off.
+Core Tools is only for running the server on your own machine; `up.sh` deploys with the Azure CLI. Homebrew installs it as `azure-functions-core-tools@4`. The transport is streamable HTTP (protocol `2025-06-18`). Locally there is no sign-in. Deployed, App Service authentication requires an Entra token for `api://<app id>` from an allowed client, and the endpoint refuses everything if that authentication is off.
 
 **Layout:**
 - `src/lib/`: the logic, without Functions dependencies (USGS, wells, the map view, the ontology shapes, documents, the Azure AI clients).

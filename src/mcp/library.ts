@@ -7,7 +7,7 @@ import { Library } from '../core/library';
 import type { Rule } from '../core/profile';
 import type { Principal, Resolved } from '../core/types';
 import { liveCore } from '../lib/live';
-import { forgetPermit, removePermit, sharePermit } from '../lib/permits';
+import { forgetPermit, getPermit, removePermit, sharePermit } from '../lib/permits';
 import { collectionName, loadStatus, needSteward, startLoad, stopLoad } from '../lib/store-load';
 import { InputError } from '../lib/usgs';
 import { ACTION, READ, run, type ToolEnv } from './env';
@@ -18,6 +18,16 @@ import { ACTION, READ, run, type ToolEnv } from './env';
 export const coreOf = (env: ToolEnv): Core => env.core ?? liveCore();
 export const libraryOf = (env: ToolEnv) => new Library(coreOf(env), env.who);
 const signedIn = (env: ToolEnv): Principal => { if (!env.who) throw new Refused('this needs a signed-in person'); return env.who; };
+
+// Copilot's confirmation shows the arguments, and an id alone tells a person nothing. So the name is asked
+// for, shown first, and must be the file's own: what was confirmed is what happens.
+const FILE_NAME = z.string().describe('The file\'s source_name from list_documents, exactly. The user sees it when asked to confirm.');
+const sameName = (a: string, b: string) => a.normalize('NFC').trim().toLowerCase() === b.normalize('NFC').trim().toLowerCase();
+async function checkName(env: ToolEnv, id: string, name: string): Promise<void> {
+  const d = (env.core ? null : await getPermit(env.who, id)) ?? await libraryOf(env).get(id);
+  // A file they can't see gets the tool's own refusal, which doesn't say that it exists.
+  if (d && !sameName(d.source_name, name)) throw new InputError(`that doc_id is "${d.source_name}", not "${name}". Check with the user which file they mean`);
+}
 
 /** What the model needs from an item, with what could not be established said plainly. */
 export const brief = (r: Resolved) => ({
@@ -71,10 +81,11 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
   server.registerTool('share_document', {
     title: 'Share a document with the company',
     description: 'Place one of the user\'s own private documents in the company\'s store, where colleagues can find it. Use it only when the user asks to share. Say who will see it first.',
-    inputSchema: { doc_id: z.string().describe('The doc_id from list_documents.'), collection: z.string().describe('The collection it joins, e.g. "Otway". Needed for well logs and reports, not for Texas permits.').optional() },
+    inputSchema: { file_name: FILE_NAME, doc_id: z.string().describe('The doc_id from list_documents.'), collection: z.string().describe('The collection it joins, e.g. "Otway". Needed for well logs and reports, not for Texas permits.').optional() },
     annotations: ACTION,
   }, (a) => run(env, 'share_document', async () => {
     const who = signedIn(env), core = coreOf(env);
+    await checkName(env, a.doc_id, a.file_name);
     const permit = env.core ? null : await sharePermit(core, who, a.doc_id, env.log);
     if (permit?.figures) env.enqueue([{ describe: permit.doc_id }]);
     const doc = permit ?? await libraryOf(env).share(a.doc_id, { collection: collectionName(a.collection) });
@@ -85,10 +96,11 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
   server.registerTool('delete_document', {
     title: 'Delete a private document',
     description: 'Permanently delete one of the user\'s own private documents from Explore: the copy, and everything read from it. The original in SharePoint is untouched. For a shared document, use remove_shared_document.',
-    inputSchema: { doc_id: z.string().describe('The doc_id from list_documents.') },
+    inputSchema: { file_name: FILE_NAME, doc_id: z.string().describe('The doc_id from list_documents.') },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   }, (a) => run(env, 'delete_document', async () => {
     const who = signedIn(env);
+    await checkName(env, a.doc_id, a.file_name);
     if (env.core || !await forgetPermit(who, a.doc_id)) await libraryOf(env).forget(a.doc_id);
     env.log(`DELETED ${a.doc_id}`);
     return { done: true, doc_id: a.doc_id };
@@ -98,6 +110,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     title: 'Remove a shared document',
     description: 'Take a shared document out of the company\'s store, for everyone: the copy, and everything read from it. Only a data steward, or the person who shared it, can. Use it only when the user asks, for one document they named, with the reason they gave. The original outside Explore is untouched.',
     inputSchema: {
+      file_name: FILE_NAME,
       doc_id: z.string().describe('The doc_id from list_documents.'),
       reason: z.string().describe('Why, in the user\'s words. Kept in the company\'s log.'),
     },
@@ -105,6 +118,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
   }, (a) => run(env, 'remove_shared_document', async () => {
     const who = signedIn(env), core = coreOf(env), reason = a.reason.trim().slice(0, 500);
     if (reason.length < 5) throw new InputError('reason is required');
+    await checkName(env, a.doc_id, a.file_name);
     const permit = env.core ? null : await removePermit(core, who, a.doc_id, reason);
     const { doc, as } = permit ?? await libraryOf(env).remove(a.doc_id, reason);
     env.log(`REMOVED ${a.doc_id} by the ${as}`);

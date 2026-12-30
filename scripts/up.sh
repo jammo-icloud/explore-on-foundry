@@ -17,7 +17,7 @@ command -v caffeinate >/dev/null && { caffeinate -i -w $$ & }
 step "Checking tools"
 need node "Install with: brew install node"
 need npm  "Install with: brew install node"
-FUNC=$(find_func); ok "func: $FUNC"
+need zip "It comes with macOS; on Linux: apt install zip"
 use_subscription
 
 step "Registering resource providers (no cost)"
@@ -97,24 +97,21 @@ step "Staging a production-only package"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 PKG="$STAGE/package"; mkdir "$PKG"
-cp host.json package.json package-lock.json .funcignore "$PKG/"
-# Tells Core Tools the worker runtime; .funcignore keeps it out of the upload.
-printf '{"IsEncrypted":false,"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}\n' > "$PKG/local.settings.json"
+cp host.json package.json package-lock.json "$PKG/"
 mkdir -p "$PKG/dist" && cp -R dist/src dist/data dist/widget dist/corpus dist/profiles "$PKG/dist/"   # dist/data: RRC well sample; dist/widget: map widget; dist/corpus: the regulator data facts are checked against
 (cd "$PKG" && npm ci --omit=dev --no-audit --no-fund --silent)
 ok "staged $(du -sh "$PKG" | cut -f1) (no TypeScript, Azurite or tests)"
 
 step "Publishing to both apps"
-# func never notices an upload whose connection dropped (a laptop that slept, say), so stop it
-# after 5 minutes and let the loop try again. A normal publish takes about a minute.
+# The Azure CLI's zip deployment: Core Tools' own publish hung on dropped connections (2026-12-30).
+# Stopped after 6 minutes and tried again if it sticks; a normal one takes about four.
+(cd "$PKG" && zip -qr "$STAGE/package.zip" .)
 publish() {  # $1 app, $2 log
-  local copy="$STAGE/$1"
-  rm -rf "$copy"; mkdir "$copy"; cp -R "$STAGE/package/." "$copy/"
-  (cd "$copy" && exec "$FUNC" azure functionapp publish "$1" --no-build > "$2" 2>&1) &
+  az functionapp deployment source config-zip -g "$RG" -n "$1" --src "$STAGE/package.zip" --timeout 330 -o none > "$2" 2>&1 &
   local pid=$! start=$SECONDS
   while kill -0 "$pid" 2>/dev/null; do
-    if (( SECONDS - start > 300 )); then
-      warn "$1: the upload has been stuck for 5 minutes; stopping it"
+    if (( SECONDS - start > 360 )); then
+      warn "$1: the upload has been stuck for 6 minutes; stopping it"
       kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true; return 1
     fi
     sleep 2
@@ -127,11 +124,6 @@ publish_app() {
   local app=$1 log="$STATE_DIR/publish-$1.log" attempt
   for attempt in 1 2 3 4 5 6; do
     if publish "$app" "$log"; then ok "$app published (attempt $attempt)"; return 0; fi
-    # func's post-deploy health check is refused by the sign-in (401), or by a gateway's IP lock
-    # (403), so it can exit non-zero after a deployment that succeeded.
-    if grep -q "Deployment was successful" "$log"; then
-      ok "$app published (attempt $attempt; func's own health check is refused by the sign-in, as expected)"; return 0
-    fi
     [[ $attempt == 6 ]] && { tail -20 "$log"; return 1; }
     warn "$app: publish attempt $attempt failed; waiting 30s for role assignments to propagate"
     sleep 30

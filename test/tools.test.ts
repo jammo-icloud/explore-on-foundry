@@ -88,25 +88,29 @@ test('no tool lets anyone else reach a private file, an anonymous agent and a st
     const x = await as(core, who), seen: string[] = [];
     for (const [tool, args] of [
       ['list_documents', {}], ['list_documents', { well_id: 'Petrel 9' }], ['search_subsurface', { query: 'gamma ray petrel' }], ['search_subsurface', { query: 'gamma ray', well: 'Petrel 9' }],
-      ['subsurface_wells', {}], ['get_document', { doc_id: doc.doc_id }], ['share_document', { doc_id: doc.doc_id, collection: 'Otway' }], ['delete_document', { doc_id: doc.doc_id }], ['remove_shared_document', { doc_id: doc.doc_id, reason: 'testing' }], ['review_data', {}],
+      ['subsurface_wells', {}], ['get_document', { doc_id: doc.doc_id }], ['share_document', { file_name: 'x', doc_id: doc.doc_id, collection: 'Otway' }], ['delete_document', { file_name: 'x', doc_id: doc.doc_id }], ['remove_shared_document', { file_name: 'x', doc_id: doc.doc_id, reason: 'testing' }],
+      ['share_document', { file_name: doc.source_name, doc_id: doc.doc_id, collection: 'Otway' }], ['delete_document', { file_name: doc.source_name, doc_id: doc.doc_id }], ['review_data', {}],
       ['show_map', { subsurface: true }], ['map_data', { subsurface: true }],
     ] as const) seen.push(JSON.stringify(await x.raw(tool, args)));
     assert.ok(!/petrel 9|secret\.las/i.test(seen.join('\n').replace(/"query\\?":\\?"[^"]*"/g, '')), `${who?.id} saw it`);
     assert.deepEqual(x.errors, []);
   }
   assert.ok(await core.store.getDoc(doc.doc_id), 'and nobody else could delete it');
-  await ann.call('share_document', { doc_id: doc.doc_id, collection: 'Otway' });
+  // The confirmation shows a name, so the name has to be the file's.
+  for (const t of ['share_document', 'delete_document']) assert.match((await ann.call(t, { file_name: 'other.las', doc_id: doc.doc_id, collection: 'Otway' })).message, /is "secret\.las", not "other\.las"/);
+  assert.ok(await core.store.getDoc(doc.doc_id), 'and a wrong name changes nothing');
+  await ann.call('share_document', { file_name: ' Secret.LAS', doc_id: doc.doc_id, collection: 'Otway' });
   assert.equal((await (await as(core, BOB)).call('list_documents', { well_id: 'Petrel 9' })).subsurface.count, 1);
   assert.equal(await core.store.getDoc(doc.doc_id), null, 'the private copy is gone');
-  assert.equal((await ann.call('delete_document', { doc_id: (await ann.call('list_documents', { well_id: 'Petrel 9' })).subsurface.files[0].doc_id })).error, 'refused');
+  assert.equal((await ann.call('delete_document', { file_name: 'secret.las', doc_id: (await ann.call('list_documents', { well_id: 'Petrel 9' })).subsurface.files[0].doc_id })).error, 'refused');
 });
 
 test('a shared file comes back out: by whoever shared it or a steward, for everyone, with a reason', async () => {
   const core = install(), store = core.store as MemoryStore, [ann, bob, sue, nobody] = await Promise.all([ANN, BOB, SUE, null].map((w) => as(core, w)));
-  const share = async (who: Principal) => { const { doc } = await ingest(core, { name: 'p.las', bytes: las('Petrel 9'), access: privateTo(who.id), collection: null }); return (await (await as(core, who)).call('share_document', { doc_id: doc.doc_id, collection: 'Otway' })); };
-  const id = (await share(ANN)).doc_id, args = { doc_id: id, reason: 'wrong file' };
+  const share = async (who: Principal) => { const { doc } = await ingest(core, { name: 'p.las', bytes: las('Petrel 9'), access: privateTo(who.id), collection: null }); return (await (await as(core, who)).call('share_document', { file_name: 'p.las', doc_id: doc.doc_id, collection: 'Otway' })); };
+  const id = (await share(ANN)).doc_id, args = { file_name: 'p.las', doc_id: id, reason: 'wrong file' };
   for (const x of [bob, nobody]) assert.equal((await x.call('remove_shared_document', args)).error, 'refused');
-  assert.equal((await ann.call('remove_shared_document', { doc_id: id, reason: ' ' })).error, 'invalid_input');
+  for (const bad of [{ reason: ' ' }, { file_name: 'q.las' }]) assert.equal((await ann.call('remove_shared_document', { ...args, ...bad })).error, 'invalid_input');
   assert.ok(await core.store.getDoc(id));
   assert.equal((await ann.call('remove_shared_document', args)).removed_as, 'person who shared it');
   for (const x of [ann, bob, sue, nobody]) {
@@ -133,10 +137,10 @@ test('a load leaves out what a steward removed, and makes a shared file the comp
   const load = async () => { const j = await planBulk(core, source, 'Otway', 'j'); j.approved = { by: 'sue', at: '' }; return runBulk(core, source, j, async () => {}); };
   const ann = await as(core, ANN), sue = await as(core, SUE);
   const { doc } = await ingest(core, { name: 'p.las', bytes: bytes['Otway/p.las'], access: privateTo('ann'), collection: null });
-  const petrel = (await ann.call('share_document', { doc_id: doc.doc_id, collection: 'Otway' })).doc_id;
+  const petrel = (await ann.call('share_document', { file_name: 'p.las', doc_id: doc.doc_id, collection: 'Otway' })).doc_id;
   const gull = (await load()).items[0].doc_id!;
-  assert.equal((await ann.call('remove_shared_document', { doc_id: petrel, reason: 'I want it back' })).error, 'refused', 'the company loaded it too');
-  assert.equal((await sue.call('remove_shared_document', { doc_id: gull, reason: 'wrong well' })).done, true);
+  assert.equal((await ann.call('remove_shared_document', { file_name: 'p.las', doc_id: petrel, reason: 'I want it back' })).error, 'refused', 'the company loaded it too');
+  assert.equal((await sue.call('remove_shared_document', { file_name: 'g.las', doc_id: gull, reason: 'wrong well' })).done, true);
   const again = await load();
   assert.deepEqual(again.items.map((i) => i.state), ['removed', 'already there']); assert.equal(summary(again).left_out, 1); assert.equal(again.state, 'done');
   assert.equal(await core.store.getDoc(gull), null);
