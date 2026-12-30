@@ -1,0 +1,197 @@
+{
+  "name": "Otway Basin (Geoscience Australia folio)",
+  "country": "AU",
+  "stewards": [],
+  "date_order": "dmy",
+  "identifiers": [
+    {
+      "property": "uwi",
+      "pattern": "\\b(ENO\\d{7})\\b"
+    }
+  ],
+  "header": {
+    "UWI": "uwi",
+    "LATI": "latitude",
+    "LONG": "longitude",
+    "GDAT": "crs",
+    "HZCS": "grid_system",
+    "EREF": "elevation",
+    "EDF": "elevation",
+    "EKB": "elevation",
+    "DREF": "elevation_datum",
+    "WATER_DEPTH": "water_depth",
+    "TD": "total_depth",
+    "SPDA": "spud_date",
+    "COMPLETION_DATE": "completion_date",
+    "DATE": "log_date",
+    "COMP": "operator",
+    "FLD": "permit"
+  },
+  "curves": {
+    "gamma_ray": {
+      "label": "Gamma Ray",
+      "nature": "measured",
+      "aliases": [
+        "GR",
+        "GRC",
+        "GAMMA"
+      ]
+    },
+    "spontaneous_potential": {
+      "label": "Spontaneous Potential",
+      "nature": "measured",
+      "aliases": [
+        "SP"
+      ]
+    },
+    "caliper": {
+      "label": "Caliper",
+      "nature": "measured",
+      "aliases": [
+        "CALI",
+        "CAL",
+        "CALS",
+        "HCAL"
+      ]
+    },
+    "bulk_density": {
+      "label": "Bulk Density",
+      "nature": "measured",
+      "aliases": [
+        "RHOB",
+        "RHOZ"
+      ]
+    },
+    "density_correction": {
+      "label": "Bulk Density Correction",
+      "nature": "measured",
+      "aliases": [
+        "DRHO",
+        "HDRA"
+      ]
+    },
+    "neutron_porosity": {
+      "label": "Neutron Porosity",
+      "nature": "measured",
+      "aliases": [
+        "NPHI",
+        "TNPH"
+      ]
+    },
+    "photoelectric_factor": {
+      "label": "Photoelectric Factor",
+      "nature": "measured",
+      "aliases": [
+        "PEF",
+        "PEFZ"
+      ]
+    },
+    "compressional_slowness": {
+      "label": "Compressional Slowness",
+      "nature": "measured",
+      "aliases": [
+        "DT",
+        "DTCO"
+      ]
+    },
+    "resistivity_deep": {
+      "label": "Resistivity - Deep",
+      "nature": "measured",
+      "aliases": [
+        "ILD",
+        "LLD"
+      ]
+    },
+    "resistivity_medium": {
+      "label": "Resistivity - Medium Induction",
+      "nature": "measured",
+      "aliases": [
+        "ILM"
+      ]
+    },
+    "resistivity_shallow": {
+      "label": "Resistivity - Shallow Laterolog",
+      "nature": "measured",
+      "aliases": [
+        "LLS"
+      ]
+    },
+    "resistivity_micro": {
+      "label": "Resistivity - Spherically Focused",
+      "nature": "measured",
+      "aliases": [
+        "MSFL",
+        "SFL",
+        "SFLU"
+      ]
+    },
+    "porosity": {
+      "label": "Porosity",
+      "nature": "derived",
+      "aliases": [
+        "PHI_FINAL"
+      ]
+    },
+    "shale_volume": {
+      "label": "Shale volume fraction",
+      "nature": "interpreted",
+      "aliases": [
+        "VSH_FINAL"
+      ]
+    },
+    "net_reservoir": {
+      "label": "Net Reservoir Flag",
+      "nature": "interpreted",
+      "aliases": [
+        "RES_NET_FLAG"
+      ]
+    }
+  },
+  "documents": [
+    {
+      "type": "well composite",
+      "match": "well folio",
+      "well_names": [
+        "well folio\\s+(.+)$",
+        "\\bWell:\\s*(.+?)(?:\\s+UWI|$)"
+      ],
+      "facts": [
+        {
+          "property": "uwi",
+          "pattern": "\\bUWI:\\s*(\\S+)",
+          "unit": null
+        },
+        {
+          "property": "latitude",
+          "pattern": "Latitude:\\s*(\\d.{4,30}?\\bS)\\b",
+          "unit": null
+        },
+        {
+          "property": "longitude",
+          "pattern": "Longitude:\\s*(\\d.{4,30}?\\bE)\\b",
+          "unit": null
+        },
+        {
+          "property": "crs",
+          "pattern": "Longitude:.{4,40}\\(((?:GDA|AGD|WGS)\\s?\\d+)\\)",
+          "unit": null
+        },
+        {
+          "property": "elevation",
+          "pattern": "Elevation:\\s*(\\d+(?:\\.\\d+)?)\\s*m\\b",
+          "unit": "m"
+        },
+        {
+          "property": "elevation_datum",
+          "pattern": "Elevation Datum:\\s*([A-Z]{2,4})\\b",
+          "unit": null
+        },
+        {
+          "property": "water_depth",
+          "pattern": "Water Depth\\W\\s*(\\d+(?:\\.\\d+)?)\\s*m\\b",
+          "unit": "m"
+        }
+      ]
+    }
+  ]
+}

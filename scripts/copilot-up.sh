@@ -17,7 +17,10 @@ source "$(dirname "$0")/_common.sh"
 [[ -f "$STATE_DIR/entra.env" ]] || die "No .deploy/entra.env. Run ./scripts/up.sh first (it registers the Entra app)."
 load_settings "$STATE_DIR/entra.env" 'ENTRA_APP_ID'
 COPILOT_ENV="$STATE_DIR/copilot.env"
-load_settings "$COPILOT_ENV" 'TEAMS_APP_ID|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI'
+# The registration the last run used, and the address it was made for (COPILOT_BASE_URL).
+SAVED_REF=""
+if [[ -f "$COPILOT_ENV" ]]; then SAVED_REF=$(sed -n 's/^COPILOT_SSO_REFERENCE_ID=//p' "$COPILOT_ENV"); fi
+load_settings "$COPILOT_ENV" 'TEAMS_APP_ID|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|COPILOT_BASE_URL'
 use_subscription
 need zip "zip builds the app package (it comes with macOS and most Linux; on Windows use WSL)"
 # Copilot is its own licence, or part of a suite (Microsoft 365 E7), so look for its service plan.
@@ -37,13 +40,14 @@ save_copilot() {
     printf 'TEAMS_APP_ID=%s\nDEVELOPER_NAME="%s"\nDEVELOPER_URL=%s\n' "$TEAMS_APP_ID" "$DEVELOPER_NAME" "$DEVELOPER_URL"
     [[ -n "${COPILOT_SSO_REFERENCE_ID:-}" ]] && printf 'COPILOT_SSO_REFERENCE_ID=%s\n' "$COPILOT_SSO_REFERENCE_ID"
     [[ -n "${COPILOT_APP_ID_URI:-}" ]] && printf 'COPILOT_APP_ID_URI=%s\n' "$COPILOT_APP_ID_URI"
+    [[ -n "${COPILOT_BASE_URL:-}" ]] && printf 'COPILOT_BASE_URL=%s\n' "$COPILOT_BASE_URL"
     true # blank values on the first run must not stop the script (set -e)
   } > "$COPILOT_ENV")
 }
-save_copilot
 
 step "Copilot's Entra SSO registration (Teams Developer Portal)"
 if [[ -z "${COPILOT_SSO_REFERENCE_ID:-}" || -z "${COPILOT_APP_ID_URI:-}" ]]; then
+  save_copilot
   cat <<EOF
   Once per build, in https://dev.teams.microsoft.com/tools : Microsoft Entra SSO client ID registration, New:
     Registration name:   Explore ($RG)
@@ -55,7 +59,26 @@ if [[ -z "${COPILOT_SSO_REFERENCE_ID:-}" || -z "${COPILOT_APP_ID_URI:-}" ]]; the
 EOF
   exit 0
 fi
-ok "registration $COPILOT_SSO_REFERENCE_ID"
+# A rebuild (down.sh, then up.sh) gets a new address, but these values outlive it. With the old
+# registration Copilot would sign in for an address that is gone, so stop until it is updated.
+# A registration not seen before was just made from the values above, so it is for this address.
+if [[ "$COPILOT_SSO_REFERENCE_ID" == "$SAVED_REF" && "${COPILOT_BASE_URL:-}" != "$MCP" ]]; then
+  warn "the saved registration is for ${COPILOT_BASE_URL:-an unrecorded address}, and this build is at $MCP"
+  cat <<EOF
+  In https://dev.teams.microsoft.com/tools , Microsoft Entra SSO client ID registration, do one of these:
+    - Open the saved one ($COPILOT_SSO_REFERENCE_ID), set its Base URL to the address below, and run:
+        COPILOT_BASE_URL=$MCP ./scripts/copilot-up.sh
+    - If the portal won't let you change it, make a new one, put its two values in demo.env, and re-run this:
+        Base URL:            $MCP
+        Restrict usage:      Any Teams app (or this app, $TEAMS_APP_ID)
+        Client ID:           $ENTRA_APP_ID
+  Then remove the installed Explore (Teams: Apps > Manage your apps) before installing the new package.
+EOF
+  exit 1
+fi
+COPILOT_BASE_URL=$MCP
+save_copilot
+ok "registration $COPILOT_SSO_REFERENCE_ID, for $MCP"
 
 step "The app registration accepts Copilot's Application ID URI"
 OBJ=$(az ad app show --id "$ENTRA_APP_ID" --query id -o tsv)

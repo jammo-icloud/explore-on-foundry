@@ -15,7 +15,7 @@
   header h1 { margin:0; font-size:15px; font-weight:600; }
   header .sub { color:var(--muted); font-size:12px; margin-top:2px; }
   #map { flex:1; position:relative; min-height:300px; }
-  #nomap { position:absolute; inset:0; z-index:1000; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); background:var(--panel); }
+  #nomap { position:absolute; inset:0 0 auto 0; z-index:1000; display:none; justify-content:center; text-align:center; padding:10px 60px; color:var(--muted); pointer-events:none; }
   .legend { max-width:calc(100% - 20px); position:absolute; left:10px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:1000; }
   #map.leaflet-container { background:var(--panel); font:inherit; }
   .leaflet-control-attribution { font-size:10px; }
@@ -39,6 +39,7 @@
   #win .h::after { content:""; position:absolute; top:22px; left:4px; width:4px; height:20px; border-radius:2px; background:var(--winedge); }
   .ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:2px; }
   .src { color:var(--muted); font-size:11px; margin-top:4px; }
+  .subsurface .legend, .subsurface .row, .subsurface #stats, .subsurface #track, .subsurface .ticks { display:none; }
 </style>
 </head>
 <body>

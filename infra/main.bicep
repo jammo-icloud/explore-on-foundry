@@ -71,7 +71,13 @@ param mapsLocation string = 'eastus'
 @description('The Entra app registration that secures the MCP endpoint (scripts/entra-app.sh writes it). Empty: the endpoint has no sign-in yet and refuses every call once deployed.')
 param entraClientId string = ''
 
-@description('Keep storage off the internet: public network access disabled, and the Function reaches it through private endpoints (about $23 a month). Some tenants enforce this by policy. False leaves the public endpoint on (Entra sign-in still required), which scripts/import.mjs and scripts/wells.mjs need.')
+@description('The company profile, a file in profiles/ (docs/plan-ingestion.md).')
+param companyProfile string = 'otway'
+
+@description('Entra object ids of the data stewards, comma-separated. Empty: whoever runs up.sh.')
+param dataStewards string = ''
+
+@description('Keep storage off the internet: public network access disabled, and the Function reaches it through private endpoints (about $23 a month). Some tenants enforce this by policy. False leaves the public endpoint on (Entra sign-in still required), which scripts/wells.mjs needs.')
 param privateStorage bool = true
 
 @description('The research agent ask_advisor calls (scripts/agent.mjs).')
@@ -238,6 +244,9 @@ var sharedSettings = [
   { name: 'EMBED_DEPLOYMENT', value: embedModel }
   { name: 'SEARCH_ENDPOINT', value: 'https://${search.name}.search.windows.net' }
   { name: 'SEARCH_INDEX', value: 'passages' }
+  // The ingestion core (src/lib/live.ts): this company's profile, and who may approve data rules.
+  { name: 'PROFILE', value: companyProfile }
+  { name: 'DATA_STEWARDS', value: empty(dataStewards) ? userPrincipalId : dataStewards }
   // Protected resource metadata (RFC 9728), so an MCP client can find how to sign in (infra/auth.bicep).
   { name: 'WEBSITE_AUTH_PRM_DEFAULT_WITH_SCOPES', value: empty(entraClientId) ? '' : 'api://${entraClientId}/user_impersonation' }
 ]
@@ -435,7 +444,7 @@ resource embedding 'Microsoft.CognitiveServices/accounts/deployments@2026-09-01'
   dependsOn: [ model ] // one account child operation at a time
 }
 
-// You: upload to the inbox (scripts/import.mjs), create the index, and query it from scripts.
+// You: create the index, and query it from scripts.
 resource userBlobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(userPrincipalId)) {
   name: guid(storage.id, userPrincipalId, roles.storageBlobDataContributor)
   scope: storage

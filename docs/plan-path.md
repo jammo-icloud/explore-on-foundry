@@ -37,13 +37,15 @@ A PNG for reports: [architecture-path.png](architecture-path.png).
 |---|---|
 | Explore agent package, with the permit-review skill | Built |
 | MCP server: research, map, import, document list | Built, tested locally |
-| Map and scrubber widget | Built. Draws in VS Code's chat. Not yet seen in Copilot |
+| Map and scrubber widget | Built. Draws in Copilot (2026-12-29) and VS Code |
 | Import from SharePoint as the user | Built. Not yet run in a tenant |
 | Document pieces inline (`show_document`, a viewer widget) | Next |
 | A session that remembers (`ask_advisor` with a session) | Next |
 | `screen_wells`, reports, projects, scheduled flags | After that |
 
-**Nothing has run inside a Microsoft 365 Copilot tenant yet.** That is the next step, and the first real evidence.
+**The map and the advisor run in Copilot** (2026-12-29), installed for one account ([sideloading.md](sideloading.md)). Import hasn't been tried there yet.
+
+**The plan for documents, well logs, seismic, core, reports and more map engines:** [plan-ingestion.md](plan-ingestion.md).
 
 ## Next steps
 

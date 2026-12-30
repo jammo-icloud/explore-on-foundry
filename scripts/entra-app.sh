@@ -81,19 +81,24 @@ PY
 }
 
 entra_fic() {  # $1: the on-behalf-of identity's object (principal) id
-  local obj tenant
+  local obj tenant old action=create which=()
   obj=$(az ad app show --id "$ENTRA_APP_ID" --query id -o tsv)
   tenant=$(az account show --query tenantId -o tsv)
   if [[ -n "$(az ad app federated-credential list --id "$obj" --query "[?subject=='$1'].id | [0]" -o tsv 2>/dev/null)" ]]; then
     ok "federated credential: the Function's identity is trusted"; return
   fi
-  az ad app federated-credential create --id "$obj" -o none --parameters "$(python3 -I - "$tenant" "$1" <<'PY'
+  # The app registration outlives down.sh, so after a rebuild this entry still trusts the deleted
+  # build's identity. Its name can't be used twice: point it at the new identity instead.
+  old=$(az ad app federated-credential list --id "$obj" --query "[?name=='function-obo'].id | [0]" -o tsv)
+  if [[ -n "$old" && "$old" != "None" ]]; then action=update; which=(--federated-credential-id "$old"); fi
+  az ad app federated-credential "$action" --id "$obj" ${which[@]+"${which[@]}"} -o none --parameters "$(python3 -I - "$tenant" "$1" <<'PY'
 import json, sys
 tenant, subject = sys.argv[1:3]
 print(json.dumps({"name": "function-obo", "issuer": f"https://login.microsoftonline.com/{tenant}/v2.0", "subject": subject, "audiences": ["api://AzureADTokenExchange"], "description": "The MCP Function's user-assigned identity, for the on-behalf-of exchange to Microsoft Graph."}))
 PY
-)" || die "couldn't add the federated credential to the app registration (you need to own it, or be an Application Administrator)"
-  ok "federated credential: the Function's identity is trusted (no secret)"
+)" || die "couldn't $action the federated credential to the app registration (you need to own it, or be an Application Administrator)"
+  local note=""; if [[ $action == update ]]; then note=", in place of an earlier build's"; fi
+  ok "federated credential: the Function's identity is trusted (no secret)$note"
 }
 
 entra_consent() {

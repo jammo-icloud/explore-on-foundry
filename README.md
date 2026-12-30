@@ -65,7 +65,7 @@ Settings come from the environment: `SUBSCRIPTION`, `RG` (default `rg-explore-fo
 | Resource | Why | Cost control |
 |---|---|---|
 | Two Function apps, Flex Consumption, Node 24 | The same MCP server twice: `explore-mcp-*` for Copilot (with `ask_advisor` and the import worker), `explore-tools-*` for Foundry's agents. Apart, so a question can't take the request slots its own tools need | Scale to zero; at most 10 instances of 512 MB each (`maxInstances` in `infra/main.bicep`) |
-| Storage account | Function package and state; tables `wellactions`, `documents`, `wellrecords`; blob containers `inbox`, `documents`; the `ingest` queue | No shared keys; the app uses its managed identity |
+| Storage account | Function package and state; tables `wellactions`, `documents`, `wellrecords`, and the ingestion core's `core…`; blob containers `documents`, `core`, `store`; the `ingest` queue | No shared keys; the app uses its managed identity |
 | Virtual network, three private endpoints, three private DNS zones | The Function reaches storage privately; storage has no public access | About $23 a month. `PRIVATE_STORAGE=false` in `demo.env` leaves them out |
 | Log Analytics + Application Insights | Function and agent traces, linked by operation id | Ingestion capped at 0.1 GB a day |
 | Foundry account (AI Services) + project `explore` | Where the agents live | No platform fee for prompt agents. Entra only, with no account keys |
@@ -104,7 +104,16 @@ node scripts/agent.mjs ask "Any M3+ quakes near Pecos this month?"   # one quest
 2. Put them in a SharePoint or OneDrive library.
 3. In Copilot, give the agent their links and ask it to import them.
 
-Without Copilot, build with `PRIVATE_STORAGE=false`: put the files in `local/inbox/`, run `node scripts/import.mjs` to upload them, then `node scripts/docs.mjs import all`.
+Imported files are private to whoever imported them until they share them. A shared file can be taken back out by the person who shared it or by a data steward. After a steward removes one, later loads skip it, and only a steward can share it again.
+
+**A whole collection.** The data steward (whoever ran `up.sh`, unless `dataStewards` in `infra/main.bicep` says otherwise) loads it from the company's store. Everyone in the company can then see it:
+
+```bash
+node scripts/store.mjs put <folder> "<collection>"      # .las and .pdf files
+node scripts/store.mjs status "<collection>"            # what loading would involve
+node scripts/store.mjs start "<collection>"
+```
+
 
 Each file is then read, identified (which well, which form), checked against the regulator's data, and indexed. The agent answers with the file name and page. `node scripts/docs.mjs list | search "…" | get <doc_id>` does the same from the command line.
 
@@ -167,9 +176,11 @@ Foundry's playground doesn't render MCP Apps, so `viewer/` is a small host.
 The same tools, with Copilot as the experience and Foundry as the agent:
 1. **Research.** Copilot hands the question to `ask_advisor`, which runs the Foundry `explore-advisor` agent. That agent reads the wells, earthquakes and documents with its own tools and answers with citations.
 2. **Map.** Copilot calls `show_map` itself, and the interactive map opens in the chat.
-3. **Import.** The user gives a SharePoint link to a permit. `import_documents` fetches it through Microsoft Graph, on the user's behalf, and the usual pipeline reads, checks and indexes it.
+3. **Import.** The user gives a SharePoint link to a permit, a well log (LAS) or a well report. `import_documents` fetches it through Microsoft Graph, on the user's behalf. It stays private to them until they share it.
 
-Copilot's plugin uses the endpoint's `copilot` profile: `ask_advisor`, `show_map`, `import_documents` and `list_documents`. The actions on wells stay with the Foundry operator agent, where each one needs an approval.
+4. **Approve.** The data steward answers questions about the data in the chat (`review_data`, `approve_rule`), such as which coordinate system a collection uses.
+
+Copilot's plugin uses the endpoint's `copilot` profile (`PROFILES` in `src/mcp/server.ts`). The actions on wells stay with the Foundry operator agent, where each one needs an approval.
 
 ```bash
 ./scripts/up.sh             # the build, with Entra sign-in on the endpoint
@@ -195,7 +206,10 @@ Then upload `.deploy/copilot/explore-copilot.zip` in Teams (Apps > Manage your a
 | `reduce_injection_rate`, `increase_injection_rate`, `shut_in_well` | Actions that change a well, recorded in Table storage (`node scripts/wells.mjs log`, with `PRIVATE_STORAGE=false`) |
 | `show_map` (+ app-only `map_data`) | The interactive map of wells and earthquakes with a time scrubber |
 | `list_documents`, `search_documents`, `get_document` | Imported documents: hybrid search with file, page and box citations; facts and their checks |
-| `import_documents` | Imports PDFs from SharePoint or OneDrive links (as the signed-in user) or from the inbox, at most 10 a request; a queue worker reads, checks and indexes each one |
+| `search_subsurface`, `subsurface_wells` | Well logs and reports, each item with its place, depth, time and meaning, or why it has none |
+| `remove_shared_document` | Takes a shared file out of the store for everyone, with a reason that's logged; for a data steward or the person who shared it |
+| `import_documents`, `share_document`, `delete_document` | Imports PDF and LAS files from SharePoint or OneDrive links as the signed-in user, private until shared; at most 10 a request, read by a queue worker |
+| `review_data`, `approve_rule`, `undo_rule`, `load_status`, `load_store` | The data steward's work |
 | `ask_advisor` | Hands a research question to the Foundry `explore-advisor` agent and returns its cited answer |
 | `publish_well_record` | Writes a curated record of a well's verified facts (an action) |
 
@@ -216,6 +230,7 @@ Homebrew installs Core Tools as `azure-functions-core-tools@4`, and the scripts 
 
 **Layout:**
 - `src/lib/`: the logic, without Functions dependencies (USGS, wells, the map view, the ontology shapes, documents, the Azure AI clients).
+- `src/core/`, `src/components/`, `profiles/`: the ingestion core, one component per kind of file, and company profiles ([the plan](docs/plan-ingestion.md)).
 - `src/mcp/`: the MCP server (official MCP SDK): the tools, their read-only labels, the widget resource, the profiles.
 - `src/functions/`: the HTTP trigger that serves it, and the ingest queue worker.
 - `copilot/`: the Microsoft 365 Copilot declarative agent and its MCP plugin (placeholders filled by `scripts/copilot-up.sh`).
@@ -227,7 +242,7 @@ Homebrew installs Core Tools as `azure-functions-core-tools@4`, and the scripts 
 
 **Never committed:**
 - `.deploy/` holds outputs, settings, the app registration's id, Copilot's registration values and package, and a gateway's hook folder with its tokens.
-- `local/` holds your inbox PDFs and working files.
+- `local/` holds your downloaded PDFs and working files.
 
 ## License
 

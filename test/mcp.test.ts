@@ -10,7 +10,7 @@ import { buildServer } from '../src/mcp/server';
 // The MCP server as a client sees it, over an in-memory transport: no Functions host, no network.
 async function connect(env: Partial<ToolEnv> = {}, profile?: string) {
   const queued: object[] = [];
-  const server = buildServer({ log() {}, warn() {}, error() {}, enqueue: (m) => { queued.push(...m); }, userToken: null, caller: null, ...env }, profile);
+  const server = buildServer({ log() {}, warn() {}, error() {}, enqueue: (m) => { queued.push(...m); }, userToken: null, caller: null, who: null, ...env }, profile);
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '1' });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -21,8 +21,8 @@ test('every read is labelled read-only and every action is not, so Copilot asks 
   const { client } = await connect();
   const tools = (await client.listTools()).tools;
   const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
-  const reads = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near', 'show_map', 'map_data', 'list_documents', 'search_documents', 'get_document', 'ask_advisor'];
-  const actions = ['reduce_injection_rate', 'increase_injection_rate', 'shut_in_well', 'import_documents', 'publish_well_record'];
+  const reads = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near', 'show_map', 'map_data', 'list_documents', 'search_documents', 'get_document', 'ask_advisor', 'search_subsurface', 'subsurface_wells', 'review_data', 'load_status'];
+  const actions = ['reduce_injection_rate', 'increase_injection_rate', 'shut_in_well', 'import_documents', 'publish_well_record', 'share_document', 'delete_document', 'remove_shared_document', 'approve_rule', 'undo_rule', 'load_store'];
   assert.deepEqual(tools.map((t) => t.name).sort(), [...reads, ...actions].sort());
   for (const n of reads) assert.equal(byName[n].annotations?.readOnlyHint, true, n);
   for (const n of actions) assert.equal(byName[n].annotations?.readOnlyHint, false, n);
@@ -42,10 +42,10 @@ test('the map widget: show_map names it, map_data is for the app only, and the C
   assert.ok(csp.connectDomains.includes('https://atlas.microsoft.com'));
 });
 
-test('import_documents needs a link or a name, and a SharePoint link needs a signed-in user', async () => {
+test('import_documents needs a SharePoint link and a signed-in user', async () => {
   const { client, queued } = await connect();
   const call = async (args: Record<string, unknown>) => JSON.parse(((await client.callTool({ name: 'import_documents', arguments: args })).content as any)[0].text);
-  assert.equal((await call({})).error, 'invalid_input');
+  assert.equal((await call({ links: ' ' })).error, 'invalid_input');
   const r = await call({ links: 'https://contoso.sharepoint.com/:b:/s/explore/EaBcD?e=x1' });
   assert.equal(r.error, 'invalid_input');
   assert.match(r.message, /signed-in user/);
@@ -62,7 +62,7 @@ test('SharePoint links: Graph share ids, only tenant links, only PDFs', () => {
   assert.throws(() => checkLink('http://contoso.sharepoint.com/x'), /only SharePoint/);
   assert.throws(() => checkLink('https://sharepoint.com.evil.example/x'), /only SharePoint/);
   assert.equal(inboxName('Shared Documents/W-14 permit (2014).pdf'), 'W-14 permit (2014).pdf');
-  assert.throws(() => inboxName('notes.docx'), /only PDF/);
+  assert.throws(() => inboxName('notes.docx'), /only PDF files and LAS/);
 });
 
 test('ask_advisor returns the Foundry agent\'s answer, version and the tools it used', () => {
@@ -83,7 +83,7 @@ test('ask_advisor returns the Foundry agent\'s answer, version and the tools it 
 test('the copilot profile offers the advisor, the map and document import, and hides the well actions', async () => {
   const { client } = await connect({}, 'copilot');
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['ask_advisor', 'import_documents', 'list_documents', 'map_data', 'show_map']);
+  assert.deepEqual(names, ['approve_rule', 'ask_advisor', 'delete_document', 'import_documents', 'list_documents', 'load_status', 'load_store', 'map_data', 'remove_shared_document', 'review_data', 'share_document', 'show_map', 'undo_rule']);
   const r = await client.callTool({ name: 'shut_in_well', arguments: { well_id: 'SWD-014', reason: 'test' } });
   assert.equal(r.isError, true); // not offered, so not callable
   assert.equal((await client.listResources()).resources.length, 1); // the widget is still there

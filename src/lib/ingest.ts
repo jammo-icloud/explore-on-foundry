@@ -1,5 +1,5 @@
 /**
- * Import one document: read it, identify it, check its facts, and index its passages.
+ * Import one Texas permit or record (importer.ts decides which files come here):  identify it, check its facts, and index its passages.
  *
  * Runs in the queue worker (src/functions/documents.ts), one document per message, so a long well
  * record never has to finish inside a tool call. Re-importing the same file (same sha256) replaces
@@ -11,10 +11,13 @@
  */
 
 import { createHash } from 'node:crypto';
+import { docId as idFor } from '../core/ingest';
+import { inStore } from '../core/access';
+import type { Access } from '../core/types';
 import truthFile from '../../corpus/truth.json';
-import { analyzeLayout, chatJson, deleteDocumentPassages, embed, figureImage, LAYOUT_API, upsertPassages } from './azure-ai';
-import { DocumentRecord, embeddingText, extractFacts, identifyForm, identifyWell, mentionedWells, PermitTruth, toPassages } from './documents';
-import { fileDocument, getBlob, getFigures, getReading, getRecord, inboxSource, readInbox, saveFigureImage, saveFigures, saveReading, saveRecord } from './doc-store';
+import { chatJson, deleteDocumentPassages, embed, figureImage, LAYOUT_API, upsertPassages } from './azure-ai';
+import { type AnalyzeResult, DocumentRecord, embeddingText, extractFacts, identifyForm, identifyWell, mentionedWells, PermitTruth, toPassages } from './documents';
+import { fileDocument, getBlob, getFigures, getRecord, saveFigureImage, saveFigures, saveReading, saveRecord } from './doc-store';
 import { applyDescription, describeMessages, documentTops, figureCandidates, figureKey, FigureRecord, figurePassages, parseDescription } from './figures';
 import { shrinkPng } from './png';
 import { BASE } from './wells';
@@ -25,21 +28,22 @@ const corpus = (truthFile as { wells: TruthWell[] }).wells;
 /** Every demo well can be identified, not only the 20 in the truth file; the truth file adds checks. */
 const known = BASE.map((w) => ({ well_id: w.well_id, api_no: w.rrc.api_no, uic_no: w.rrc.uic_number }));
 
-/**
- * `reuseReading`: if this file (same sha256) was read before, use the saved reading and its figure
- * crops instead of paying for another read. For re-running the extractor and figure step.
- */
-export async function importDocument(name: string, log: (m: string) => void = () => {}, opts: { reuseReading?: boolean } = {}): Promise<DocumentRecord> {
-  const pdf = await readInbox(name);
-  const sourceUrl = await inboxSource(name).catch(() => null);
+const readText = (r: AnalyzeResult, pages = Infinity) => r.pages.slice(0, pages).flatMap((p) => (p.lines ?? []).map((l) => l.content)).join('\n');
+
+/** A form this reader knows, or a page about one of the operator's wells. */
+export function isPermit(r: AnalyzeResult): boolean {
+  const form = identifyForm(readText(r, 2));
+  return form !== 'unknown' || identifyWell(readText(r), known, form) !== null;
+}
+
+/** `from`: the private copy being shared, whose figures come along. `resultId`: where Document Intelligence keeps this reading's figure crops for 24 hours. */
+export async function importPermit(f: { name: string; bytes: Buffer; access: Access; source_url: string | null }, read: { result: AnalyzeResult; resultId: string }, log: (m: string) => void = () => {}, from?: string): Promise<DocumentRecord> {
+  const { name, bytes: pdf, source_url: sourceUrl } = f, { result: reading, resultId } = read;
+  const access: Access = { ...f.access, country: 'US' }; // every form this knows is a Texas regulator's
   const sha256 = createHash('sha256').update(pdf).digest('hex');
-  const docId = sha256.slice(0, 16);
-  const saved = opts.reuseReading ? await getReading(docId) : null;
-  log(`${name}: ${pdf.length} bytes, doc ${docId}; ${saved ? 'using the saved reading' : 'reading'}`);
-  const { result: reading, resultId } = saved ? { result: saved, resultId: '' } : await analyzeLayout(pdf);
-  if (!saved) await saveReading(docId, reading);
-  const firstPages = reading.pages.slice(0, 2).flatMap((p) => (p.lines ?? []).map((l) => l.content)).join('\n');
-  const allText = reading.pages.flatMap((p) => (p.lines ?? []).map((l) => l.content)).join('\n');
+  const docId = idFor(sha256, access);
+  await saveReading(docId, reading);
+  const firstPages = readText(reading, 2), allText = readText(reading);
   const form = identifyForm(firstPages);
   const well = identifyWell(allText, known, form);
   const mentioned = mentionedWells(allText, known).map((m) => m.well.well_id);
@@ -47,13 +51,13 @@ export async function importDocument(name: string, log: (m: string) => void = ()
   const base = well ? BASE.find((b) => b.well_id === well.well_id) : undefined;
   const facts = extractFacts(reading, form, truth);
   const passages = toPassages(reading, { doc_id: docId, well_id: well?.well_id ?? null, form, source_name: name }, known);
-  const figures = await keepFigures(docId, resultId, figureCandidates(reading), log, saved ? await getFigures(docId) : null);
-  // Figures described before (a re-import from the saved reading) keep their passages and tops.
+  const figures = from ? await copyFigures(from, docId) : await keepFigures(docId, resultId, figureCandidates(reading), log);
+  // Figures described before keep their passages and tops when a document is shared.
   passages.push(...figurePassages(figures, { doc_id: docId, well_id: well?.well_id ?? null, form, source_name: name }, known));
   log(`${name}: ${reading.pages.length} pages, ${form}, ${well?.well_id ?? `no single well (${mentioned.length} named)`}, ${facts.length} facts, ${passages.length} passages, ${figures.length} figures; indexing`);
 
   await deleteDocumentPassages(docId);
-  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)));
+  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)), access);
 
   const record: DocumentRecord = {
     doc_id: docId, sha256, source_name: name, source_url: sourceUrl, pages: reading.pages.length, form,
@@ -62,6 +66,7 @@ export async function importDocument(name: string, log: (m: string) => void = ()
     wells_mentioned: mentioned,
     facts, passages: passages.length, imported_at: new Date().toISOString(), reader: `prebuilt-layout ${LAYOUT_API}`,
     figures: figures.length, tops: documentTops(figures, { doc_id: docId, well_id: well?.well_id ?? null }),
+    access,
   };
   await saveRecord(record);
   await fileDocument(name, docId, pdf);
@@ -69,18 +74,16 @@ export async function importDocument(name: string, log: (m: string) => void = ()
   return record;
 }
 
-/**
- * Store each reader figure's crop (the reader keeps it for 24 hours) and the figure list. With a
- * saved reading there is no new crop: the earlier ones are kept.
- */
-async function keepFigures(docId: string, resultId: string, figs: FigureRecord[], log: (m: string) => void, before: FigureRecord[] | null = null): Promise<FigureRecord[]> {
+async function copyFigures(from: string, to: string): Promise<FigureRecord[]> {
+  const figs = await getFigures(from) ?? [];
+  for (const f of figs) if (f.image) f.image = await saveFigureImage(to, figureKey(f.id), await getBlob(f.image));
+  await saveFigures(to, figs);
+  return figs;
+}
+
+/** Store each reader figure's crop and the figure list. */
+async function keepFigures(docId: string, resultId: string, figs: FigureRecord[], log: (m: string) => void): Promise<FigureRecord[]> {
   for (const f of figs) {
-    if (before) {
-      // Same reading, same figure: keep its crop and any description it already has.
-      const b = before.find((x) => x.id === f.id);
-      if (b) Object.assign(f, { image: b.image, kind: b.kind, description: b.description, labels: b.labels, tops: b.tops, described: b.described });
-      continue;
-    }
     if (f.found_by !== 'reader' || !resultId) continue;
     try { f.image = await saveFigureImage(docId, figureKey(f.id), await figureImage(resultId, f.id)); } catch (err) { log(`figure ${f.id}: no crop (${(err as Error).message.slice(0, 120)})`); }
   }
@@ -101,7 +104,7 @@ export const MAX_DESCRIBE = 40;
 export async function describeFigures(docId: string, opts: { force?: boolean; only?: string[] } = {}, log: (m: string) => void = () => {}): Promise<{ described: number; skipped: number; tokens: number }> {
   const record = await getRecord(docId);
   const figs = await getFigures(docId);
-  if (!record || !figs) throw new Error(`no record or figures for ${docId}`);
+  if (!record || !figs) { log(`${docId}: no record or figures; it may have been shared or deleted`); return { described: 0, skipped: 0, tokens: 0 }; }
   let described = 0, skipped = 0, tokens = 0;
   for (let i = 0; i < figs.length; i++) {
     const f = figs[i];
@@ -117,9 +120,11 @@ export async function describeFigures(docId: string, opts: { force?: boolean; on
     described++; tokens += answer.tokens;
     log(`figure ${f.id} p${f.page}: ${figs[i].kind}, ${figs[i].labels?.length ?? 0} labels, ${figs[i].tops?.length ?? 0} tops, ${answer.tokens} tokens`);
   }
+  // Deleted while this ran: saving now would bring it back.
+  if (!await getRecord(docId)) { log(`${docId}: deleted meanwhile`); return { described, skipped, tokens }; }
   await saveFigures(docId, figs);
   const passages = figurePassages(figs, record, known);
-  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)));
+  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)), record.access ?? inStore());
   await saveRecord({ ...record, figures: figs.length, tops: documentTops(figs, record) });
   log(`${docId}: ${described} figures described, ${skipped} skipped, ${passages.length} figure passages, ${tokens} tokens`);
   return { described, skipped, tokens };

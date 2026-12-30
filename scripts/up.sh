@@ -100,7 +100,7 @@ PKG="$STAGE/package"; mkdir "$PKG"
 cp host.json package.json package-lock.json .funcignore "$PKG/"
 # Tells Core Tools the worker runtime; .funcignore keeps it out of the upload.
 printf '{"IsEncrypted":false,"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}\n' > "$PKG/local.settings.json"
-mkdir -p "$PKG/dist" && cp -R dist/src dist/data dist/widget dist/corpus "$PKG/dist/"   # dist/data: RRC well sample; dist/widget: map widget; dist/corpus: the regulator data facts are checked against
+mkdir -p "$PKG/dist" && cp -R dist/src dist/data dist/widget dist/corpus dist/profiles "$PKG/dist/"   # dist/data: RRC well sample; dist/widget: map widget; dist/corpus: the regulator data facts are checked against
 (cd "$PKG" && npm ci --omit=dev --no-audit --no-fund --silent)
 ok "staged $(du -sh "$PKG" | cut -f1) (no TypeScript, Azurite or tests)"
 

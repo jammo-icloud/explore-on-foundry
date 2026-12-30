@@ -19,6 +19,7 @@
  * Pure: no I/O. Input is a Document Intelligence prebuilt-layout analyzeResult.
  */
 
+import type { Access } from '../core/types';
 import type { FormationTop, Lat, Lon } from './ontology';
 
 export type Form = 'W-14' | 'H-5' | 'well-record' | 'seismicity' | 'unknown';
@@ -57,6 +58,8 @@ export interface DocumentRecord {
   figures?: number;
   /** Formation tops read from the document's well logs, each confirmed against the OCR text or not. */
   tops?: FormationTop[];
+  /** Who may see it. Records from before owners existed have none and are the store's. */
+  access?: Access;
 }
 
 export interface Passage {

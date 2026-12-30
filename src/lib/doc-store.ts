@@ -1,7 +1,6 @@
 /**
  * Where documents and their records are kept (the Function's own storage account, managed identity).
  *
- * - Blob container `inbox`: files a customer has dropped in and not yet imported (scripts/import.mjs).
  * - Blob container `documents`: imported files, named by doc_id; `readings/<doc_id>.json`, the reader's
  *   raw output (so the extractor and the figure step can re-run without paying for another read);
  *   `figures/<doc_id>/index.json`, the document's figures (figures.ts), and their crops beside it.
@@ -18,7 +17,6 @@ import { DefaultAzureCredential } from '@azure/identity';
 import type { AnalyzeResult, DocumentRecord, Fact } from './documents';
 import type { FigureRecord } from './figures';
 
-export const INBOX = 'inbox';
 export const DOCUMENTS = 'documents';
 
 export interface WellRecord {
@@ -36,7 +34,7 @@ export interface CuratedStore {
 }
 
 const cred = () => new DefaultAzureCredential();
-function account(): string {
+export function account(): string {
   const a = process.env.AzureWebJobsStorage__accountName ?? process.env.STORAGE_ACCOUNT;
   if (!a) throw new Error('no storage account (AzureWebJobsStorage__accountName)');
   return a;
@@ -48,37 +46,11 @@ export function container(name: string): ContainerClient {
   return blobs.getContainerClient(name);
 }
 
-export async function listInbox(): Promise<Array<{ name: string; size: number; uploaded: string }>> {
-  const c = container(INBOX);
-  await c.createIfNotExists();
-  const out = [];
-  for await (const b of c.listBlobsFlat()) out.push({ name: b.name, size: b.properties.contentLength ?? 0, uploaded: b.properties.lastModified?.toISOString() ?? '' });
-  return out;
-}
-
-export async function readInbox(name: string): Promise<Buffer> {
-  return container(INBOX).getBlobClient(name).downloadToBuffer();
-}
-
-/** Put a file in the inbox (an import from SharePoint), remembering where it came from. */
-export async function putInbox(name: string, bytes: Buffer, sourceUrl: string): Promise<void> {
-  const c = container(INBOX);
-  await c.createIfNotExists();
-  await c.getBlockBlobClient(name).uploadData(bytes, { blobHTTPHeaders: { blobContentType: 'application/pdf' }, metadata: { sourceurl: encodeURIComponent(sourceUrl) } });
-}
-
-/** Where an inbox file came from (a SharePoint link), when it was imported from one. */
-export async function inboxSource(name: string): Promise<string | null> {
-  const m = (await container(INBOX).getBlobClient(name).getProperties()).metadata ?? {};
-  return m.sourceurl ? decodeURIComponent(m.sourceurl) : null;
-}
-
-/** Move an imported file from the inbox to documents/<doc_id>.pdf, keeping its original name as metadata. */
+/** Keep the original as documents/<doc_id>.pdf. */
 export async function fileDocument(name: string, docId: string, pdf: Buffer): Promise<void> {
   const docs = container(DOCUMENTS);
   await docs.createIfNotExists();
   await docs.getBlockBlobClient(`${docId}.pdf`).uploadData(pdf, { blobHTTPHeaders: { blobContentType: 'application/pdf' }, metadata: { source_name: encodeURIComponent(name) } });
-  await container(INBOX).deleteBlob(name, { deleteSnapshots: 'include' }).catch(() => {});
 }
 
 // ---------- readings and figures ----------
@@ -130,6 +102,14 @@ export async function listRecords(): Promise<DocumentRecord[]> {
   const out: DocumentRecord[] = [];
   for await (const e of t.listEntities<{ json: string }>({ queryOptions: { filter: "PartitionKey eq 'doc'" } })) out.push(JSON.parse(e.json));
   return out.sort((a, b) => (a.well_id ?? '~').localeCompare(b.well_id ?? '~') || a.form.localeCompare(b.form));
+}
+
+/** Delete a record and everything made from its file. The record goes first. */
+export async function removeRecord(docId: string): Promise<void> {
+  if (!/^[0-9a-f]{16,20}$/.test(docId)) throw new Error('not a document id');
+  await (await records()).deleteEntity('doc', docId).catch((e) => { if (e.statusCode !== 404) throw e; });
+  const c = container(DOCUMENTS);
+  for (const prefix of [`${docId}.pdf`, `readings/${docId}.json`, `figures/${docId}/`]) for await (const b of c.listBlobsFlat({ prefix })) await c.deleteBlob(b.name, { deleteSnapshots: 'include' });
 }
 
 // ---------- curated well records ----------

@@ -9,6 +9,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerAdvisor } from './advisor';
 import { registerDocuments } from './documents';
 import type { ToolEnv } from './env';
+import { registerLibrary } from './library';
 import { registerMap } from './map';
 import { registerSeismic } from './seismic';
 import { registerWells } from './wells';
@@ -18,22 +19,27 @@ export const SERVER_VERSION = '0.2.0';
 const INSTRUCTIONS =
   'Oil and gas operations tools. Seismic: the USGS earthquake catalog for the Permian Basin, copied about once a day. Wells: Mesquite Basin Operating\'s saltwater disposal wells ' +
   '(a fictional operator at real RRC locations), with read tools and three actions that change a well. Documents: imported permits and ' +
-  'records, searchable with page citations, their facts checked against the regulator\'s data. show_map draws wells and earthquakes for the user. ' +
+  'records, searchable with page citations, their facts checked against the regulator\'s data. Subsurface: well logs and reports, each with an established place, depth and time or the reason it has none. show_map draws wells and earthquakes for the user. ' +
   'ask_advisor hands a research question to the Foundry operations advisor, which answers with citations.';
 
 // Tool profiles: which tools a harness sees, by the endpoint's ?profile=. Without one, every tool the
-// app's role allows (offers(), below). Copilot gets the research advisor, the map, and document
-// import; actions on wells stay with the Foundry operator agent.
+// app's role allows (offers(), below). Copilot gets the research advisor, the map, and documents
+// (import, share, and the data steward's work); actions on wells stay with the Foundry operator agent.
 export const PROFILES: Record<string, readonly string[]> = {
-  copilot: ['ask_advisor', 'show_map', 'map_data', 'import_documents', 'list_documents'],
+  copilot: [
+    'ask_advisor', 'show_map', 'map_data', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
+    'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store',
+  ],
 };
+/** Never on the tools app: asking the advisor from inside itself, and anything done in a person's own name. */
+const COPILOT_ONLY = ['ask_advisor', 'import_documents', 'share_document', 'delete_document', 'remove_shared_document', 'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store'];
 
 // The deployed app's role (APP_ROLE, infra/function-app.bicep). It outranks the URL, so neither app can
-// be asked for the other's tools: the Copilot app offers only Copilot's, and the tools app never
-// offers ask_advisor, which would let Foundry's agent call itself. Unset (local runs): everything.
+// be asked for the other's tools: the Copilot app offers only Copilot's, and the tools app none of
+// COPILOT_ONLY (ask_advisor there would let Foundry's agent call itself). Unset (local runs): everything.
 export function offers(tool: string, profile?: string | null, role?: string): boolean {
   if (role === 'copilot' && !PROFILES.copilot.includes(tool)) return false;
-  if (role === 'tools' && tool === 'ask_advisor') return false;
+  if (role === 'tools' && COPILOT_ONLY.includes(tool)) return false;
   return !profile || (PROFILES[profile] ?? []).includes(tool);
 }
 
@@ -50,6 +56,7 @@ export function buildServer(env: ToolEnv, profile?: string | null, role?: string
   registerWells(server, env);
   registerMap(server, env);
   registerDocuments(server, env);
+  registerLibrary(server, env);
   registerAdvisor(server, env);
   return server;
 }

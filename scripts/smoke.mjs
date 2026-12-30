@@ -66,8 +66,8 @@ check('a GET (event stream) is refused at once, not left hanging', stream === 40
 
 const list = await rpc('tools/list', {}, keys.mcp, session);
 const names = (list.body?.result?.tools ?? []).map((t) => t.name).sort();
-const expected = copilot ? ['ask_advisor', 'import_documents', 'list_documents', 'map_data', 'show_map'] : ['get_document', 'get_earthquake', 'get_well', 'import_documents', 'increase_injection_rate', 'list_documents', 'map_data', 'publish_well_record', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'show_map', 'shut_in_well', 'wells_near'];
-check(copilot ? "only Copilot's five tools" : 'the fourteen tools for agents, and not ask_advisor', expected.join() === names.join(), names.join(', '));
+const expected = copilot ? ['approve_rule', 'ask_advisor', 'delete_document', 'import_documents', 'list_documents', 'load_status', 'load_store', 'map_data', 'remove_shared_document', 'review_data', 'share_document', 'show_map', 'undo_rule'] : ['get_document', 'get_earthquake', 'get_well', 'increase_injection_rate', 'list_documents', 'map_data', 'publish_well_record', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'search_subsurface', 'show_map', 'shut_in_well', 'subsurface_wells', 'wells_near'];
+check(copilot ? "only Copilot's thirteen tools" : 'the fifteen tools for agents, and nothing done in a person\'s name', expected.join() === names.join(), names.join(', '));
 const tools = list.body?.result?.tools ?? [];
 const unlabelled = tools.filter((t) => typeof t.annotations?.readOnlyHint !== 'boolean').map((t) => t.name);
 check('every tool says whether it is read-only (Copilot asks only before actions)', unlabelled.length === 0, unlabelled.join(', ') || 'all labelled');
@@ -107,12 +107,12 @@ check('map_data returns the full map (box, period, series) for the widget',
 check('map_data carries an Azure Maps SAS token for the widget', view?.maps?.auth === 'sas' && view.maps.token?.length > 50,
   view?.maps ? `expires ${view.maps.expires_at}` : 'no token (MAPS_* settings or the listSas role missing)');
 
-// Documents: list_documents reads the inbox and the records (both may be empty on a new build).
+// Documents: permits and subsurface files (both may be empty on a new build).
 const docs = await rpc('tools/call', { name: 'list_documents', arguments: {} }, keys.mcp, session);
 let docList = null;
 try { docList = JSON.parse(docs.body?.result?.content?.[0]?.text ?? 'null'); } catch { /* below */ }
-check('list_documents reads the inbox and the document records', Array.isArray(docList?.inbox) && Array.isArray(docList?.imported),
-  docList ? `${docList.inbox.length} in the inbox, ${docList.imported.length} imported` : JSON.stringify(docs.body).slice(0, 300));
+check('list_documents reads permits and subsurface files', Array.isArray(docList?.permits) && Array.isArray(docList?.subsurface?.files),
+  docList?.permits ? `${docList.permits.length} permits, ${docList.subsurface.count} subsurface files, ${docList.being_read.length} being read` : JSON.stringify(docs.body).slice(0, 300));
 
 if (!copilot) {
 // Wells: a read only. Smoke never calls an action, so it never changes a well.

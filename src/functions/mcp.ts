@@ -2,7 +2,11 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/fu
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { ToolEnv } from '../mcp/env';
 import { buildServer, PROFILES } from '../mcp/server';
+import { TICKET_HEADER } from '../core/tickets';
+import { principalFrom } from '../lib/identity';
 import { queueOut } from '../lib/ingest-queue';
+import { liveTickets } from '../lib/live';
+import { refuse } from './auth';
 
 // The MCP endpoint: POST /api/mcp, streamable HTTP without sessions (each request builds its own
 // server), JSON responses. Microsoft 365 Copilot, Foundry agents, our scripts and any other MCP
@@ -14,9 +18,6 @@ import { queueOut } from '../lib/ingest-queue';
 // managed identity on the other, and the Azure CLI on both). Deployed without that authentication, this endpoint refuses everything rather
 // than run open. Locally (Core Tools) there is no authentication.
 
-const deployed = Boolean(process.env.WEBSITE_SITE_NAME);
-const authOn = () => String(process.env.WEBSITE_AUTH_ENABLED ?? '').toLowerCase() === 'true';
-
 function caller(req: HttpRequest): string | null {
   return req.headers.get('x-ms-client-principal-name') || req.headers.get('x-ms-client-principal-id') || null;
 }
@@ -26,17 +27,20 @@ function userToken(req: HttpRequest): string | null {
   return bearer ?? req.headers.get('x-ms-token-aad-access-token') ?? null;
 }
 
+/** The signed-in person. Only when an app calls as itself does a ticket count: that is Foundry, answering someone. */
+async function person(req: HttpRequest) {
+  const who = principalFrom(req.headers), ticket = req.headers.get(TICKET_HEADER);
+  return who ?? (ticket && ticket !== 'none' && req.headers.get('x-ms-client-principal') ? liveTickets().redeem(ticket) : null);
+}
+
 app.http('mcp', {
   route: 'mcp',
   methods: ['GET', 'POST', 'DELETE'],
   authLevel: 'anonymous', // App Service authentication decides, before this code runs
   extraOutputs: [queueOut],
   handler: async (req: HttpRequest, c: InvocationContext): Promise<HttpResponseInit> => {
-    if (deployed && !authOn()) {
-      c.error('refused: App Service authentication is not on for this app');
-      return { status: 503, jsonBody: { error: 'authentication_not_configured' } };
-    }
-    if (deployed && !req.headers.get('x-ms-client-principal-id')) return { status: 401, jsonBody: { error: 'unauthenticated' } };
+    const no = refuse(req, c);
+    if (no) return no;
 
     // No sessions, so nothing to stream or end. A GET would open an event stream that never closes,
     // and each would hold one of the instance's few request slots (4 at 512 MB) until every tool call
@@ -51,6 +55,7 @@ app.http('mcp', {
       enqueue: (msgs) => { queued.push(...msgs); },
       userToken: userToken(req),
       caller: caller(req),
+      who: await person(req),
     };
     const profile = new URL(req.url).searchParams.get('profile');
     if (profile && !PROFILES[profile]) return { status: 400, jsonBody: { error: 'unknown_profile', profiles: Object.keys(PROFILES) } };
