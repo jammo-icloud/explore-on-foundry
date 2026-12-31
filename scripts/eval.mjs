@@ -53,7 +53,9 @@ function check(expect, turn) {
   if (expect.tool === null && calls.length) fails.push(`expected no tool call, got ${calls.map((c) => c.name).join(', ')}`);
   let call;
   if (expect.tool) {
-    call = calls.find((c) => c.name === expect.tool);
+    // The first one the tool accepted: it sends back a search with something missing, and the agent asks again.
+    const mine = calls.filter((c) => c.name === expect.tool);
+    call = mine.find((c) => !/"error"\s*:\s*"invalid_input"/.test(String(c.output ?? ''))) ?? mine[0];
     if (!call) fails.push(`expected a ${expect.tool} call, got ${calls.map((c) => c.name).join(', ') || 'none'}`);
   }
   if (call) {

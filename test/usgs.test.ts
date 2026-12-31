@@ -63,7 +63,7 @@ test('maps USGS features and adds distance', async () => {
   const catalog = await fetchCatalog((async () => new Response(JSON.stringify(fixture))) as unknown as typeof fetch, NOW);
   const newest = new Date(Math.max(...catalog.earthquakes.map((q) => Date.parse(q.occurred_at!))));
   const out = await searchEarthquakes({ latitude: 31.9, longitude: -103, radius_km: 150, days: 30, limit: 4 }, async () => catalog, newest);
-  assert.equal(out.count, 4);
+  assert.equal(out.listed, 4); assert.ok(out.total > 4);
   const q = out.earthquakes[0];
   assert.ok(q.id && q.place && typeof q.magnitude === 'number');
   assert.ok(q.distance_km! > 0 && q.distance_km! <= 150);
@@ -88,6 +88,8 @@ test('order_by magnitude gives the largest first, and a cut-off result says so',
   const byTime = await searchEarthquakes({ ...at, limit: 1 }, load, NOW);
   assert.equal(byTime.earthquakes[0].id, 'new');
   assert.match(byTime.warning ?? '', /order_by "magnitude"/);
+  assert.deepEqual([byTime.total, byTime.listed, byTime.largest?.id, byTime.by_magnitude['M4+']], [2, 1, 'big', 1]); // the totals see past the cut
+  assert.match(byTime.searched, /within 50 km of the point 31\.9, -103\.5, which is not a named well, M2\.5 and up/);
   assert.equal((await searchEarthquakes({ ...at, limit: 1, order_by: 'magnitude' }, load, NOW)).earthquakes[0].id, 'big');
   assert.equal((await searchEarthquakes({ ...at, limit: 2 }, load, NOW)).warning, undefined);
 });

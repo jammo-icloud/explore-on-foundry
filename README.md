@@ -12,6 +12,7 @@ Everything is reproducible from this repo, and nothing in Azure is created by ha
 
 - **Architecture:** [docs/architecture.svg](docs/architecture.svg).
 - **Plan, results and learnings:** [docs/plan-and-log.md](docs/plan-and-log.md).
+- **Secrets:** none are needed by default. A Mapbox token is the only one Explore can use. It goes in the install's own Key Vault, made with `KEY_VAULT=true` and filled with `node scripts/secrets.mjs set mapbox-secret-token`. The skill `store-secrets` explains it, to Claude Code and to the Copilot agent.
 - **With Claude Code:** the project skill `explore-setup` walks through the steps below, checks what's missing, and runs the scripts. It lives in `.claude/skills/`.
 - **A gateway in front of the tools:** any MCP gateway can be put between Foundry and its tools app without changing this code. See [docs/gateway-hook.md](docs/gateway-hook.md).
 
@@ -71,6 +72,7 @@ Settings come from the environment: `SUBSCRIPTION`, `RG` (default `rg-explore-fo
 | Foundry account (AI Services) + project `explore` | Where the agents live | No platform fee for prompt agents. Entra only, with no account keys |
 | Model deployments `gpt-5.4-mini` and `text-embedding-3-small` | The agents' model; document embeddings | 20K and 50K tokens a minute |
 | Entra app registration `explore-mcp (<group>)` | Secures the MCP endpoint: scope `user_impersonation`, the Azure CLI and Copilot pre-authorized, Graph `Files.ReadWrite` (delegated) for SharePoint import | No secret: the Function proves itself with a managed identity (`scripts/entra-app.sh`) |
+| Key Vault `kv-explore-*`, only with `KEY_VAULT=true` | Holds secrets you supply (`infra/secrets.json`). Only the Copilot app can read them | About $8 a month for its private endpoint, when storage is private |
 | User-assigned identity `id-explore-obo-*` | The Function's credential for reading SharePoint as the user | Free |
 | Project connection `explore-mcp` | Lets the agents call the tools app, signed in as the Foundry project's own identity (Microsoft Entra, project managed identity) | Created after publish (`infra/connection.bicep`) |
 | Agents `seismic-advisor`, `operator-advisor` and `explore-advisor` | Earthquakes only; wells, map and documents, with a Foundry approval on every action; read-only research for `ask_advisor` (`scripts/agent.mjs`) | Pay per token only |

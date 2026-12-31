@@ -43,6 +43,8 @@ The scripts do the work. This skill puts them in order and explains failures. Th
 
 ## Rules
 
+- **Secrets** (API keys, a Mapbox token) follow the `store-secrets` skill. Never ask for, accept or write down a value.
+
 - Never print or commit keys, tokens or `demo.env`'s values beyond what the user needs to see. The scripts never print tokens; keep it that way.
 - `.deploy/` records which subscription, group, app registration and Copilot registration this checkout targets. Read it before acting on an existing build.
 - Admin steps (licences, custom app upload, tenant-wide consent) are the user's to arrange. Prepare the request; don't attempt them.

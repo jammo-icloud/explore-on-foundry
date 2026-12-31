@@ -5,7 +5,7 @@
  * Heights. There is no terrain, so the ground drawn is the smooth ellipsoid, at height 0. The core gives each place
  * its height above that ground (Position.z), whatever its source measured from, so nothing is converted here.
  */
-import { BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
+import { CameraEventType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
 import { changes, type Mark } from '../../../../src/map/frame';
 import type { Box4, Position } from '../../../../src/map/scene';
 import { EDGE, ICONS, OPACITY, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
@@ -125,6 +125,10 @@ const cesium: MakeRenderer = (): Renderer => {
       // Zooming in can still take the camera below ground.
       const hand = scene.screenSpaceCameraController; hand.enableCollisionDetection = false; hand.maximumTiltAngle = LOWEST;
       hand.inertiaSpin = hand.inertiaTranslate = hand.inertiaZoom = 0; // a quick flick threw everything out of view
+      // Right-drag tilts, as in other 3D maps. Cesium's own default for it is zoom, which the wheel and pinch already do.
+      hand.tiltEventTypes = [CameraEventType.RIGHT_DRAG, CameraEventType.MIDDLE_DRAG, CameraEventType.PINCH, { eventType: CameraEventType.LEFT_DRAG, modifier: KeyboardEventModifier.CTRL }];
+      hand.zoomEventTypes = [CameraEventType.WHEEL, CameraEventType.PINCH];
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
       lines = scene.primitives.add(new PolylineCollection()); spots = scene.primitives.add(new BillboardCollection({ blendOption: BlendOption.TRANSLUCENT }));
       let down: { x: number; y: number } | null = null;
       const spot = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }; // offsetX is wrong under some page zooms
