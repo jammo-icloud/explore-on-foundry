@@ -1,0 +1,8 @@
+/* Leaflet's own controls in the page's colours, so they follow the theme. The page's variables are in index.html. */
+.leaflet-container .leaflet-bar { border-color: var(--line, lightgrey); }
+.leaflet-container .leaflet-bar a, .leaflet-container .leaflet-bar a:hover { background: var(--bg, white); color: var(--fg, black); border-color: var(--line, lightgrey); }
+.leaflet-container .leaflet-bar a.leaflet-disabled { opacity: .55; }
+.leaflet-container .leaflet-control-attribution { background: var(--bg, white); color: var(--muted, dimgrey); }
+/* The map takes the keyboard (arrows, + and -). An outline would be under the tiles or cut off by the page, so the ring is drawn on top. */
+.leaflet-container:focus { outline: none; }
+.leaflet-container:focus-visible::after { content: ''; position: absolute; inset: 0; z-index: 1001; border: 2px solid var(--accent, blue); pointer-events: none; }
