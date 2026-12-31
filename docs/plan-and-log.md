@@ -802,6 +802,6 @@ The first Copilot-ready tenant has a policy that turns off public network access
   - Figures have no background map.
 - **Earthquake searches now reach back two years,** the whole saved copy. The 90-day limit dated from when each search went to USGS, and it made the first report say that two years couldn't be checked.
 - **Live in Copilot:** three reports on SWD-067, each after one Confirm. The last gave the permit limits with page citations and all four M3+ earthquakes within 15 km, their distances checked. It marked one statement with no source and one with numbers that aren't in its source (read off the map). The Word file and the PDF open in OneDrive with their figures and links.
-- **Copilot needs the new instructions for a plain request.** With 1.0.1 installed, "Write me a report" was answered in the chat; "Create a report in my OneDrive" used the tool. Sideload 1.0.2 has the instructions and isn't installed yet.
+- **Copilot needs the new instructions for a plain request.** With 1.0.1 installed, "Write me a report" was answered in the chat; "Create a report in my OneDrive" used the tool. **Fixed (2026-12-31):** sideload 1.0.2, with the new instructions, updated the install in place. The same plain request then went to `create_report`, up to Copilot's Confirm, which wasn't pressed for that test.
 - **Not tested live:** `save_findings`, `list_findings` and `delete_findings` from Copilot, and a report citing a well log. Both pass in unit tests.
 - **Tests:** 89 unit tests and 36 live checks pass.
