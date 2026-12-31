@@ -19,6 +19,8 @@ export class Library {
   async list(): Promise<DocRecord[]> { return (await this.core.store.listDocs()).filter((d) => canSee(this.who, d.access)); }
   async get(id: string): Promise<DocRecord | null> { const d = await this.core.store.getDoc(id); return d && canSee(this.who, d.access) ? d : null; }
   async original(id: string): Promise<Buffer | null> { return (await this.get(id)) ? this.core.store.getOriginal(id) : null; }
+  /** What the reader took from the file, e.g. a log's every value. */
+  async reading(id: string): Promise<unknown | null> { const d = await this.get(id); return d ? this.core.store.getReading(id, d.reader) : null; }
   private need() { if (!this.who) throw new Refused('sign in first'); return this.who; }
   private steward() { const w = this.need(); if (!this.core.profile.stewards.includes(w.id)) throw new Refused('only a data steward can do this'); return w; }
 

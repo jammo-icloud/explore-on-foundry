@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { getEarthquake, searchEarthquakes } from '../lib/usgs';
+import { getEarthquake, LIMITS, searchEarthquakes } from '../lib/usgs';
 import { READ, run, type ToolEnv } from './env';
 
 export function registerSeismic(server: McpServer, env: ToolEnv): void {
@@ -20,7 +20,7 @@ export function registerSeismic(server: McpServer, env: ToolEnv): void {
       west: z.number().describe('Box: western longitude.').optional(),
       min_magnitude: z.number().describe('Minimum magnitude. Default 2.5.').optional(),
       max_depth_km: z.number().describe('Maximum hypocentre depth in km. Induced events are usually shallow (under ~10 km).').optional(),
-      days: z.number().int().describe('Look-back window in days, 1–90. Default 7.').optional(),
+      days: z.number().int().describe(`Look-back window in days, 1–${LIMITS.maxDays} (about two years). Default 7.`).optional(),
       limit: z.number().int().describe('Maximum events to return, 1–200. Default 50.').optional(),
       order_by: z.string().describe('time (newest first, the default) or magnitude (largest first).').optional(),
     },

@@ -11,6 +11,7 @@ import { registerDocuments } from './documents';
 import type { ToolEnv } from './env';
 import { registerLibrary } from './library';
 import { registerMap } from './map';
+import { registerReports } from './reports';
 import { registerSeismic } from './seismic';
 import { registerWells } from './wells';
 
@@ -29,10 +30,11 @@ export const PROFILES: Record<string, readonly string[]> = {
   copilot: [
     'ask_advisor', 'show_map', 'map_data', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
     'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store',
+    'save_findings', 'list_findings', 'delete_findings', 'create_report',
   ],
 };
 /** Never on the tools app: asking the advisor from inside itself, and anything done in a person's own name. */
-const COPILOT_ONLY = ['ask_advisor', 'import_documents', 'share_document', 'delete_document', 'remove_shared_document', 'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store'];
+const COPILOT_ONLY = ['ask_advisor', 'import_documents', 'share_document', 'delete_document', 'remove_shared_document', 'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store', 'save_findings', 'list_findings', 'delete_findings', 'create_report'];
 
 // The deployed app's role (APP_ROLE, infra/function-app.bicep). It outranks the URL, so neither app can
 // be asked for the other's tools: the Copilot app offers only Copilot's, and the tools app none of
@@ -57,6 +59,7 @@ export function buildServer(env: ToolEnv, profile?: string | null, role?: string
   registerMap(server, env);
   registerDocuments(server, env);
   registerLibrary(server, env);
+  registerReports(server, env);
   registerAdvisor(server, env);
   return server;
 }

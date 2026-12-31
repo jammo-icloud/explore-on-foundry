@@ -22,6 +22,9 @@ import { applyDescription, describeMessages, documentTops, figureCandidates, fig
 import { shrinkPng } from './png';
 import { BASE } from './wells';
 
+/** Raise the number when forms or facts are read differently: a permit imported again is then worked out again, from its saved reading. */
+export const PERMIT_READER = `prebuilt-layout ${LAYOUT_API}, forms 2`;
+
 interface TruthWell { well_id: string; api_no: string; uic_no: string; permit: PermitTruth | null }
 const corpus = (truthFile as { wells: TruthWell[] }).wells;
 
@@ -64,7 +67,7 @@ export async function importPermit(f: { name: string; bytes: Buffer; access: Acc
     well_id: well?.well_id ?? null, api_no: well?.api_no ?? null, uic_no: well?.uic_no ?? null,
     location: base ? { type: 'Point', coordinates: [base.longitude, base.latitude] } : null,
     wells_mentioned: mentioned,
-    facts, passages: passages.length, imported_at: new Date().toISOString(), reader: `prebuilt-layout ${LAYOUT_API}`,
+    facts, passages: passages.length, imported_at: new Date().toISOString(), reader: PERMIT_READER,
     figures: figures.length, tops: documentTops(figures, { doc_id: docId, well_id: well?.well_id ?? null }),
     access,
   };

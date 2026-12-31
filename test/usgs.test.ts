@@ -54,7 +54,7 @@ test('rejects bad input', () => {
   assert.throws(() => parseSearch({ latitude: 31.9 }), InputError);
   assert.throws(() => parseSearch({ latitude: 31, longitude: -103, north: 33 }), InputError);
   assert.throws(() => parseSearch({ radius_km: 900, latitude: 1, longitude: 1 }), InputError);
-  assert.throws(() => parseSearch({ days: 365 }), InputError);
+  assert.throws(() => parseSearch({ days: 745 }), InputError);
   assert.throws(() => parseSearch({ latitude: 'abc', longitude: 1 }), InputError);
   assert.throws(() => parseSearch({ north: 30, south: 31, east: 1, west: 0 }), InputError);
 });

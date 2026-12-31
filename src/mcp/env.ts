@@ -4,7 +4,10 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { Refused, type Core } from '../core/ingest';
 import type { Principal } from '../core/types';
+import type { Findings } from '../core/findings';
+import type { Kept } from '../lib/sharepoint';
 import { InputError } from '../lib/usgs';
+import type { File } from '../report/model';
 
 export interface ToolEnv {
   log(message: string): void;
@@ -20,6 +23,9 @@ export interface ToolEnv {
   who: Principal | null;
   /** The core to use instead of the live one (tests). */
   core?: Core;
+  /** Likewise where findings are kept, and where a report is put. */
+  findings?: Findings;
+  save?: (folder: string, files: File[]) => Promise<{ folder: Kept; files: Kept[] }>;
 }
 
 // Every tool answers in one text block of JSON, as the Functions MCP extension did, so agents and

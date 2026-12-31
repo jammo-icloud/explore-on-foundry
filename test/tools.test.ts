@@ -171,7 +171,7 @@ test('a proposal and a value make a rule, or are refused', () => {
 test('anything done in a person\'s name is on the Copilot app only', async () => {
   const names = async (role: string) => (await (await as(install(), null, role)).client.listTools()).tools.map((t) => t.name);
   const tools = await names('tools'), copilot = await names('copilot');
-  for (const t of ['share_document', 'delete_document', 'remove_shared_document', 'approve_rule', 'undo_rule', 'load_store', 'import_documents', 'review_data']) { assert.ok(!tools.includes(t), t); assert.ok(copilot.includes(t), t); }
+  for (const t of ['save_findings', 'list_findings', 'delete_findings', 'create_report', 'share_document', 'delete_document', 'remove_shared_document', 'approve_rule', 'undo_rule', 'load_store', 'import_documents', 'review_data']) { assert.ok(!tools.includes(t), t); assert.ok(copilot.includes(t), t); }
   assert.ok(tools.includes('search_subsurface') && !copilot.includes('search_subsurface'));
 });
 

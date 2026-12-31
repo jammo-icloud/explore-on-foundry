@@ -786,3 +786,22 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Map fix:** a map drawn while its frame has no size stayed blank for good. It now waits for a size.
 - **Limits:** no groups arrive in sign-in tokens yet, so a file limited to a group is hidden from everyone, and a loaded collection is visible to the whole company. A file from outside the profile's country is recorded under the profile's. There is no tool to remove a shared file.
 - **Tests:** 78 pass.
+
+### Slice 2, findings and reports (2026-12-30)
+
+- **A Texas permit went through Copilot, and showed a fault.** SWD-067's permit (14721) was taken for an H-5, because its conditions mention one, so none of its limits were read. The title now decides. A permit read by an older version is worked out again from its saved reading when it's imported again, with no new reading charge. All six facts then matched the regulator's data.
+- **Built:** `src/core/findings.ts`, `src/report`, `src/mcp/reports.ts`. Four tools on the Copilot app only: `save_findings`, `list_findings`, `delete_findings`, `create_report`. One new table, `corefindings`. No new Azure service or permission: files go to the user's OneDrive with the `Files.ReadWrite` consent that import already uses.
+- **A finding keeps the names of its sources, not their text.** Each report opens them again as that person, so a file they can no longer see is never quoted. A source that can't be opened is refused when a finding is saved.
+- **A new report doesn't pick up old findings.** Copilot named the second report's topic like the first's, which would have carried over a finding since replaced. Findings given with a request are now the whole report, unless the user asks for the saved ones too.
+- **What our server checks:** that each source opens, that each number in a statement is in the cited text, and that a distance between a cited earthquake and a well agrees with their positions. What it can't check is whether the statement follows from its source. Every report says so.
+- **One report, rendered four ways by our own code, with no new package.** This machine's npm settings refuse every suitable package (`allow-remote`, as with `unpdf`), and that wasn't overridden. A figure is a list of simple marks, drawn as SVG, as PDF vectors, and as a PNG behind the SVG in Word for programs that can't show SVG.
+- **Limits:**
+  - The PDF uses the built-in Helvetica, so characters outside western European letters print as "?". It says how many, and the other three formats have them.
+  - The PDF isn't tagged for screen readers. Word and HTML have real headings and picture descriptions.
+  - A file loaded in bulk from the store has no web address, so its citation gives the name, place and exact quote but no link.
+  - Figures have no background map.
+- **Earthquake searches now reach back two years,** the whole saved copy. The 90-day limit dated from when each search went to USGS, and it made the first report say that two years couldn't be checked.
+- **Live in Copilot:** three reports on SWD-067, each after one Confirm. The last gave the permit limits with page citations and all four M3+ earthquakes within 15 km, their distances checked. It marked one statement with no source and one with numbers that aren't in its source (read off the map). The Word file and the PDF open in OneDrive with their figures and links.
+- **Copilot needs the new instructions for a plain request.** With 1.0.1 installed, "Write me a report" was answered in the chat; "Create a report in my OneDrive" used the tool. Sideload 1.0.2 has the instructions and isn't installed yet.
+- **Not tested live:** `save_findings`, `list_findings` and `delete_findings` from Copilot, and a report citing a well log. Both pass in unit tests.
+- **Tests:** 89 unit tests and 36 live checks pass.

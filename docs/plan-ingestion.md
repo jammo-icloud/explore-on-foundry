@@ -198,6 +198,8 @@ The same steps in every install, run by the company in its own Azure:
 3. **A claim without a citation is marked as such.** Private evidence in a report is flagged before it's shared.
 4. Saved to the user's OneDrive, as the user.
 
+**Built (2026-12-30), in `src/report`:** a finding stores its statement and the names of its sources, never their text. When a report is made, our server opens each source again as that person, quotes it, and draws figures from it. It marks statements with no source, a source that can't be opened, or a number the source doesn't have. It can't tell whether a statement follows from its source, and each report says so.
+
 ## Maps
 
 The map tool already sends neutral data; only the page that draws it is tied to Leaflet. That data grows into a **scene**: wells with paths and tops, sections, events with depth, time. Each engine is an adapter that draws the same scene.
@@ -243,7 +245,7 @@ The map tool already sends neutral data; only the page that draws it is tied to 
 |---|---|---|
 | **0. Find out** | **Done.** Private access, session storage and map engines: yes. Data: yes for Otway, not yet for Texas | Each is a yes or a no |
 | **1. One core** (deployed; the two-person check in Copilot is left) | The five storage layers, the interface check, profile, owner and access, two lanes, PDF and LAS readers | A report and a log go in by both lanes with identical records. A second user can't find the private one. An item with an unknown coordinate system stays off the map |
-| **2. Finish in Copilot** | Sessions, findings, the four report outputs | A cited report is written from the chat, and every citation opens its source |
+| **2. Finish in Copilot** (built; findings are kept by topic, which stands in for sessions) | Sessions, findings, the four report outputs | A cited report is written from the chat, and every citation opens its source |
 | **3. Tuning** | Proposals and approvals, the tuning run, the second install | Both companies pass on one build, with before and after scores. A new interface is added without reading any file again |
 | **4. Maps** | Scene format, then Cesium and Mapbox | The same scene draws in three engines |
 | **5. Seismic and core** | Encoders, each against a baseline | An encoder ships only if it wins |

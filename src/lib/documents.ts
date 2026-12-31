@@ -241,6 +241,8 @@ export function identifyWell(text: string, wells: ReadonlyArray<CorpusWell>, for
 export function identifyForm(firstPages: string): Form {
   const t = firstPages.replace(/\s+/g, ' ');
   if (/seismic response area|seismicity review|operator[- ]led response plan/i.test(t)) return 'seismicity';
+  // The title, before anything a page only mentions: a permit's conditions talk about H-5 pressure tests.
+  if (/permit to dispose of/i.test(t)) return 'W-14';
   if (/\bH\s*-?\s*5\b/.test(t) && /pressure test|mechanical integrity/i.test(t)) return 'H-5';
   if (/\bW\s*-?\s*14\b/.test(t) || /dispose of oil and gas waste by injection|permit to dispose/i.test(t)) return 'W-14';
   if (/\b(W\s*-?\s*2|G\s*-?\s*1|W\s*-?\s*15)\b/.test(t) || /completion report|well record|log header/i.test(t)) return 'well-record';

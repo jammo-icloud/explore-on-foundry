@@ -19,7 +19,7 @@ export type LoadCatalog = () => Promise<Catalog>;
 
 export const LIMITS = {
   maxRadiusKm: 500,
-  maxDays: 90,
+  maxDays: REGION.days, // all the saved copy holds
   maxResults: 200,
   defaultDays: 7,
   defaultMinMagnitude: 2.5,

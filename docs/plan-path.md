@@ -26,7 +26,7 @@ A PNG for reports: [architecture-path.png](architecture-path.png).
 
 - **Copilot is the harness.** A declarative agent: instructions, conversation starters and skills. Nothing to install.
 - **One MCP server is the whole integration.** It carries the tools, the views (MCP Apps widgets) and reaches the data. Any other MCP harness can use the same server.
-- **Foundry is the orchestrator.** Prompt agents do the research and the governed actions, so the customer writes no agent loop. Foundry's conversations hold the session, its routines run schedules, and its Code Interpreter writes report files.
+- **Foundry is the orchestrator.** Prompt agents do the research and the governed actions, so the customer writes no agent loop. Foundry's conversations hold the session, its routines run schedules, and its Code Interpreter is there for calculations. Report files are written by our own code, so what a report quotes never passes through a model.
 - **The customer's Azure holds the data.** Documents, the index and every record sit in their subscription. Every caller signs in with Entra ID.
 - **Anything worth keeping is saved to the customer's storage as it's made:** findings, formulas, flags, reports. The conversation is working memory.
 - **Scheduled work runs in Azure,** and its results are waiting in the chat.
