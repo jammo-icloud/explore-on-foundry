@@ -7,23 +7,24 @@ const URL_ = 'https://atlas.microsoft.com/map/tile?api-version=2024-04-01';
 const SETS: Record<Theme, string> = { light: 'microsoft.base.road', dark: 'microsoft.base.darkgrey' };
 const KEEP = 256; // tiles, about 60 MB decoded at most
 
-/** `renew` asks the host for a new token. The old page kept its first one, so its map went grey after half an hour. */
-export function azureBasemap(first: Access, renew: () => Promise<Access | null>, fetchFn: typeof fetch = (...a) => fetch(...a)): Basemap {
+/** A short-lived token, asked for again in its last minute, once however many are waiting. If that fails the old one is used. */
+export function renewing(first: Access, renew: () => Promise<Access | null>): () => Promise<string> {
   let access = first, asking: Promise<void> | null = null;
-  const tiles = new Map<string, Promise<ImageBitmap>>(), year = new Date().getUTCFullYear();
-  const fresh = async () => {
-    if (Date.parse(access.expires_at) - Date.now() > 60_000) return;
-    asking ??= renew().then((a) => { if (a) access = a; }).finally(() => { asking = null; });
-    await asking;
+  return async () => {
+    if (Date.parse(access.expires_at) - Date.now() <= 60_000) await (asking ??= renew().then((a) => { if (a) access = a; }, () => {}).finally(() => { asking = null; }));
+    return access.token;
   };
+}
+export function azureBasemap(first: Access, renew: () => Promise<Access | null>, fetchFn: typeof fetch = (...a) => fetch(...a)): Basemap {
+  const token = renewing(first, renew);
+  const tiles = new Map<string, Promise<ImageBitmap>>(), year = new Date().getUTCFullYear();
   return {
     attribution: `© ${year} Microsoft Corporation, © ${year} TomTom`,
     tile(z, x, y, theme) {
       const size = (globalThis.devicePixelRatio || 1) > 1 ? 512 : 256, key = `${theme}/${size}/${z}/${x}/${y}`, had = tiles.get(key);
       if (had) { tiles.delete(key); tiles.set(key, had); return had; }
       const got = (async () => {
-        await fresh();
-        const r = await fetchFn(`${URL_}&tilesetId=${SETS[theme]}&zoom=${z}&x=${x}&y=${y}&tileSize=${size}&language=en-US`, { headers: { Authorization: `jwt-sas ${access.token}` } });
+        const r = await fetchFn(`${URL_}&tilesetId=${SETS[theme]}&zoom=${z}&x=${x}&y=${y}&tileSize=${size}&language=en-US`, { headers: { Authorization: `jwt-sas ${await token()}` } });
         if (!r.ok) throw new Error(`tile ${r.status}`);
         return createImageBitmap(await r.blob());
       })();

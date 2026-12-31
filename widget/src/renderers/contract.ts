@@ -19,6 +19,8 @@ export interface Stage {
   el: HTMLElement; theme: Theme;
   /** Null: no background map is set up. Draw the marks without one. */
   basemap: Basemap | null;
+  /** This engine's own access token. The core keeps and renews it, so ask each time. Null: none is set up. */
+  token: (() => Promise<string>) | null;
   /** The user clicked a mark, or empty map. */
   onPick(key: string | null): void;
   /** The view moved, so anything tied to a mark has to be placed again. */

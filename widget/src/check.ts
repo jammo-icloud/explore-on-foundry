@@ -16,7 +16,7 @@ const basemap: Basemap = { attribution: 'Test tiles', tile: async (z) => { asked
 (async () => {
   const picks: Array<string | null> = [], problems: string[] = []; let moves = 0;
   const r = make(), frames = new Frames(scene), all = frames.at({ from: 0, to: 500 * DAY });
-  await r.mount({ el, theme: 'light', basemap, onPick: (k) => picks.push(k), onMove: () => { moves++; }, onProblem: (m) => problems.push(m) });
+  await r.mount({ el, theme: 'light', basemap, token: import.meta.env.VITE_ENGINE_TOKEN ? async () => import.meta.env.VITE_ENGINE_TOKEN : null, onPick: (k) => picks.push(k), onMove: () => { moves++; }, onProblem: (m) => problems.push(m) });
   r.fit(scene.bounds!, 30); r.draw(all); await settle(1500);
   const seen = (ms: Mark[]) => ms.filter((m) => r.screen(m.key)).length;
   ok('every kind has a shape', Boolean(r.symbols.well && r.symbols.earthquake));
