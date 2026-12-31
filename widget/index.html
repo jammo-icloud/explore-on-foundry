@@ -4,23 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Explore map</title>
-<!-- No external scripts: Leaflet is bundled. Map tiles come from Azure Maps by fetch (connect-src). -->
+<!-- No external scripts: the engine is bundled in. Colours for marks (--well, --idle, --quake) come from src/map/style.ts. -->
 <style>
-  :root { --bg:#ffffff; --fg:#1d232b; --muted:#5f6b7a; --line:#d9dee5; --panel:#f6f8fa; --accent:#0b6bcb; --quake:#d1495b; --well:#2e7d32; --win:rgba(11,107,203,.14); --winedge:#0b6bcb; }
-  :root[data-theme="dark"] { --bg:#15191e; --fg:#e8ecf1; --muted:#9aa6b4; --line:#2c333c; --panel:#1c2128; --accent:#5aa9ff; --quake:#ff6b7d; --well:#6cc070; --win:rgba(90,169,255,.18); --winedge:#5aa9ff; }
+  :root { --bg:#ffffff; --fg:#1d232b; --muted:#5f6b7a; --line:#d9dee5; --panel:#f6f8fa; --accent:#0b6bcb; --win:rgba(11,107,203,.14); --winedge:#0b6bcb; }
+  :root[data-theme="dark"] { --bg:#15191e; --fg:#e8ecf1; --muted:#9aa6b4; --line:#2c333c; --panel:#1c2128; --accent:#5aa9ff; --win:rgba(90,169,255,.18); --winedge:#5aa9ff; }
   * { box-sizing:border-box; }
   html, body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.4 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
   #app { display:flex; flex-direction:column; height:560px; border-radius:8px; overflow:hidden; }
   header { padding:10px 12px 8px; border-bottom:1px solid var(--line); }
   header h1 { margin:0; font-size:15px; font-weight:600; }
   header .sub { color:var(--muted); font-size:12px; margin-top:2px; }
-  #map { flex:1; position:relative; min-height:300px; }
-  #nomap { position:absolute; inset:0 0 auto 0; z-index:1000; display:none; justify-content:center; text-align:center; padding:10px 60px; color:var(--muted); pointer-events:none; }
-  .legend { max-width:calc(100% - 20px); position:absolute; left:10px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:1000; }
+  #stage { flex:1; position:relative; min-height:300px; overflow:hidden; }
+  #map { position:absolute; inset:0; background:var(--panel); }
+  #over { position:absolute; inset:0; z-index:900; pointer-events:none; overflow:hidden; }
+  .popup, .label { position:absolute; left:0; top:0; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; font-size:12px; }
+  .popup { padding:8px 10px; max-width:260px; box-shadow:0 2px 10px rgba(0,0,0,.25); pointer-events:auto; z-index:2; overflow-wrap:anywhere; }
+  .label { padding:2px 6px; white-space:nowrap; }
+  #nomap { position:absolute; inset:0 0 auto 0; z-index:1000; display:flex; justify-content:center; text-align:center; padding:10px 60px; color:var(--muted); pointer-events:none; }
+  .legend { pointer-events:none; max-width:calc(100% - 20px); position:absolute; left:10px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:1000; }
   #map.leaflet-container { background:var(--panel); font:inherit; }
+  .legend:empty { display:none; }
+  .key { margin-right:8px; white-space:nowrap; }
+  .key svg { width:10px; height:10px; margin-right:4px; vertical-align:-1px; }
   .leaflet-control-attribution { font-size:10px; }
-  .legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin:0 4px 0 8px; vertical-align:-1px; }
-  .legend i:first-child { margin-left:0; }
   footer { border-top:1px solid var(--line); background:var(--panel); padding:8px 12px 10px; }
   .row { display:flex; align-items:center; gap:6px 8px; flex-wrap:wrap; }
   #winlabel { white-space:nowrap; }
@@ -39,7 +45,7 @@
   #win .h::after { content:""; position:absolute; top:22px; left:4px; width:4px; height:20px; border-radius:2px; background:var(--winedge); }
   .ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:2px; }
   .src { color:var(--muted); font-size:11px; margin-top:4px; }
-  .subsurface .legend, .subsurface .row, .subsurface #stats, .subsurface #track, .subsurface .ticks { display:none; }
+  .subsurface .row, .subsurface #stats, .subsurface #track, .subsurface .ticks { display:none; }
 </style>
 </head>
 <body>
@@ -48,9 +54,11 @@
     <h1 id="title">Waiting for show_map…</h1>
     <div class="sub" id="subtitle"></div>
   </header>
-  <div id="map">
+  <div id="stage">
+    <div id="map"></div>
+    <div id="over"></div>
     <div id="nomap"></div>
-    <div class="legend"><i style="background:var(--well)"></i>well (size: injection in window) <i style="background:var(--quake)"></i>earthquake (size: magnitude) <i style="background:#999"></i>shut in</div>
+    <div class="legend" id="legend"></div>
   </div>
   <footer>
     <div class="row">
@@ -67,6 +75,6 @@
     <div class="src" id="sources"></div>
   </footer>
 </div>
-<script type="module" src="./src/map-app.ts"></script>
+<script type="module" src="./src/main.ts"></script>
 </body>
 </html>

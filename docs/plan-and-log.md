@@ -805,3 +805,11 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Copilot needs the new instructions for a plain request.** With 1.0.1 installed, "Write me a report" was answered in the chat; "Create a report in my OneDrive" used the tool. **Fixed (2026-12-31):** sideload 1.0.2, with the new instructions, updated the install in place. The same plain request then went to `create_report`, up to Copilot's Confirm, which wasn't pressed for that test.
 - **Not tested live:** `save_findings`, `list_findings` and `delete_findings` from Copilot, and a report citing a well log. Both pass in unit tests.
 - **Tests:** 89 unit tests and 36 live checks pass.
+
+### One map core (2026-12-31)
+
+- **Asked for:** Mapbox, Leaflet and Cesium in parallel, with one design so only rendering code differs.
+- **Built first, so the three can't drift:** `src/map` (scene, style, timeline, frame) and `widget/src/core` (page, scrubber, overlay, background tiles). The old widget was one file with Leaflet calls, popups and the scrubber mixed together. Leaflet now sits behind a contract, and a test fails if a renderer does more than render. Design: [plan-maps.md](plan-maps.md).
+- **Checked against the old page** with the same live data, under a policy as strict as VS Code's: same map, legend, track and counts. Popups, playing, the dark theme, the subsurface map and loading through a stand-in chat host work. Not deployed, and not tried in Copilot.
+- **Fixed on the way:** the old page kept its first map token, which lasts 30 minutes, so a map left open would have stopped loading tiles. It now asks for a new one. Not yet seen happening live.
+- **Popups now update** as the window moves, and close when their earthquake leaves it.

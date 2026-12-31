@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "target": "es2022", "lib": ["es2022", "dom", "dom.iterable"], "types": ["vite/client"], "strict": true, "noEmit": true, "skipLibCheck": true, "resolveJsonModule": true, "paths": { "#engine": ["./src/renderers/leaflet/index.ts"] } },
+  "include": ["src"]
+}

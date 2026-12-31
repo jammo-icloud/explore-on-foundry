@@ -1,0 +1,58 @@
+# One map, several engines
+
+There is one map in Explore. Leaflet, Mapbox and Cesium are three ways to draw it. Anything about what the map says, how it behaves or what it remembers is written once.
+
+```
+MapView (server) → scene → frame → renderer → screen
+                     │        │
+              time window   popup, labels, legend, scrubber: drawn by the page, over any engine
+```
+
+| Part | Where | Decides |
+|---|---|---|
+| **Scene** | `src/map/scene.ts` | What things there are and where. Every place is WGS 84, with height, accuracy and the system it came from |
+| **Style** | `src/map/style.ts` | What a mark means: colour, size, emphasis. The icon set |
+| **Timeline** | `src/map/timeline.ts` | The window: scrubbing, resizing, playing |
+| **Frame** | `src/map/frame.ts` | Exactly which marks to draw now, and what a popup says |
+| **Page** | `widget/src/core/` | Selection, popup, labels, legend, scrubber, background tiles, tokens, falling back |
+| **Host** | `widget/src/hosts/` | Where the data comes from: a chat today, a report file next |
+| **Renderer** | `widget/src/renderers/<engine>/` | Drawing marks, and saying where they are on screen. Nothing else |
+
+The first four are pure, so reports on the server use them too.
+
+## What may differ between engines
+
+- **Shape.** Each renderer has a `SymbolBook`: a circle, icon, column or sphere for each kind of thing. The legend is drawn from the same book, so it can't disagree with the map.
+- **Drawing.** How a mark, a well path or a depth is put on screen, and how the camera moves.
+
+What a renderer may not do: popups, labels, a clock, colours, fetching data, tokens, or converting coordinates. `test/map-core.test.ts` fails if one does, or if an engine is imported anywhere else.
+
+**A renderer is finished** when `ENGINE=<name> npx vite` in `widget/` and `/check.html` say `passed`. It is the same check for every engine.
+
+**An engine's own token** (Mapbox) reaches it as `stage.token`. The page renews it, as it does the background map's.
+
+**If the contract lacks something, change the contract,** in its own commit, for every engine. Don't work around it inside a renderer.
+
+## Positions
+
+- **Converted once, on the server** (`src/core/geo.ts`), before a scene exists. A renderer sees longitude, latitude and height, never another system.
+- **What can't be converted isn't drawn.** It is counted and explained, as today.
+- **Height says what it is measured from:** ellipsoid, sea level, ground or unstated. Cesium needs the ellipsoid, and sea level differs from it by tens of metres, so guessing isn't allowed.
+- **Accuracy travels with the place,** so a map can show doubt and a popup can say it.
+- **Today:** WGS 84, GDA2020, GDA94 and NAD83, which agree within a few metres.
+- **Next, in the core and not in a renderer:** UTM, MGA and State Plane grids; NAD27, AGD66 and AGD84, which are off by 100 to 200 m and need published shift grids; depths along a well turned into positions using its survey; and Texas survey-line distances.
+
+## Choosing an engine
+
+An install picks one with `MAP_ENGINE`. Each engine is its own page, because one page with all three would make everyone load Cesium. Leaflet is in every page, and takes over if the chosen engine can't start.
+
+## Reports
+
+- **A map in Word, PDF or Markdown** is a picture of the same frame over background tiles.
+- **HTML** has that picture, and the live map replaces it where scripts can run. OneDrive's preview is reported not to run them, so the picture has to stand on its own.
+- **A report file never holds a map token.** Tokens last 30 minutes and a file is forwarded, so any background it needs is inside the file.
+
+## Not done
+
+- `MAP_ENGINE` isn't in `infra/` yet, so every install uses Leaflet.
+- Nothing sends well paths yet, so no engine has drawn a real one.

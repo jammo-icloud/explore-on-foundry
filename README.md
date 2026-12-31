@@ -163,6 +163,7 @@ Nothing in this repo depends on a particular gateway. The contract is [docs/gate
   - monthly injection in the TimeSeries shape (`src/lib/ontology.ts`);
   - a 30-minute Azure Maps SAS token.
 - **The widget** (`widget/`, built into one HTML file): drag the time window to scrub, drag either edge to resize it, or press play. Earthquakes outside the window are hidden, and each well is sized by its injection inside the window.
+- **How it's built:** one map core that several engines can draw ([docs/plan-maps.md](docs/plan-maps.md)).
 - **How it draws:** Leaflet (bundled in) over Azure Maps raster tiles. The widget fetches each tile with the SAS token in a header and draws it on a canvas. It starts no web workers and loads nothing from a CDN, so its CSP needs only `connect-src` for `https://atlas.microsoft.com`. MCP Apps hosts give a widget no `worker-src`, and the Azure Maps web SDK, which needs `blob:` workers, stays black in them.
 
 Foundry's playground doesn't render MCP Apps, so `viewer/` is a small host.
