@@ -2,6 +2,7 @@
 import type { NewFinding } from '../core/findings';
 import { injectionHistory } from '../lib/ontology';
 import { backgroundPng, type Background } from '../lib/report-tiles';
+import { mapRequest } from './explore';
 import { interval, logTracks, MAP_PIXELS, mapPicture, months, type Spot } from './figures';
 import type { Drawing, Finding, Report, Source } from './model';
 import { areaFor, around, reportView, type Area, type ReportMap } from './scene';
@@ -10,8 +11,8 @@ import { closest, distances, strangers, type Cited, type Sources } from './sourc
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const count = (n: number, one: string, many: string) => `${n === 1 ? 'One' : n} ${n === 1 ? one : many}`;
 const QUOTE = 600;
-/** `background`: where a map's background comes from, if the install has chosen one. `live`: also fetch the surroundings, for the HTML file's map. */
-export interface MapOptions { background?: Background | null; live?: boolean; fetchFn?: typeof fetch }
+/** `background`: where a map's background comes from, if the install has chosen one. `live`: also fetch the surroundings, for the HTML file's map. `explore`: where "Open in Explore" goes; without it there is no link. */
+export interface MapOptions { background?: Background | null; live?: boolean; explore?: string; fetchFn?: typeof fetch }
 
 export async function buildReport(title: string, saved: NewFinding[], sources: Sources, now = new Date(), opts: MapOptions = {}): Promise<Report> {
   // Which sources each finding has, and everything said from each, so its quote can fit what is said.
@@ -58,7 +59,7 @@ export async function buildReport(title: string, saved: NewFinding[], sources: S
 
 type Fig = Omit<Report['figures'][number], 'n'>;
 async function figures(cited: Array<{ n: number; c: Cited; place: Spot | null }>, sources: Sources, now: Date, opts: MapOptions): Promise<Fig[]> {
-  const out: Fig[] = [], add = (title: string, caption: string, alt: string, cites: number[], drawing: Drawing, map?: ReportMap) => out.push({ title, caption, alt, cites, drawing, ...(map ? { map } : {}) });
+  const out: Fig[] = [], add = (title: string, caption: string, alt: string, cites: number[], drawing: Drawing, more: Partial<Fig> = {}) => out.push({ title, caption, alt, cites, drawing, ...more });
   const spots = [...new Map(cited.flatMap((x) => (x.place?.at ? [[`${x.place.kind}:${x.place.at.id}`, x.place.at] as const] : []))).values()];
   if (spots.length > 1) {
     const w = spots.filter((s) => s.kind === 'well').length, q = spots.length - w, what = [w && `${w} ${w === 1 ? 'well' : 'wells'}`, q && `${q} ${q === 1 ? 'earthquake' : 'earthquakes'}`].filter(Boolean).join(' and ');
@@ -67,7 +68,7 @@ async function figures(cited: Array<{ n: number; c: Cited; place: Spot | null }>
     const get = async (a: Area) => ({ area: a, png: await backgroundPng(background!, a, fetchFn) }), [here, ...more] = covered ? await Promise.all([area, ...(live ? around(area).filter((a) => background!.covers(a)) : [])].map(get)) : [], png = here?.png ?? null;
     const map: ReportMap = { ...reportView(spots, series, now), area, credit: png ? background!.credit : null, around: png ? more.flatMap((m) => (m.png ? [{ area: m.area, png: m.png }] : [])) : [] };
     const under = png ? background!.caption : !background ? 'No background map is set up for reports.' : covered ? `The background map from ${background.name} couldn't be fetched, so a grid is shown.` : `${background.name} has no background map for this area, so a grid is shown.`;
-    add('Where the cited places are', `Positions in WGS 84. Only places with an established location are shown. ${under}`, `Map of ${what}: ${spots.slice(0, 12).map((s) => s.label.split(s.kind === 'earthquake' ? ' ' : '\n')[0]).join(', ')}.`, cited.filter((x) => x.place?.at).map((x) => x.n), mapPicture(map, png), map);
+    add('Where the cited places are', `Positions in WGS 84. Only places with an established location are shown. ${under}`, `Map of ${what}: ${spots.slice(0, 12).map((s) => s.label.split(s.kind === 'earthquake' ? ' ' : '\n')[0]).join(', ')}.`, cited.filter((x) => x.place?.at).map((x) => x.n), mapPicture(map, png), { map, ...(opts.explore ? { open: { url: opts.explore, ask: mapRequest(spots, now) } } : {}) });
   }
   // One figure a permit, citing the page the depths are on when that page is cited.
   const permits = new Map<string, (typeof cited)[number]>();

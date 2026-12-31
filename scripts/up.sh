@@ -63,7 +63,7 @@ deploy_main() {
        modelName="$MODEL_NAME" modelVersion="$MODEL_VERSION" modelSku="$MODEL_SKU" modelCapacity="$MODEL_CAPACITY" \
        budgetAmount="$BUDGET" searchLocation="$SEARCH_LOCATION" searchSku="$SEARCH_SKU" mapsLocation="$MAPS_LOCATION" \
        privateStorage="$PRIVATE_STORAGE" \
-       mapEngine="$MAP_ENGINE" reportBackground="$REPORT_BACKGROUND" keyVault="$KEY_VAULT" \
+       mapEngine="$MAP_ENGINE" reportBackground="$REPORT_BACKGROUND" exploreUrl="$EXPLORE_URL" keyVault="$KEY_VAULT" \
     --query properties.outputs -o json > "$OUTPUTS" 2> "$STATE_DIR/deploy.err"
 }
 # ARM sometimes refuses a brand-new Function app's identity with "Conflict ...

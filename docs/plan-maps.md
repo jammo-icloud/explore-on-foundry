@@ -65,6 +65,8 @@ An install picks one with `MAP_ENGINE`. Each engine is its own page, because one
 - **A map in Word, PDF or Markdown** is a picture of the same frame over background tiles.
 - **HTML** has that picture, and the live map replaces it where scripts can run. OneDrive's preview is reported not to run them, so the picture has to stand on its own.
 - **A report file never holds a map token.** Tokens last 30 minutes and a file is forwarded, so any background it needs is inside the file.
+- **The background is USGS's** (`REPORT_BACKGROUND=usgs`, the default; `none` gives a grid). It covers the US only, and USGS sees which area each report shows. Azure Maps' terms bar saving its tiles, and Mapbox's and Cesium ion's restrict it too.
+- **"Open in Explore"** is under the map in every format, for the map a report can't hold. It opens Copilot (`EXPLORE_URL`) and gives the request to paste, because Microsoft documents no link that opens an agent with a question filled in.
 
 ## Not done
 
