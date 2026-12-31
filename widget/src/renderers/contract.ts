@@ -31,6 +31,8 @@ export interface Renderer {
   readonly engine: string;
   /** The shape this engine gives each kind of thing. The legend is drawn from it. */
   readonly symbols: SymbolBook;
+  /** It draws depth: marks at `at.z`, hollow where `guess` is true. The page then explains both. */
+  readonly deep: boolean;
   mount(stage: Stage): Promise<void>;
   /** Everything on the map now. Called for each step of the scrubber: use changes() and touch only what changed. */
   draw(marks: Mark[]): void;

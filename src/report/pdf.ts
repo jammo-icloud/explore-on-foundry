@@ -4,6 +4,7 @@
  * European letters. A character outside them prints as "?", and the PDF says so.
  */
 import { deflateSync } from 'node:zlib';
+import { PNG } from 'pngjs';
 import { clean, day, type Drawing, type Report } from './model';
 
 const REG = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
@@ -28,6 +29,15 @@ const str = (s: string) => `(${bytesOf(s).toString('latin1').replace(/[\\()]/g, 
 const f2 = (v: number) => String(Math.round(v * 100) / 100);
 const rgb = (h: string) => [1, 3, 5].map((i) => f2(parseInt(h.slice(i, i + 2), 16) / 255)).join(' ');
 
+/** A PNG as a PDF image. With 256 colours or fewer it keeps a colour table, which is a third of the size. */
+function picture(bytes: Buffer): Buffer {
+  const p = PNG.sync.read(bytes), n = p.width * p.height, index = Buffer.alloc(n), full = Buffer.alloc(n * 3), seen = new Map<number, number>();
+  for (let i = 0; i < n; i++) { const c = p.data.readUInt32BE(i * 4) >>> 8; full.writeUIntBE(c, i * 3, 3); if (seen.size <= 256) { if (!seen.has(c)) seen.set(c, seen.size); index[i] = seen.get(c)! & 255; } }
+  const few = seen.size <= 256, z = deflateSync(few ? index : full);
+  const space = few ? `[/Indexed/DeviceRGB ${seen.size - 1}<${[...seen.keys()].map((c) => c.toString(16).padStart(6, '0')).join('')}>]` : '/DeviceRGB';
+  return Buffer.concat([Buffer.from(`<</Type/XObject/Subtype/Image/Width ${p.width}/Height ${p.height}/BitsPerComponent 8/ColorSpace${space}/Filter/FlateDecode/Length ${z.length}>>stream\n`), z, Buffer.from('\nendstream')]);
+}
+
 interface Bit { text: string; bold?: boolean; ink?: string; to?: number | string } // to: a source number, or an address
 const INK = '#191919', SOFT = '#5f5f5f', LINK = '#1f63b5';
 const W = 612, H = 792, M = 64, FOOT = 60;
@@ -36,6 +46,7 @@ export function pdf(r: Report): Buffer {
   const lost = { n: 0 }, L = (s: string) => latin(s, lost);
   type Page = { ops: string[]; links: Array<{ box: number[]; to: number | string }> };
   const pages: Page[] = [], spots = new Map<number, { page: number; y: number }>(), marks: Array<{ title: string; page: number; y: number }> = [];
+  const images: Buffer[] = [], clear: number[] = []; // pictures, and the opacities circles use
   let page!: Page, y = 0;
   const turn = () => { page = { ops: [], links: [] }; pages.push(page); y = H - M; };
   const room = (h: number) => { if (y - h < FOOT) turn(); };
@@ -86,7 +97,10 @@ export function pdf(r: Report): Buffer {
       else if (m.kind === 'rect') page.ops.push(`${rgb(m.fill)} rg ${X(m.x)} ${Y(m.y + m.h)} ${f2(m.w * k)} ${f2(m.h * k)} re f`);
       else if (m.kind === 'circle') { // four curves
         const c = 0.5523 * m.r, q = (a: number, b: number) => `${X(m.x + a)} ${Y(m.y + b)}`, R = m.r;
-        page.ops.push(`${rgb(m.fill)} rg ${q(R, 0)} m ${q(R, c)} ${q(c, R)} ${q(0, R)} c ${q(-c, R)} ${q(-R, c)} ${q(-R, 0)} c ${q(-R, -c)} ${q(-c, -R)} ${q(0, -R)} c ${q(c, -R)} ${q(R, -c)} ${q(R, 0)} c f`);
+        if (m.opacity !== undefined && !clear.includes(m.opacity)) clear.push(m.opacity);
+        page.ops.push(`q ${m.opacity === undefined ? '' : `/G${clear.indexOf(m.opacity)} gs `}${m.edge ? `${rgb(m.edge)} RG ${f2((m.edge_width ?? 1) * k)} w ` : ''}${rgb(m.fill)} rg ${q(R, 0)} m ${q(R, c)} ${q(c, R)} ${q(0, R)} c ${q(-c, R)} ${q(-R, c)} ${q(-R, 0)} c ${q(-R, -c)} ${q(-c, -R)} ${q(0, -R)} c ${q(c, -R)} ${q(R, -c)} ${q(R, 0)} c h ${m.edge ? 'B' : 'f'} Q`);
+      } else if (m.kind === 'image') {
+        images.push(m.png); page.ops.push(`q ${f2(m.w * k)} 0 0 ${f2(m.h * k)} ${X(m.x)} ${Y(m.y + m.h)} cm /I${images.length - 1} Do Q`);
       } else if (m.kind === 'text') { const s = L(m.text), w = width(s, m.size, m.bold); put(M + (m.x - (m.anchor === 'middle' ? w / 2 : m.anchor === 'end' ? w : 0)) * k, y + h - m.y * k, s, Math.round(m.size * k * 100) / 100, m.ink, m.bold); }
     }
     y -= 4;
@@ -116,6 +130,7 @@ export function pdf(r: Report): Buffer {
   // Objects: 1 catalog, 2 page tree, 3 and 4 fonts, 5 information, 6 outline, then the rest.
   const objs: Buffer[] = []; const add = (b: string | Buffer) => { objs.push(Buffer.isBuffer(b) ? b : Buffer.from(b, 'latin1')); return objs.length; };
   for (let i = 0; i < 6; i++) add('');
+  const pics = images.map((b, i) => `/I${i} ${add(picture(b))} 0 R`).join(''), extra = `${pics && `/XObject<<${pics}>>`}${clear.length ? `/ExtGState<<${clear.map((a, i) => `/G${i}<</ca ${a}>>`).join('')}>>` : ''}`;
   const first = objs.length + 1, pageId = (i: number) => first + i * 2;
   const uri = (u: string) => u.replace(/[^\x21-\x7e]/g, encodeURIComponent).replace(/[\\()]/g, '\\$&');
   pages.forEach((p, i) => {
@@ -125,7 +140,7 @@ export function pdf(r: Report): Buffer {
       if (typeof l.to === 'number' && !spot) return [];
       return [`<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[${l.box.map(f2).join(' ')}]${spot ? `/Dest[${pageId(spot.page)} 0 R/XYZ 0 ${f2(spot.y)} null]` : `/A<</S/URI/URI(${uri(String(l.to))})>>`}>>`];
     });
-    add(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${pageId(i) + 1} 0 R/Annots[${annots.join('')}]>>`);
+    add(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>${extra}>>/Contents ${pageId(i) + 1} 0 R/Annots[${annots.join('')}]>>`);
     const z = deflateSync(Buffer.from(p.ops.join('\n'), 'latin1'));
     add(Buffer.concat([Buffer.from(`<</Length ${z.length}/Filter/FlateDecode>>stream\n`), z, Buffer.from('\nendstream')]));
   });

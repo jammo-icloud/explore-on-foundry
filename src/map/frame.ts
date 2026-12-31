@@ -2,6 +2,7 @@
  * One frame: exactly what to draw at this moment. Built here from the scene and the time window, so what is
  * hidden, how big it is and what it says can't differ between engines. A renderer only draws the marks. Pure.
  */
+import { depthText } from '../lib/depths';
 import type { Kind, Position, Scene, Series, Thing } from './scene';
 import { PLAIN_WELL, quakeSize, wellSize, type Tone } from './style';
 import { DAY } from './timeline';
@@ -10,6 +11,8 @@ export interface Mark {
   key: string; kind: Kind; at: Position; path: Position[] | null;
   size: number;            // radius, screen pixels
   tone: Tone; focus: boolean;
+  /** Its depth wasn't measured. An engine that shows depth draws it hollow. */
+  guess: boolean;
   /** Always on screen beside the mark. The page draws it, over any engine. */
   label: string | null;
 }
@@ -38,7 +41,7 @@ export class Frames {
       const key = keyOf(t), size = t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
       if (old && old.size === size) { out.push(old); continue; }
       const focus = t.id === scene.focus;
-      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, size, focus, label: focus ? t.label : null, tone: t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
+      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, size, focus, guess: t.facts.depth_set === true, label: focus ? t.label : null, tone: t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
       this.kept.set(key, m); out.push(m);
     }
     return out;
@@ -63,5 +66,5 @@ export function popup(scene: Scene, t: Thing, w: Span): { title: string; lines: 
   const f = t.facts, near = t.at.accuracy_m ? `, within ${t.at.accuracy_m} m` : '';
   if (fromFiles(scene, t)) return { title: t.label, lines: [`${t.at.lat.toFixed(5)}, ${t.at.lon.toFixed(5)}${near} (from ${t.at.given_in})`, `${f.location_status}: ${f.basis}`] };
   if (t.kind === 'well') return { title: t.id, lines: [`${f.status}, ${f.rate_bbl_per_day} bbl/day now`, `${Math.round(wellRate(scene, t, w))} bbl/day in window`] };
-  return { title: t.label, lines: [`${new Date(t.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC`, `depth ${f.depth_km ?? '?'} km`] };
+  return { title: t.label, lines: [`${new Date(t.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC`, depthText(typeof f.depth_km === 'number' ? Math.round(f.depth_km * 10) / 10 : null, f.depth_set, f.ground_m)] };
 }

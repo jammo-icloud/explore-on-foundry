@@ -1,7 +1,12 @@
 /** Figures, drawn only from what the report cites. Pure: data in, a Drawing out. */
+import type { Location } from '../lib/ontology';
+import { Frames, keyOf } from '../map/frame';
+import { EDGE, OPACITY, TONES, type Tone } from '../map/style';
 import type { Drawing, Mark } from './model';
+import { latin, width } from './pdf';
+import { groundMetres, reportScene, toLonLat, toPixel, type ReportMap } from './scene';
 
-const INK = '#191919', SOFT = '#5f5f5f', GRID = '#e4e4e4', BLUE = '#257de0', ORANGE = '#f47230', WASH = '#d3e5f9', WHITE = '#ffffff';
+const INK = '#191919', SOFT = '#5f5f5f', GRID = '#e4e4e4', BLUE = '#257de0', WASH = '#d3e5f9', WHITE = '#ffffff';
 const W = 468;
 const text = (x: number, y: number, s: string, o: Partial<Extract<Mark, { kind: 'text' }>> = {}): Mark => ({ kind: 'text', x, y, text: s, size: 10, ink: SOFT, ...o });
 const line = (x1: number, y1: number, x2: number, y2: number, stroke = GRID, width = 1, dash = false): Mark => ({ kind: 'line', x1, y1, x2, y2, stroke, width, dash });
@@ -61,32 +66,54 @@ export function interval(top: number, bottom: number, tops: Array<{ name: string
   return { width: W, height: H, marks };
 }
 
-export interface Spot { kind: 'well' | 'earthquake'; label: string; lon: number; lat: number; magnitude?: number | null }
-/** Places on a plain grid with a scale bar: no background map, so nothing is fetched. */
-export function places(spots: Spot[]): Drawing {
-  const H = 310, box = { x0: 58, y0: 30, x1: W - 12, y1: H - 30 }, lat0 = spots.reduce((s, p) => s + p.lat, 0) / spots.length, k = Math.cos((lat0 * Math.PI) / 180);
-  const span = (v: number[]) => [Math.min(...v), Math.max(...v)], [a, b] = span(spots.map((s) => s.lon)), [c, d] = span(spots.map((s) => s.lat));
-  const w = box.x1 - box.x0, h = box.y1 - box.y0, size = Math.max(((b - a) * k) / w, (d - c) / h, 0.02 / h) * 1.35; // degrees of latitude a point
-  const cx = (a + b) / 2, cy = (c + d) / 2, X = (lon: number) => (box.x0 + box.x1) / 2 + ((lon - cx) * k) / size, Y = (lat: number) => (box.y0 + box.y1) / 2 - (lat - cy) / size;
-  const marks: Mark[] = [];
+/** A cited place. `at` is the same place as the map core takes it; without it, it isn't on the map. */
+export interface Spot { kind: 'well' | 'earthquake'; label: string; lon: number; lat: number; magnitude?: number | null; at?: Location }
+
+const PER_POINT = 1.5, PX = 0.75; // background pixels a point; points a screen pixel
+/** Where the map goes on the page, and how many background pixels that is. */
+export const MAP_BOX = { x: 52, y: 26, w: 408, h: 264 }, MAP_PIXELS = { w: MAP_BOX.w * PER_POINT, h: MAP_BOX.h * PER_POINT };
+/** The map as a picture: the live map's own frame, sizes and colours, over a background or, without one, a plain grid. */
+export function mapPicture(m: ReportMap, background: Buffer | null): Drawing {
+  const H = 316, b = MAP_BOX, right = b.x + b.w, foot = b.y + b.h, { area } = m, scene = reportScene(m), marks: Mark[] = [];
+  const at = (lon: number, lat: number): [number, number] => { const [px, py] = toPixel(lon, lat, area.z); return [b.x + (px - area.x) / PER_POINT, b.y + (py - area.y) / PER_POINT]; };
+  const [west, north] = toLonLat(area.x, area.y, area.z), [east, south] = toLonLat(area.x + area.w, area.y + area.h, area.z);
+  if (background) marks.push({ kind: 'image', ...b, png: background });
   const deg = (v: number, pos: string, neg: string) => `${Number(Math.abs(v).toFixed(3))}° ${v < 0 ? neg : pos}`;
-  for (const t of ticks(cx - (w / 2) * size / k, cx + (w / 2) * size / k, 4)) marks.push(line(X(t), box.y0, X(t), box.y1), text(X(t), box.y1 + 15, deg(t, 'E', 'W'), { anchor: 'middle', size: 9 }));
-  for (const t of ticks(cy - (h / 2) * size, cy + (h / 2) * size, 4)) marks.push(line(box.x0, Y(t), box.x1, Y(t)), text(box.x0 - 6, Y(t) + 3, deg(t, 'N', 'S'), { anchor: 'end', size: 9 }));
-  const r = (s: Spot) => (s.kind === 'well' ? 5 : 3 + 1.6 * Math.max(0, (s.magnitude ?? 1) - 1));
-  const taken: number[][] = spots.map((s) => [X(s.lon) - r(s), Y(s.lat) - r(s), X(s.lon) + r(s), Y(s.lat) + r(s)]);
-  for (const s of [...spots].sort((p, q) => r(q) - r(p))) marks.push({ kind: 'circle', x: X(s.lon), y: Y(s.lat), r: r(s) + 1.5, fill: WHITE }, { kind: 'circle', x: X(s.lon), y: Y(s.lat), r: r(s), fill: s.kind === 'well' ? BLUE : ORANGE, title: s.label });
-  // A label goes right, left, above or below its mark, wherever there is room; otherwise it is left out.
-  for (const s of spots) {
-    const x = X(s.lon), y = Y(s.lat), wide = s.label.length * 5.6, g = r(s) + 5;
-    for (const [lx, ly] of [[x + g, y + 3.5], [x - g - wide, y + 3.5], [x - wide / 2, y - g], [x - wide / 2, y + g + 8]]) {
-      const b2 = [lx, ly - 9, lx + wide, ly + 3];
-      if (b2[0] < box.x0 || b2[2] > box.x1 || b2[1] < box.y0 || b2[3] > box.y1 - 16 || taken.some((t) => t[0] < b2[2] && t[2] > b2[0] && t[1] < b2[3] && t[3] > b2[1])) continue;
-      marks.push(text(lx, ly, s.label, { ink: INK })); taken.push(b2); break;
+  for (const t of ticks(west, east, 4)) { const [x] = at(t, south); marks.push(background ? line(x, foot, x, foot + 4, SOFT) : line(x, b.y, x, foot), text(x, foot + 14, deg(t, 'E', 'W'), { anchor: 'middle', size: 9 })); }
+  for (const t of ticks(south, north, 4)) { const [, y] = at(west, t); marks.push(background ? line(b.x - 4, y, b.x, y, SOFT) : line(b.x, y, right, y), text(b.x - 6, y + 3, deg(t, 'N', 'S'), { anchor: 'end', size: 9 })); }
+  for (const [x1, y1, x2, y2] of [[b.x, b.y, right, b.y], [b.x, foot, right, foot], [b.x, b.y, b.x, foot], [right, b.y, right, foot]]) marks.push(line(x1, y1, x2, y2, '#b5b5b5', 0.75));
+
+  // Text over a map sits on white, as the live map's labels do. What is taken is kept clear of labels.
+  const taken: number[][] = [], over = (x: number, y: number, s: string, o: { size?: number; bold?: boolean } = {}) => {
+    const size = o.size ?? 10, w = width(latin(s), size, o.bold) + 6, box = [x, y - size, x + w, y + 3.5];
+    return { box, put: () => { marks.push({ kind: 'rect', x: box[0], y: box[1], w, h: box[3] - box[1], fill: WHITE }, text(x + 3, y, s, { ink: INK, ...o, size })); taken.push(box); } };
+  };
+  const metres = groundMetres((north + south) / 2, area.z) * PER_POINT, most = (b.w * metres * 0.25) / 1000, p10 = 10 ** Math.floor(Math.log10(most)), km = [5, 2, 1].map((n) => n * p10).find((v) => v <= most)!, len = (km * 1000) / metres, said = `${num(km)} km`;
+  const bar = [b.x + 5, foot - 19, b.x + 17 + len + width(said, 9), foot - 5]; taken.push(bar);
+  const arrow = [right - 21, b.y + 5, right - 5, b.y + 31]; taken.push(arrow);
+  const credit = background && m.credit ? over(0, foot - 4.5, m.credit, { size: 7.5 }) : null;
+  if (credit) taken.push([right - (credit.box[2] - credit.box[0]), foot - 13, right, foot]);
+
+  const drawn = new Frames(scene).at({ from: scene.period[0], to: scene.period[1] }).map((k) => { const [x, y] = at(k.at.lon, k.at.lat); return { k, x, y, r: k.size * PX, t: scene.things.find((t) => keyOf(t) === k.key)! }; });
+  for (const { k, x, y, r, t } of drawn) { marks.push({ kind: 'circle', x, y, r, fill: TONES.light[k.tone], opacity: OPACITY[k.tone], edge: EDGE.light.plain, edge_width: PX, title: t.label }); taken.push([x - r, y - r, x + r, y + r]); }
+  // A label goes right, left, above or below its mark, wherever there is room; otherwise it is left out. Wells first, then the largest.
+  for (const { k, x, y, r, t } of drawn) {
+    const s = k.kind === 'earthquake' ? t.label.split(' ')[0] : t.label, w = width(latin(s), 10) + 6, g = r + 2;
+    for (const [lx, ly] of [[x + g, y + 3.5], [x - g - w, y + 3.5], [x - w / 2, y - g - 3.5], [x - w / 2, y + g + 10]]) {
+      const l = over(lx, ly, s), c = l.box;
+      if (c[0] < b.x || c[2] > right || c[1] < b.y || c[3] > foot || taken.some((q) => q[0] < c[2] && q[2] > c[0] && q[1] < c[3] && q[3] > c[1])) continue;
+      l.put(); break;
     }
   }
-  const most = w * size * 111.2 * 0.3, p10 = 10 ** Math.floor(Math.log10(most)), km = [5, 2, 1].map((m) => m * p10).find((v) => v <= most)!, len = km / 111.2 / size;
-  marks.push(line(box.x1 - len - 6, box.y1 - 8, box.x1 - 6, box.y1 - 8, INK, 2), text(box.x1 - 6, box.y1 - 13, `${num(km)} km`, { anchor: 'end', ink: INK, size: 9 }));
-  if (new Set(spots.map((s) => s.kind)).size > 1) marks.push({ kind: 'circle', x: box.x0 + 5, y: 13, r: 5, fill: BLUE }, text(box.x0 + 15, 16.5, 'Wells'), { kind: 'circle', x: box.x0 + 65, y: 13, r: 5, fill: ORANGE }, text(box.x0 + 75, 16.5, 'Earthquakes, larger circles for larger magnitudes'));
+  const pad = (q: number[]) => marks.push({ kind: 'rect', x: q[0], y: q[1], w: q[2] - q[0], h: q[3] - q[1], fill: WHITE });
+  pad(bar); marks.push(line(b.x + 9, foot - 9, b.x + 9 + len, foot - 9, INK, 2), text(b.x + 13 + len, foot - 8.5, said, { ink: INK, size: 9 }));
+  pad(arrow); const ax = (arrow[0] + arrow[2]) / 2; marks.push({ kind: 'poly', points: [[ax - 3.5, b.y + 14], [ax, b.y + 8], [ax + 3.5, b.y + 14]], stroke: INK, width: 1.2 }, line(ax, b.y + 8, ax, b.y + 19, INK, 1.2), text(ax, b.y + 29, 'N', { anchor: 'middle', ink: INK, bold: true, size: 9 }));
+  if (credit) { const w = credit.box[2] - credit.box[0]; pad([right - w, foot - 13, right, foot]); marks.push(text(right - w + 3, foot - 4.5, m.credit!, { ink: INK, size: 7.5 })); }
+
+  if (scene.about !== 'subsurface') {
+    let x = b.x; const rows: Array<[Tone, string]> = [['well', 'Well (size: injection)'], ['idle', 'Shut in'], ['quake', 'Earthquake (size: magnitude)']];
+    for (const [tone, s] of rows) if (drawn.some((d) => d.k.tone === tone)) { marks.push({ kind: 'circle', x: x + 4, y: 12, r: 4, fill: TONES.light[tone], opacity: OPACITY[tone] }, text(x + 12, 15.5, s)); x += 28 + s.length * 6; } // the PNG's letters are 6 wide
+  }
   return { width: W, height: H, marks };
 }
 

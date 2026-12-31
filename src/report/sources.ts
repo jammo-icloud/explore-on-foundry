@@ -4,12 +4,14 @@
  * asking, so a report can only quote what they may open.
  */
 import type { Library } from '../core/library';
-import type { Principal, Resolved } from '../core/types';
+import type { Principal, Resolved, Spatial } from '../core/types';
 import type { LasReading } from '../components/well-log/las';
 import type { AnalyzeResult, DocumentRecord } from '../lib/documents';
 import { toPassages } from '../lib/documents';
+import { depthText } from '../lib/depths';
 import { haversineKm, type Earthquake } from '../lib/usgs';
 import type { Well } from '../lib/wells';
+import { quakeLocation, wellLocation, type Location } from '../lib/ontology';
 import type { Spot } from './figures';
 
 export interface Ports {
@@ -27,6 +29,8 @@ export interface Cited {
   permit?: DocumentRecord; well?: Well;
   log?: { doc_id: string; curve: string };
 }
+/** A well placed by its own file. Who approved its coordinate system stays out: a report gets forwarded. */
+const placed = (id: string, name: string, s: Spatial): Location => ({ id, kind: 'well', label: name, geometry: { type: 'Point', coordinates: s.wgs84 }, properties: { source_crs: s.crs, accuracy_m: s.accuracy_m, location_status: s.status, basis: s.basis.replace(/ by .* on /, ' on ') } });
 export type Found = { ok: Cited } | { gone: string };
 
 type Ref = { kind: 'earthquake'; id: string } | { kind: 'well'; id: string } | { kind: 'file'; name: string; page: number | null; curve: string | null; header: boolean };
@@ -70,13 +74,13 @@ export class Sources {
       const q = await this.ports.earthquake(ref.id);
       if (!q) return { gone: `no earthquake ${ref.id} in the saved USGS copy` };
       const label = q.magnitude === null ? q.id : `M${q.magnitude.toFixed(1)}`;
-      return { ok: { key: `q:${q.id}`, name: `USGS earthquake ${q.id}`, url: web(q.url), private: false, names: [], pieces: [{ page: null, where: 'USGS catalog', notes: q.review_status === 'automatic' ? ['Not yet reviewed by a seismologist.'] : [], place: { kind: 'earthquake', label, lon: q.longitude, lat: q.latitude, magnitude: q.magnitude },
-        text: `${label} ${q.place}, ${q.occurred_at?.replace('T', ' ').replace(/(\.0+)?Z$/, '') ?? 'time unknown'} UTC, depth ${q.depth_km ?? 'unknown'} km, at ${q.latitude}, ${q.longitude}.` }] } };
+      return { ok: { key: `q:${q.id}`, name: `USGS earthquake ${q.id}`, url: web(q.url), private: false, names: [], pieces: [{ page: null, where: 'USGS catalog', notes: q.review_status === 'automatic' ? ['Not yet reviewed by a seismologist.'] : [], place: { kind: 'earthquake', label, lon: q.longitude, lat: q.latitude, magnitude: q.magnitude, at: quakeLocation(q) ?? undefined },
+        text: `${label} ${q.place}, ${q.occurred_at?.replace('T', ' ').replace(/(\.0+)?Z$/, '') ?? 'time unknown'} UTC, ${depthText(q.depth_km, q.depth_set)}, at ${q.latitude}, ${q.longitude}.` }] } };
     }
     if (ref.kind === 'well') {
       const w = await this.ports.well(ref.id);
       if (!w) return { gone: `no well ${ref.id}` };
-      return { ok: { key: `w:${w.well_id}`, name: `Well ${w.well_id}`, url: null, private: false, names: [w.well_id], well: w, pieces: [{ page: null, where: 'the operator\'s well records', place: { kind: 'well', label: w.well_id, lon: w.longitude, lat: w.latitude },
+      return { ok: { key: `w:${w.well_id}`, name: `Well ${w.well_id}`, url: null, private: false, names: [w.well_id], well: w, pieces: [{ page: null, where: 'the operator\'s well records', place: { kind: 'well', label: w.well_id, lon: w.longitude, lat: w.latitude, at: wellLocation(w) },
         notes: ['The operator is fictional. The location and permit limits are the regulator\'s; the injection rate, pressure and history are synthetic.'],
         text: `${w.well_id}, API ${w.rrc.api_no}, ${w.status.replace('_', ' ')}. Injecting ${w.injection_rate_bbl_per_day} bbl/day of ${w.permitted_bbl_per_day} permitted, at ${w.wellhead_pressure_psi} psi${w.max_injection_pressure_psi ? ` of ${w.max_injection_pressure_psi} allowed` : ''}. Injection zone ${w.injection_zone_ft.top ?? '?'} to ${w.injection_zone_ft.bottom ?? '?'} ft. At ${w.latitude}, ${w.longitude}.` }] } };
     }
@@ -103,7 +107,7 @@ export class Sources {
       const at = e.locator, name = e.entities.length === 1 ? e.entities[0].name : null;
       return { page: 'page' in at ? at.page : null, where: 'page' in at ? `page ${at.page}` : 'curve' in at ? `curve ${at.curve}, ${at.top} to ${at.bottom} ${at.unit}` : e.type === 'log-header' ? 'log header' : `line ${at.line}`, text: e.text,
         notes: e.gaps.map((g) => `${{ Spatial: 'Location', Vertical: 'Depth reference', Temporal: 'Date', Measured: 'What the curve measures', Citable: 'Source', Governed: 'Access' }[g.interface]} not established: ${g.reason}.`),
-        place: e.spatial && name ? { kind: 'well', label: name, lon: e.spatial.wgs84[0], lat: e.spatial.wgs84[1] } : null };
+        place: e.spatial && name ? { kind: 'well', label: name, lon: e.spatial.wgs84[0], lat: e.spatial.wgs84[1], at: placed(e.entities[0].key, name, e.spatial) } : null };
     });
     return { ok: { ...base, key: `d:${d.doc_id}:${ref.page ?? ref.curve?.toUpperCase() ?? (ref.header ? 'header' : '')}`, url: onPage(web(d.source_url), ref.page), names: d.entities.map((e) => e.name), pieces, ...(ref.curve ? { log: { doc_id: d.doc_id, curve: ref.curve } } : {}) } };
   }

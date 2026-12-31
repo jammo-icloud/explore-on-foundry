@@ -249,4 +249,4 @@ Core Tools is only for running the server on your own machine; `up.sh` deploys w
 
 ## License
 
-MIT ([LICENSE](LICENSE)). The data sources keep their own terms: USGS, and the Texas RRC's open data and documents, used non-commercially with acknowledgment.
+MIT ([LICENSE](LICENSE)). The data sources keep their own terms: USGS (public domain; ground heights: data available from U.S. Geological Survey, National Geospatial Program), and the Texas RRC's open data and documents, used non-commercially with acknowledgment.
