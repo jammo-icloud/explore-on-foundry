@@ -12,10 +12,13 @@ function fake(status = 200, body: unknown = { token: 'tk.temporary.x' }) {
   return { fn, calls };
 }
 
-test('without a secret there is no Mapbox token and nothing is asked', async () => {
+test('without a secret, or with an unresolved Key Vault reference, there is no Mapbox token and nothing is asked', async () => {
   const f = fake();
-  assert.equal(await mapboxAccess(NOW, {} as NodeJS.ProcessEnv, f.fn), null);
-  assert.equal(mapboxConfigured({} as NodeJS.ProcessEnv), false); assert.equal(f.calls.length, 0);
+  for (const v of [undefined, '', ' ', '@Microsoft.KeyVault(SecretUri=https://example.vault.azure.net/secrets/mapbox)', '@Microsoft.KeyVault(VaultName=example;SecretName=mapbox)']) {
+    const e = { MAPBOX_SECRET_TOKEN: v } as NodeJS.ProcessEnv;
+    assert.equal(await mapboxAccess(NOW, e, f.fn), null); assert.equal(mapboxConfigured(e), false);
+  }
+  assert.equal(f.calls.length, 0);
 });
 
 test('a temporary token is short, can only read, and is minted for the secret\'s own account', async () => {

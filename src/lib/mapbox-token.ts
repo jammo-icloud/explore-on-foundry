@@ -7,6 +7,7 @@
  * - only SCOPES, both read-only: enough to draw a map, not to list, change or upload anything.
  *
  * MAPBOX_SECRET_TOKEN mints them and never leaves the server. It needs `tokens:write` plus SCOPES, and nothing else.
+ * It comes from Key Vault. A reference Azure couldn't resolve arrives as its own text, and counts as not set.
  * Mapbox takes it in the query string, so no error here repeats an address, a cause or a reply.
  * https://docs.mapbox.com/api/accounts/tokens/#create-a-temporary-token
  */
@@ -17,7 +18,8 @@ export interface MapboxAccess { token: string; expires_at: string }
 let cached: { secret: string; access: MapboxAccess } | null = null;
 let asking: { secret: string; access: Promise<MapboxAccess> } | null = null;
 
-export const mapboxConfigured = (env = process.env): boolean => Boolean(env.MAPBOX_SECRET_TOKEN);
+const secretOf = (env: NodeJS.ProcessEnv): string | null => { const s = env.MAPBOX_SECRET_TOKEN?.trim(); return s && !/^@Microsoft\.KeyVault\(/i.test(s) ? s : null; };
+export const mapboxConfigured = (env = process.env): boolean => secretOf(env) !== null;
 
 /** The account a token belongs to, which the address needs. It is in the token's readable middle part. */
 function accountOf(secret: string): string {
@@ -44,7 +46,7 @@ async function mint(secret: string, now: Date, fetchFn: typeof fetch): Promise<M
 
 /** Null when no secret is set, so the page uses Leaflet. Throws, without the secret, when Mapbox refuses. */
 export async function mapboxAccess(now = new Date(), env = process.env, fetchFn: typeof fetch = fetch): Promise<MapboxAccess | null> {
-  const secret = env.MAPBOX_SECRET_TOKEN;
+  const secret = secretOf(env);
   if (!secret) return null;
   // Reuse a token while it has more than five minutes left, and ask once for calls that arrive together.
   if (cached?.secret === secret && Date.parse(cached.access.expires_at) - now.getTime() > 5 * 60_000) return cached.access;
