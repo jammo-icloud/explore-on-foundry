@@ -2,17 +2,20 @@
  * A report, before it is any particular file. It is built once (build.ts) and rendered four ways, so the
  * Markdown, Word, PDF and HTML can't disagree. Pure data.
  */
+import type { ReportMap } from './scene';
+
 export type Ink = string; // #rrggbb
 export type Mark =
   | { kind: 'line'; x1: number; y1: number; x2: number; y2: number; stroke: Ink; width: number; dash?: boolean }
   | { kind: 'poly'; points: Array<[number, number]>; stroke: Ink; width: number }
   | { kind: 'rect'; x: number; y: number; w: number; h: number; fill: Ink; title?: string }
-  | { kind: 'circle'; x: number; y: number; r: number; fill: Ink; title?: string }
+  | { kind: 'circle'; x: number; y: number; r: number; fill: Ink; title?: string; opacity?: number; edge?: Ink; edge_width?: number }
+  | { kind: 'image'; x: number; y: number; w: number; h: number; png: Buffer }
   | { kind: 'text'; x: number; y: number; text: string; size: number; ink: Ink; bold?: boolean; anchor?: 'start' | 'middle' | 'end' };
 
 /** A figure as a few simple marks, so every format draws the same one. Units are points; y goes down. */
 export interface Drawing { width: number; height: number; marks: Mark[] }
-export interface Figure { n: number; title: string; caption: string; alt: string; cites: number[]; drawing: Drawing }
+export interface Figure { n: number; title: string; caption: string; alt: string; cites: number[]; drawing: Drawing; map?: ReportMap }
 
 export interface Source {
   n: number;
