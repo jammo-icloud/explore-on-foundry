@@ -5,6 +5,7 @@
  * playing, what is visible when, sizes, colours, text, fetching data, access tokens, coordinate systems.
  * test/map-core.test.ts fails if a renderer starts doing any of them.
  */
+import type { Block } from '../../../src/map/block';
 import type { Mark } from '../../../src/map/frame';
 import type { Box4 } from '../../../src/map/scene';
 import type { SymbolBook, Theme } from '../../../src/map/style';
@@ -27,15 +28,27 @@ export interface Stage {
   onMove(): void;
   onProblem(message: string): void;
 }
+/** Any place: degrees, and metres above the ground the engine draws. */
+export interface Spot { lon: number; lat: number; z: number }
+export type Locate = (p: Spot) => { x: number; y: number } | null;
 export interface Renderer {
   readonly engine: string;
   /** The shape this engine gives each kind of thing. The legend is drawn from it. */
   readonly symbols: SymbolBook;
   /** It draws depth: marks at `at.z`, hollow where `guess` is true. The page then explains both. */
   readonly deep: boolean;
+  /** 'own': it brings its own background map and must not use the shared one, whose terms may tie it to its maker's maps. Left out: 'shared'. */
+  readonly background?: 'shared' | 'own';
   mount(stage: Stage): Promise<void>;
   /** Everything on the map now. Called for each step of the scrubber: use changes() and touch only what changed. */
   draw(marks: Mark[]): void;
+  /**
+   * For an engine with `deep`: draw this block of ground, its top with the grid and a firm edge, and its sides with a line
+   * at each level. Null takes it away. Called before fit(). It must not be clickable, or it hides the marks behind it.
+   */
+  block?(b: Block | null): void;
+  /** For an engine with `deep`: where any place is on screen, even outside the view. Null only when it is behind the camera. The page draws the ruler with it. */
+  locate?: Locate;
   theme(t: Theme): void;
   fit(bounds: Box4, padding: number): void;
   /** Where the user is looking, so a view survives a change of engine. */

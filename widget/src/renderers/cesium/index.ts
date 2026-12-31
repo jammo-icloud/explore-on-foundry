@@ -5,15 +5,16 @@
  * Heights. There is no terrain, so the ground drawn is the smooth ellipsoid, at height 0. The core gives each place
  * its height above that ground (Position.z), whatever its source measured from, so nothing is converted here.
  */
-import { CameraEventType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
+import { ArcType, BlendingState, CameraEventType, ColorGeometryInstanceAttribute, CullFace, GeometryInstance, PerInstanceColorAppearance, PolylineColorAppearance, PolylineGeometry, Primitive, PrimitiveCollection, Rectangle, RectangleGeometry, BoundingSphere, ComponentDatatype, Geometry, GeometryAttribute, PrimitiveType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
+import type { Block } from '../../../../src/map/block';
 import { changes, type Mark } from '../../../../src/map/frame';
 import type { Box4, Position } from '../../../../src/map/scene';
-import { EDGE, ICONS, OPACITY, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
+import { EARTH, EDGE, ICONS, OPACITY, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
 import type { Basemap, MakeRenderer, Renderer, Stage } from '../contract';
 import { ready } from './workers';
 
 const SYMBOLS: SymbolBook = { well: { shape: 'icon', icon: 'disposal-well' }, earthquake: { shape: 'sphere' } };
-const PITCH = CMath.toRadians(-40), LOWEST = CMath.toRadians(86), GROUND = 0.4, NOW = new JulianDate(), IMAGE = 96;
+const PITCH = CMath.toRadians(-26), LOWEST = CMath.toRadians(86), GROUND = 0.4, NOW = new JulianDate(), IMAGE = 96;
 // Cesium's typings give these as values only, and leave out two members its own widget uses.
 type Point = InstanceType<typeof Cartesian3>;
 type View = Scene & { pixelRatio: number; initializeFrame(): void };
@@ -47,7 +48,7 @@ function picture(m: Mark, theme: Theme): HTMLCanvasElement {
 }
 
 const cesium: MakeRenderer = (): Renderer => {
-  let stage: Stage, theme: Theme, scene: View | null = null, canvas: HTMLCanvasElement, tiles: ImageryLayer | null = null, spots: BillboardCollection, lines: PolylineCollection;
+  let stage: Stage, theme: Theme, scene: View | null = null, canvas: HTMLCanvasElement, tiles: ImageryLayer | null = null, spots: BillboardCollection, lines: PolylineCollection, earth: PrimitiveCollection, block: Block | null = null;
   let before = new Map<string, Mark>(), frame = 0, seen = new Matrix4(), refit: { box: Box4; padding: number } | null = null;
   const drawn = new Map<string, { spot: Billboard; lines: Polyline[]; at: Point }>(), off: Array<() => void> = [];
   const frustum = () => scene!.camera.frustum as InstanceType<typeof PerspectiveFrustum>;
@@ -85,10 +86,40 @@ const cesium: MakeRenderer = (): Renderer => {
     tiles = stage.basemap && scene!.imageryLayers.addImageryProvider(imagery(stage.basemap, theme, stage.onProblem));
     scene!.requestRender();
   };
+  /** The block of ground. Made here and now, not in a worker: it is a few flat shapes. None of it can be clicked, so a click reaches the marks. */
+  const dig = () => {
+    earth.removeAll(); if (!block) return;
+    const [w, s, e, n] = block.box, look = EARTH[theme], deep = -block.depth_m, colour = (hex: string, alpha: number) => ColorGeometryInstanceAttribute.fromColor(css(hex, alpha));
+    // Cut into short pieces, so a long line follows the curve of the earth instead of passing under it.
+    const along = (a: [number, number], b: [number, number], h: number) => Array.from({ length: 13 }, (_, i) => Cartesian3.fromDegrees(a[0] + (b[0] - a[0]) * i / 12, a[1] + (b[1] - a[1]) * i / 12, h));
+    const ring: Array<[number, number]> = [[w, s], [e, s], [e, n], [w, n], [w, s]], round = (h: number) => ring.slice(1).flatMap((c, i) => along(ring[i], c, h).slice(i ? 1 : 0));
+    const line = (positions: Point[], width: number, hex: string, alpha: number) => new GeometryInstance({ geometry: new PolylineGeometry({ positions, width, arcType: ArcType.NONE, vertexFormat: PolylineColorAppearance.VERTEX_FORMAT }), attributes: { color: colour(hex, alpha) } });
+    // Not marked translucent, though they are blended: Cesium then draws them before the see-through ground and the marks. Sorted
+    // among those, the ground faded one part of a wall and not the next, and the near walls lay over the earthquakes.
+    const first = (cull: object) => ({ flat: true, translucent: false, renderState: { depthTest: { enabled: false }, depthMask: false, blending: BlendingState.ALPHA_BLEND, cull } });
+    const put = (geometryInstances: InstanceType<typeof GeometryInstance> | InstanceType<typeof GeometryInstance>[], appearance: unknown) => earth.add(new Primitive({ geometryInstances, appearance: appearance as never, asynchronous: false, allowPicking: false }));
+    // The far sides, seen from inside, are the backdrop. The near ones are fainter, being in front.
+    for (const [face, alpha] of [[CullFace.FRONT, 0.55], [CullFace.BACK, 0.22]] as const) {
+      const top = round(0), foot = round(deep), n = top.length, values = new Float64Array([...top, ...foot].flatMap((p) => [p.x, p.y, p.z]));
+      const indices = new Uint16Array(top.slice(1).flatMap((_, i) => [i, i + n, i + 1, i + 1, i + n, i + n + 1]));
+      const geometry = new Geometry({ attributes: { position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values }) } as never, indices, primitiveType: PrimitiveType.TRIANGLES, boundingSphere: BoundingSphere.fromPoints([...top, ...foot]) });
+      put(new GeometryInstance({ geometry, attributes: { color: colour(look.side, alpha) } }), new PerInstanceColorAppearance(first({ enabled: true, face })));
+    }
+    put(new GeometryInstance({ geometry: new RectangleGeometry({ rectangle: Rectangle.fromDegrees(w, s, e, n), height: 1, vertexFormat: PerInstanceColorAppearance.FLAT_VERTEX_FORMAT }), attributes: { color: colour(look.top, 0.3) } }), new PerInstanceColorAppearance(first({ enabled: false })));
+    put([
+      ...block.levels.map((m) => line(round(-m), 1, look.side, 0.6)), ...ring.slice(1).map((c) => line([Cartesian3.fromDegrees(...c, 0), Cartesian3.fromDegrees(...c, deep)], 1.5, look.side, 0.9)),
+      ...block.grid.lons.map((x) => line(along([x, s], [x, n], 5), 1, look.line, 0.65)), ...block.grid.lats.map((y) => line(along([w, y], [e, y], 5), 1, look.line, 0.65)), line(round(5), 3, look.line, 1),
+    ], new PolylineColorAppearance(first({ enabled: false })));
+    // The edge once more, over the ground, where nothing fades it. See-through things are drawn furthest first, going by the ball
+    // round each, so a ball wide enough to hold the camera makes this the nearest. Otherwise some map tiles come after it.
+    const edge = PolylineGeometry.createGeometry(new PolylineGeometry({ positions: round(5), width: 3, arcType: ArcType.NONE, vertexFormat: PolylineColorAppearance.VERTEX_FORMAT }))!;
+    edge.boundingSphere = new BoundingSphere(edge.boundingSphere!.center, 2e6);
+    put(new GeometryInstance({ geometry: edge, attributes: { color: colour(look.line, 1) } }), new PolylineColorAppearance({ translucent: true }));
+  };
   /** Looks north and down at the box, as near as keeps it all in view with everything drawn below it. */
   const aim = (b: Box4, padding: number) => {
     if (!stage.el.clientWidth || !stage.el.clientHeight) return; // a host may show the frame late, and no size makes the camera NaN for good
-    const deepest = Math.min(0, ...[...before.values()].flatMap((m) => [m.at, ...(m.path ?? [])]).map((p) => p.z));
+    const deepest = block ? -block.depth_m : Math.min(0, ...[...before.values()].flatMap((m) => [m.at, ...(m.path ?? [])]).map((p) => p.z));
     const corners = [0, deepest].flatMap((h) => [[b[0], b[1]], [b[0], b[3]], [b[2], b[1]], [b[2], b[3]]].map(([x, y]) => Cartesian3.fromDegrees(x, y, h)));
     const c = scene!.camera, h = stage.el.clientHeight, middle = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, deepest / 2));
     let north = 0, far = 2e7;
@@ -129,7 +160,7 @@ const cesium: MakeRenderer = (): Renderer => {
       hand.tiltEventTypes = [CameraEventType.RIGHT_DRAG, CameraEventType.MIDDLE_DRAG, CameraEventType.PINCH, { eventType: CameraEventType.LEFT_DRAG, modifier: KeyboardEventModifier.CTRL }];
       hand.zoomEventTypes = [CameraEventType.WHEEL, CameraEventType.PINCH];
       canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-      lines = scene.primitives.add(new PolylineCollection()); spots = scene.primitives.add(new BillboardCollection({ blendOption: BlendOption.TRANSLUCENT }));
+      earth = scene.primitives.add(new PrimitiveCollection()); lines = scene.primitives.add(new PolylineCollection()); spots = scene.primitives.add(new BillboardCollection({ blendOption: BlendOption.TRANSLUCENT }));
       let down: { x: number; y: number } | null = null;
       const spot = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }; // offsetX is wrong under some page zooms
       const press = (e: PointerEvent) => { down = e.isPrimary && e.button === 0 ? spot(e) : null; };
@@ -151,7 +182,9 @@ const cesium: MakeRenderer = (): Renderer => {
       if (refit && marks.length) { aim(refit.box, refit.padding); refit = null; }
       scene!.requestRender();
     },
-    theme(t) { theme = t; dress(); for (const [k, m] of before) { drop(k); add(m); } },
+    block(b) { block = b; dig(); scene!.requestRender(); },
+    locate: (p) => project(Cartesian3.fromDegrees(p.lon, p.lat, p.z)),
+    theme(t) { theme = t; dress(); dig(); for (const [k, m] of before) { drop(k); add(m); } },
     fit(box, padding) { refit = before.size ? null : { box, padding }; aim(box, padding); },
     /** The ground seen at points across the view: some of a tilted view is sky. Ground near the horizon is left out, being far from what is looked at. */
     bounds() {

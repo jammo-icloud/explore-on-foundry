@@ -13,6 +13,8 @@ export const TONES: Record<Theme, Record<Tone, string>> = {
   dark: { well: '#6cc070', idle: '#999999', quake: '#ff6b7d' },
 };
 export const OPACITY: Record<Tone, number> = { well: 0.55, idle: 0.55, quake: 0.8 };
+/** The block of ground (block.ts): its top and the lines on it, and its sides. See-through, so the map and the marks stay readable. */
+export const EARTH: Record<Theme, { top: string; line: string; side: string }> = { light: { top: '#639922', line: '#3b6d11', side: '#a8651a' }, dark: { top: '#97c459', line: '#c0dd97', side: '#ef9f27' } };
 export const EDGE: Record<Theme, { plain: string; focus: string }> = { light: { plain: '#ffffff', focus: '#000000' }, dark: { plain: '#ffffff', focus: '#ffffff' } };
 
 /** Simple outlines on a 24 by 24 grid. Any engine can turn one into an image; the legend draws them as they are. */
