@@ -38,7 +38,7 @@ What a renderer may not do: popups, labels, a clock, colours, fetching data, tok
 - **Converted once, on the server** (`src/core/geo.ts`), before a scene exists. A renderer sees longitude, latitude and height, never another system.
 - **What can't be converted isn't drawn.** It is counted and explained, as today.
 - **One level for every depth.** Wells are measured from the ground and earthquakes from sea level, about 1 km apart in West Texas. The scene puts both on the ground (`Position.z`), using a saved grid of ground heights (`data/ground.json`). Where a height is missing, the whole map uses sea level and says so. An engine draws `z` and converts nothing.
-- **The ground grid is empty today,** so maps use sea level. Filling it is one download, not yet approved.
+- **The ground grid covers the earthquake region** (29 to 35 N, 107 to 99 W) at about 2 km, from USGS (`scripts/fetch-ground.mjs`). A sharp peak reads too low. Another region needs its own grid; Otway has none.
 - **A depth nobody measured is drawn hollow** and its popup says so (`src/lib/depths.ts`). In the copy of 28 December 2026 that is 12% of earthquakes, all at exactly 6.0999 km.
 - **"From sea level" is an assumption for Texas events.** USGS doesn't state it for each one. We found it in a search extract of a 2025 study and haven't read the study.
 - **Accuracy travels with the place,** so a map can show doubt and a popup can say it.

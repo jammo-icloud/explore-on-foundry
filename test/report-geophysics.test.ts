@@ -41,14 +41,14 @@ test('the circle takes every catalogued event in it, and says when it reaches pa
 test('a depth much of the catalog shares is not a measurement; an ordinary repeat is', () => {
   const es = [...made(400, 1), ...Array.from({ length: 60 }, (_, i) => event(`s${i}`, 2, i + 1, { depth_km: 6.0999 })), ...Array.from({ length: 10 }, (_, i) => event(`r${i}`, 2, i + 1, { depth_km: 7.1 })), event('d', 2, 3, { depth_km: 5 }), event('none', 2, 3, { depth_km: null })];
   assert.deepEqual(sharedDepths(es), [5, 6.0999]);
-  const s = around(catalog(es), WELL), f = drawn(depthSection(s, { top_ft: 4800, bottom_ft: 5850, name: 'SWD-X', cites: [2] }, [1]));
+  const s = { ...around(catalog(es), WELL), ground_m: null }, f = drawn(depthSection(s, { top_ft: 4800, bottom_ft: 5850, name: 'SWD-X', cites: [2] }, [1]));
   assert.deepEqual(f.cites, [1, 2]); assert.match(words(f), /Not drawn: 62 events with no measured depth/); assert.match(f.method, /exactly 5 or 6\.0999 km/); assert.match(f.uncertainty, /start from different levels/);
   assert.equal(f.drawing.marks.filter((m) => m.kind === 'circle' && m.fill === '#f47230').length, 410);
   assert.match(words(catalogQuality(s, [1])), /61 of 472/);
 });
 
 test('distance and depth share one scale, and the interval is where its feet put it', () => {
-  const f = drawn(depthSection(around(catalog([event('a', 2, 5, { depth_km: 3 }), event('b', 2, 5, { depth_km: 8.2 })]), WELL), { top_ft: 3280.84, bottom_ft: 6561.68, name: 'x', cites: [] }, [1])), at = (s: string) => f.drawing.marks.filter((m) => m.kind === 'text' && m.text === s) as Array<{ x: number; y: number; anchor?: string }>;
+  const f = drawn(depthSection({ ...around(catalog([event('a', 2, 5, { depth_km: 3 }), event('b', 2, 5, { depth_km: 8.2 })]), WELL), ground_m: null }, { top_ft: 3280.84, bottom_ft: 6561.68, name: 'x', cites: [] }, [1])), at = (s: string) => f.drawing.marks.filter((m) => m.kind === 'text' && m.text === s) as Array<{ x: number; y: number; anchor?: string }>;
   const down = (at('4')[0].y - at('2')[0].y) / 2, across = (at('4')[1].x - at('2')[1].x) / 2; assert.ok(Math.abs(down - across) < 1e-6, `${down} ${across}`);
   const band = f.drawing.marks.find((m) => m.kind === 'rect') as { y: number; h: number }; assert.ok(Math.abs(band.h - down) < 0.01); assert.ok(Math.abs(band.y - 48 - down) < 0.01);
 });

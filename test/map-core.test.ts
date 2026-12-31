@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { depthText } from '../src/lib/depths';
-import { heightIn } from '../src/lib/ground';
+import { groundAt, heightIn } from '../src/lib/ground';
 import type { MapView } from '../src/lib/map';
 import { ENGINES, engineOf } from '../src/map/engines';
 import { changes, Frames, popup, windowStats } from '../src/map/frame';
@@ -49,7 +49,8 @@ test('every depth is on one level, and a depth nobody measured says so', () => {
 
 test('the ground grid is read between its points, and says nothing outside them', () => {
   const g = { source: 'x', west: -104, north: 32, step_lon: 1, step_lat: 1, columns: 2, rows: 2, metres: [100, 200, 300, 400] };
-  assert.deepEqual([heightIn(g, 32, -104), heightIn(g, 31, -103), heightIn(g, 31.5, -103.5), heightIn(g, 30.9, -103.5), heightIn({ ...g, metres: [] }, 31.5, -103.5)], [100, 400, 250, null, null]);
+  assert.deepEqual([heightIn(g, 32, -104), heightIn(g, 31, -103), heightIn(g, 31.5, -103.5), heightIn(g, 30.6, -104), heightIn(g, 30.4, -103.5), heightIn({ ...g, metres: [] }, 31.5, -103.5)], [100, 400, 250, 300, null, null]);
+  assert.ok(Math.abs(groundAt(31.9425, -102.2019)! - 875) < 15, 'Midland airport, 875 m'); assert.equal(groundAt(-38.6, 142.9), null, 'Otway is outside the saved grid');
 });
 
 test('a popup is text, never markup, and says how sure a place is', () => {

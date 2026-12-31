@@ -117,7 +117,7 @@ Drawn from data on hand and checked by eye, in both the SVG and the PNG that old
 2. **Two new blocks in `model.ts`:** `tables` (title, caption, columns, rows, cites) and `refusals` (title, why, needs), and `method`, `units` and `uncertainty` on `Figure`. The four renderers print them. `exhibit.ts` has the shapes.
 3. **In `build.ts`, `figures()`:** for each cited area, `around(catalog, well)`, then `catalogQuality`, `timeline`, `depthSection`, `frequencyFigure`, `largest`, in that order. For each cited log, `logHeader` and `logQuality` before the curves, and `logPlot` in place of `logTracks`. For a permit with confirmed tops, `topsColumn` and `topsTable`: the present `interval()` draws SWD-034's four tops on top of each other, with no names.
 4. **In `usgs.ts`:** keep `nst`, `gap`, `dmin`, `rms` and `net` from the feed we already get. `horizontalError`, `depthError` and `magError` are in USGS's CSV format, which is the same request with `format=csv` [S].
-5. **Done (2026-12-31).** Set depths are marked in the map, reports and answers (`src/lib/depths.ts`), and depths are taken as from sea level. `depthSection` puts the interval on the same level once `data/ground.json` has ground heights.
+5. **Done (2026-12-31).** Set depths are marked in the map, reports and answers (`src/lib/depths.ts`), and depths are taken as from sea level. `depthSection` puts the interval on the same level, using the ground heights in `data/ground.json`.
 
 ## For a practising geophysicist
 

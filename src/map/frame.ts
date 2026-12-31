@@ -66,5 +66,5 @@ export function popup(scene: Scene, t: Thing, w: Span): { title: string; lines: 
   const f = t.facts, near = t.at.accuracy_m ? `, within ${t.at.accuracy_m} m` : '';
   if (fromFiles(scene, t)) return { title: t.label, lines: [`${t.at.lat.toFixed(5)}, ${t.at.lon.toFixed(5)}${near} (from ${t.at.given_in})`, `${f.location_status}: ${f.basis}`] };
   if (t.kind === 'well') return { title: t.id, lines: [`${f.status}, ${f.rate_bbl_per_day} bbl/day now`, `${Math.round(wellRate(scene, t, w))} bbl/day in window`] };
-  return { title: t.label, lines: [`${new Date(t.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC`, depthText(f.depth_km, f.depth_set, f.ground_m)] };
+  return { title: t.label, lines: [`${new Date(t.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC`, depthText(typeof f.depth_km === 'number' ? Math.round(f.depth_km * 10) / 10 : null, f.depth_set, f.ground_m)] };
 }

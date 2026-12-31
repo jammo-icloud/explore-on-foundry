@@ -821,6 +821,6 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Set depths are marked once** (`src/lib/depths.ts`), against the whole catalog, for the map, the tools, reports and the geophysics figures. The tools tell the model not to compare them with a well's interval.
 - **One level for all depths,** worked out in the scene and not in an engine. See [plan-maps.md](plan-maps.md), Positions.
 - **Assumed:** Texas events are measured from sea level. The source is a search extract, not a document we read. TexNet could confirm it.
-- **Waiting:** ground heights. The grid is empty, so Cesium says its depths start at sea level.
-- **Seen in a browser** with the real catalog and no background map: both levels, tilting, hollow marks and the legend. The ground-level view used an invented height. Not deployed.
+- **Ground heights** come from one USGS file, 0.79 MB, downloaded once with the user's approval and saved as `data/ground.json`. USGS puts it in the public domain and asks for a credit, which is in the file. Checked: SWD-034 reads 1,008 m, and its log's drill floor is 1,013 m. All 9,707 earthquakes are covered.
+- **Seen in a browser** with the real catalog and no background map: both levels, tilting, hollow marks and the legend. Not deployed.
 - **Also fixed:** a quick flick in Cesium threw everything out of view, so its momentum is off.
