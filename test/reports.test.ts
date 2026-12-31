@@ -20,12 +20,15 @@ import type { Principal } from '../src/core/types';
 import type { AnalyzeResult, DocumentRecord } from '../src/lib/documents';
 import { haversineKm, type Earthquake } from '../src/lib/usgs';
 import { getWell } from '../src/lib/wells';
+import { quakeLocation, wellLocation } from '../src/lib/ontology';
+import { Frames, popup } from '../src/map/frame';
+import { PLAIN_WELL } from '../src/map/style';
 import { buildServer } from '../src/mcp/server';
 import { buildReport } from '../src/report/build';
 import { backgroundOf, backgroundPng, SOURCES } from '../src/lib/report-tiles';
 import { interval, logTracks, MAP_BOX, MAP_PIXELS, mapPicture, months, ticks } from '../src/report/figures';
 import { html as htmlOf } from '../src/report/html';
-import { areaFor, around, reportView, tileArea, toLonLat, toPixel, zoomed, type ReportMap } from '../src/report/scene';
+import { areaFor, around, reportScene, reportView, tileArea, toLonLat, toPixel, zoomed, type ReportMap } from '../src/report/scene';
 import { fileName, render } from '../src/report';
 import { markdown } from '../src/report/markdown';
 import type { File, Report } from '../src/report/model';
@@ -193,6 +196,12 @@ test('the background is in every format, and the surroundings are asked for only
   for (const s of [w.get('word/media/figure1.svg')!, html.bytes, z.get('figures/figure-1.svg')!]) assert.ok(s.toString().includes(inside));
   assert.ok(/\/Subtype\/Image\/Width 612\/Height 396/.test(pdf.bytes.toString('latin1'))); pdfText(pdf.bytes);
   const p = PNG.sync.read(w.get('word/media/figure1.png')!); assert.ok(p.width > 1000);
+});
+
+test('a well from a file sits beside a disposal well and an earthquake, each as itself', () => {
+  const places = [spot([-103.5, 31.5], 0, 'Gull-1'), wellLocation(getWell('SWD-014', [])), quakeLocation(QUAKE)!], v = reportView(places, [], NOW), scene = reportScene({ ...v, area: mapOf([[-103.5, 31.5], [-103.9, 31.8]]).area });
+  assert.equal(scene.about, 'operations'); const all = { from: scene.period[0], to: scene.period[1] }, m = new Frames(scene).at(all).find((x) => x.key === 'well:W0')!;
+  assert.deepEqual([m.tone, m.size], ['well', PLAIN_WELL]); for (const t of scene.things) assert.ok(!/undefined|NaN/.test(JSON.stringify(popup(scene, t, all))), t.id);
 });
 
 test('hostile names stay text in the live map\'s data, and nothing secret or extra is in the file', async () => {

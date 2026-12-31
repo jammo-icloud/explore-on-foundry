@@ -36,9 +36,8 @@ async function start() {
     const layers = await Promise.all([...m.around, ...(close ? [{ area: m.area, png: close }] : [])].map(async (l) => ({ area: l.area, image: await bitmap(l.png) })));
     swap(true); // first: the map measures its box as it starts
     const p = page([leaflet]); p.theme('light');
-    await p.show(reportScene(m), layers.length ? savedBasemap(layers, m.credit ?? '') : null);
+    await p.show(reportScene(m), layers.length ? savedBasemap(layers, m.credit ?? '') : null, null, ''); // the caption says why, when there is no background
     if (!p.state().engine) throw new Error('no engine');
-    document.getElementById('nomap')!.textContent = ''; // the caption says why there is no background
     Object.assign(window, { exploreMap: p }); // for our own checks
   } catch (err) { console.warn(`The live map can't start: ${(err as Error).message}`); swap(false); }
 }
