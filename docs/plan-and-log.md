@@ -851,4 +851,5 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Also:** picking an earthquake draws a line up to the ground, with the popup beside it. The 3D map opens at a lower angle (26 degrees, was 40), and its legend is under the map, where it hides nothing.
 - **Found on the way:** Cesium sorts see-through things by distance, so some map tiles were drawn before the block and some after, which left patches. The block now goes first and its edge last.
 - **An engine can say it brings its own background map** (`background: 'own'`), which Mapbox needs: Azure Maps' tiles may not be drawn on it.
+- **Checked live in Copilot,** over the Azure map: the block, the ruler, and the line and popup for a picked earthquake. 34 live checks and 122 tests pass. Both engines pass `/check.html`.
 - **Agreed with the Mapbox session:** Mapbox stays flat. It is ready except for a real token.
