@@ -11,6 +11,7 @@ import { getEarthquake, InputError } from '../lib/usgs';
 import { getWell } from '../lib/wells';
 import { actionStore } from '../lib/well-store';
 import { buildReport } from '../report/build';
+import { exploreUrl } from '../report/explore';
 import { fileName, FORMATS, render, type Format } from '../report';
 import { Sources } from '../report/sources';
 import { ACTION, READ, run, type ToolEnv } from './env';
@@ -114,7 +115,7 @@ export function registerReports(server: McpServer, env: ToolEnv): void {
     const kept = await findingsOf(env).list(who.id, a.topic), saved: NewFinding[] = given && !a.include_saved ? given : kept;
     const left = kept.length - new Set(saved.map((f) => f.text)).size;
     if (!saved.length) throw new InputError('nothing is saved under that topic. Give the findings, or see list_findings for the topics');
-    const now = new Date(), report = await buildReport(title, saved, sourcesOf(env), now, { background: backgroundOf(), live: formats.includes('html') }), files = render(report, formats);
+    const now = new Date(), report = await buildReport(title, saved, sourcesOf(env), now, { background: backgroundOf(), live: formats.includes('html'), explore: exploreUrl() }), files = render(report, formats);
     const at = await keep(`${fileName(title)} ${now.toISOString().slice(0, 10)}`, files);
     env.log(`REPORT ${report.sections.length} sections, ${report.sources.length} sources, ${report.figures.length} figures, ${files.map((f) => `${f.name.split('.').pop()} ${f.bytes.length}`).join(', ')}`);
     return {

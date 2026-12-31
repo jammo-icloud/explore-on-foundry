@@ -1,4 +1,5 @@
 import { clean, day, type Report } from './model';
+import { OPEN, openText } from './explore';
 import { svg } from './svg';
 import { zip } from './zip';
 
@@ -13,7 +14,7 @@ export function markdown(r: Report): string {
     r.notices.map((x) => `> ${md(x)}`).join('\n>\n'),
     ...r.sections.flatMap((s) => [`## ${md(s.heading)}`, ...s.findings.map((f) => [`${md(f.text)} ${cite(f.cites)}`.trim(), ...f.flags.map((x) => `*${md(x)}*`)].join('  \n'))]),
     r.figures.length ? '## Figures' : '',
-    ...r.figures.flatMap((f) => [`![${md(f.alt)}](figures/figure-${f.n}.svg)`, `**Figure ${f.n}. ${md(f.title)}.** ${md(f.caption)} ${cite(f.cites)}`.trim()]),
+    ...r.figures.flatMap((f) => [`![${md(f.alt)}](figures/figure-${f.n}.svg)`, `**Figure ${f.n}. ${md(f.title)}.** ${md(f.caption)} ${cite(f.cites)}`.trim(), f.open ? `[${OPEN}](${link(f.open.url)})${md(openText(f.open))}` : '']),
     r.sources.length ? '## Sources' : '',
     ...r.sources.map((s) => [
       `<a id="source-${s.n}"></a>**\\[${s.n}\\]** ${s.url ? `[${md(s.name)}](${link(s.url)})` : md(s.name)}, ${md(s.where)}${s.private ? ' (private to the author)' : ''}`,

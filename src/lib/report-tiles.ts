@@ -1,8 +1,8 @@
 /**
  * The background under a map in a report, as one PNG for exactly the area drawn. An install chooses the source with
  * REPORT_BACKGROUND, because a report is saved and forwarded, which most map licences don't allow:
- * - none (the default): nothing is asked for, and the map has a plain grid.
- * - usgs: USGS National Map, the United States only. Public domain. USGS sees which area is asked for.
+ * - none, or not set: nothing is asked for, and the map has a plain grid.
+ * - usgs (what scripts/up.sh sets unless told otherwise): USGS National Map, the United States only. Public domain. USGS sees which area is asked for.
  * Azure Maps isn't here on purpose. Its terms forbid saving its tiles "under any circumstances", and altering a print
  * except to resize it: https://www.microsoft.com/licensing/terms/productoffering/MicrosoftAzure/MCA (Azure Maps, Print Rights).
  */

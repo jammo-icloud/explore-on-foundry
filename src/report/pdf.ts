@@ -5,6 +5,7 @@
  */
 import { deflateSync } from 'node:zlib';
 import { PNG } from 'pngjs';
+import { OPEN, openText } from './explore';
 import { clean, day, type Drawing, type Report } from './model';
 
 const REG = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
@@ -115,7 +116,7 @@ export function pdf(r: Report): Buffer {
     for (const f of s.findings) { para([{ text: f.text }, ...cite(f.cites)], { after: f.flags.length ? 0 : 7 }); f.flags.forEach((x, i) => para([{ text: x }], { size: 9.5, ink: SOFT, after: i === f.flags.length - 1 ? 7 : 0 })); }
   }
   if (r.figures.length) heading('Figures', r.figures[0].drawing.height + 60);
-  for (const g of r.figures) { draw(g.drawing); para([{ text: `Figure ${g.n}. ${g.title}.`, bold: true }, { text: ` ${g.caption}` }, ...cite(g.cites)], { size: 9.5, ink: SOFT, after: 18 }); }
+  for (const g of r.figures) { draw(g.drawing); para([{ text: `Figure ${g.n}. ${g.title}.`, bold: true }, { text: ` ${g.caption}` }, ...cite(g.cites)], { size: 9.5, ink: SOFT, after: g.open ? 3 : 18 }); if (g.open) para([{ text: OPEN, to: g.open.url }, { text: openText(g.open) }], { size: 9.5, ink: SOFT, after: 18 }); }
   if (r.sources.length) heading('Sources');
   for (const s of r.sources) {
     room(48); spots.set(s.n, { page: pages.length - 1, y });
