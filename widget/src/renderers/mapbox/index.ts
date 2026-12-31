@@ -76,7 +76,7 @@ const mapbox: MakeRenderer = (): Renderer => {
   };
 
   return {
-    engine: 'mapbox', symbols: BOOK, deep: false,
+    engine: 'mapbox', symbols: BOOK, deep: false, background: 'own',
     async mount(s) {
       stage = s; theme = wanted = s.theme;
       if (!s.token) throw new Error('no Mapbox token is set up');
