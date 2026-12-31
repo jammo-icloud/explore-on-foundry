@@ -217,7 +217,8 @@ export function summarise(v: MapView): string {
   ];
   if (s.drawn_from_magnitude !== null) lines.push(`Too many to draw: the map shows the largest ${s.earthquakes}, M${s.drawn_from_magnitude} and up, across the whole period. Tell the user the smaller ones are left out.`);
   if (v.focus && s.focus_change_pct !== null) lines.push(`${v.focus} monthly injection changed ${s.focus_change_pct >= 0 ? '+' : ''}${s.focus_change_pct}% over the period.`);
-  lines.push('The user can scrub time and resize the window on the map; describe what it shows, not the raw data.');
+  lines.push('These counts are complete for that place, radius, period and magnitude. If another count differs, say which of those differs.');
+  lines.push('If the user only asked for a map, this answers it. They can scrub time and resize the window; describe the map, not the raw data.');
   return lines.join('\n');
 }
 

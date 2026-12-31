@@ -12,8 +12,12 @@ export type Box4 = [number, number, number, number]; // west, south, east, north
  */
 export interface Position {
   lon: number; lat: number;
-  /** Metres, up positive, and what they are measured from. Null: not known, so draw it on the ground. */
-  height: { m: number; ref: 'ellipsoid' | 'sea level' | 'ground' | 'unstated' } | null;
+  /** Metres, up positive, and what the source measured them from. Null: not known. */
+  height: { m: number; from: 'sea level' | 'ground' } | null;
+  /** The ground's height above sea level here, in metres. Null: not known. */
+  ground_m: number | null;
+  /** Where to draw it: metres above the ground the engine draws, so below it is negative. Worked out here, once, for every engine. */
+  z: number;
   /** How far out the place could be. Null when the source gives no figure. */
   accuracy_m: number | null;
   /** The system the source used, for the popup. */
@@ -30,6 +34,8 @@ export interface Thing {
 export interface Series { of: string; unit: string; points: Array<{ t: number; v: number }> }
 export interface Scene {
   about: 'operations' | 'subsurface';
+  /** What z = 0 means. Sea level only when some place with a depth has no known ground height, since one picture needs one level. */
+  level: 'ground' | 'sea level';
   title: string; subtitle: string; notes: string[];
   things: Thing[]; series: Map<string, Series>; charted: Series | null;
   focus: string | null; bounds: Box4 | null;
@@ -39,24 +45,28 @@ export interface Scene {
 
 const month = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+/** A height on the picture's own level. With no ground height, a depth down a well can't be moved to sea level, so it stays as it is. */
+const zOf = (h: Position['height'], ground: number | null, level: Scene['level']) => (h === null ? 0 : level === 'sea level' ? (h.from === 'ground' ? (ground ?? 0) + h.m : h.m) : h.from === 'ground' ? h.m : h.m - ground!);
+
 export function sceneOf(v: MapView): Scene {
   const below = v.about === 'subsurface', s = v.summary, from = s.drawn_from_magnitude;
   const series = v.series.map((x): Series => ({ of: x.entity_id, unit: x.unit, points: x.points.map((p) => ({ t: Date.parse(`${p.t}T00:00:00Z`), v: p.v })) }));
   const period: [number, number] = [Date.parse(v.time_extent[0]), Date.parse(v.time_extent[1])];
+  const ground = (p: Record<string, unknown>) => (typeof p.ground_m === 'number' ? p.ground_m : null);
+  const level = v.features.some((f) => typeof f.properties.depth_km === 'number' && ground(f.properties) === null) ? 'sea level' : 'ground';
   return {
-    about: below ? 'subsurface' : 'operations', title: v.title, focus: v.focus, bounds: v.bbox, period, window: [Date.parse(v.window[0]), Date.parse(v.window[1])], drawn_from_magnitude: from,
+    level, about: below ? 'subsurface' : 'operations', title: v.title, focus: v.focus, bounds: v.bbox, period, window: [Date.parse(v.window[0]), Date.parse(v.window[1])], drawn_from_magnitude: from,
     subtitle: below ? `${s.wells} wells with an established location`
       : `${s.wells} wells (${s.injecting} injecting) · ${from == null ? s.earthquakes : `largest ${s.earthquakes} of ${s.earthquakes_matching}`} earthquakes ≥ M${v.query.min_magnitude} within ${v.query.radius_km} km · ${month(period[0])} to ${month(period[1])}`,
     notes: [...(from == null ? [] : [`Too many earthquakes to draw: M${from} and up are shown, smaller ones are left out`]), ...v.sources],
     things: v.features.map((f): Thing => {
-      const p = f.properties, depth = p.depth_km;
+      const p = f.properties, height: Position['height'] = f.kind === 'earthquake' && typeof p.depth_km === 'number' ? { m: -p.depth_km * 1000, from: 'sea level' } : null; // lib/depths.ts says why sea level
       return {
         id: f.id, kind: f.kind, label: f.label, path: null, time: f.time ? Date.parse(f.time) : null, facts: p,
         at: {
           lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], given_in: typeof p.source_crs === 'string' ? p.source_crs : null,
           accuracy_m: typeof p.accuracy_m === 'number' ? p.accuracy_m : null,
-          // USGS depths can be from sea level or from the local ground; the catalog doesn't say which for each event.
-          height: f.kind === 'earthquake' && typeof depth === 'number' ? { m: -depth * 1000, ref: 'unstated' } : null,
+          height, ground_m: ground(p), z: zOf(height, ground(p), level),
         },
       };
     }),

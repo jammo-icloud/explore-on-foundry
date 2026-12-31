@@ -21,9 +21,10 @@
   .popup { padding:8px 10px; max-width:260px; box-shadow:0 2px 10px rgba(0,0,0,.25); pointer-events:auto; z-index:2; overflow-wrap:anywhere; }
   .label { padding:2px 6px; white-space:nowrap; }
   #nomap { position:absolute; inset:0 0 auto 0; z-index:1000; display:flex; justify-content:center; text-align:center; padding:10px 60px; color:var(--muted); pointer-events:none; }
-  .legend { pointer-events:none; max-width:calc(100% - 20px); position:absolute; left:10px; bottom:10px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:1000; }
+  .legend { pointer-events:none; max-width:calc(100% - 20px); position:absolute; left:10px; bottom:24px; /* clear of the map credit, which must stay readable */ background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:1000; }
   #map.leaflet-container { background:var(--panel); font:inherit; }
   .legend:empty { display:none; }
+  #home { position:absolute; right:10px; top:10px; z-index:1000; font-size:12px; }
   .key { margin-right:8px; white-space:nowrap; }
   .key svg { width:10px; height:10px; margin-right:4px; vertical-align:-1px; }
   .leaflet-control-attribution { font-size:10px; }
@@ -59,6 +60,7 @@
     <div id="over"></div>
     <div id="nomap"></div>
     <div class="legend" id="legend"></div>
+    <button id="home" title="Go back to the view that shows everything" hidden>Show all</button>
   </div>
   <footer>
     <div class="row">

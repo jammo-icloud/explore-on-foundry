@@ -6,6 +6,7 @@
  * Fields map directly from USGS's GeoJSON (properties and geometry).
  */
 
+import { DEPTHS_FROM, marked, SET_DEPTH } from './depths';
 import { earthquakeCatalog } from './quake-cache';
 
 const FDSN = 'https://earthquake.usgs.gov/fdsnws/event/1/query';
@@ -57,6 +58,8 @@ export interface Earthquake {
   tsunami: boolean;
   url: string | null;
   distance_km?: number;
+  /** The depth was probably set by the locating program, not measured (depths.ts). Added when read, never saved. */
+  depth_set?: true;
 }
 
 export class InputError extends Error {}
@@ -174,7 +177,7 @@ export async function fetchCatalog(fetchFn: typeof fetch = fetch, now = new Date
   return { as_of: now.toISOString(), earthquakes: [...all.values()] };
 }
 
-export async function searchEarthquakes(raw: Record<string, unknown>, load: LoadCatalog = earthquakeCatalog, now = new Date(), limits: Pick<typeof LIMITS, 'maxDays' | 'maxResults'> = LIMITS) {
+export async function searchEarthquakes(raw: Record<string, unknown>, load: LoadCatalog = earthquakeCatalog, now = new Date(), limits: Pick<typeof LIMITS, 'maxDays' | 'maxResults'> = LIMITS, around?: string) {
   const p = parseSearch(raw, limits);
   const inside = (lat: number, lon: number) => lat >= REGION.south && lat <= REGION.north && lon >= REGION.west && lon <= REGION.east;
   const point = p.latitude !== undefined;
@@ -185,6 +188,7 @@ export async function searchEarthquakes(raw: Record<string, unknown>, load: Load
   const catalog = await load();
   const since = now.getTime() - p.days * 86_400_000;
   const found = catalog.earthquakes
+    .map((q) => marked(q, catalog.earthquakes))
     .map((q) => (point ? { ...q, distance_km: Math.round(haversineKm(p.latitude!, p.longitude!, q.latitude, q.longitude) * 10) / 10 } : { ...q }))
     .filter((q) => q.occurred_at !== null && Date.parse(q.occurred_at) >= since
       && (q.magnitude ?? -9) >= p.min_magnitude
@@ -193,7 +197,11 @@ export async function searchEarthquakes(raw: Record<string, unknown>, load: Load
       && (!box || (q.latitude >= p.south! && q.latitude <= p.north! && q.longitude >= p.west! && q.longitude <= p.east!)));
   if (p.order_by === 'magnitude') found.sort((a, b) => b.magnitude! - a.magnitude!);
   const quakes = found.slice(0, p.limit);
+  // Worked out from every match, not from the rows returned: a model that counted rows, or took their largest, was wrong.
+  const top = found.reduce<Earthquake | null>((m, q) => ((q.magnitude ?? -9) > (m?.magnitude ?? -9) ? q : m), null);
+  const by_magnitude = Object.fromEntries([1.5, 2, 2.5, 3, 4, 5].filter((m) => m >= p.min_magnitude).map((m) => [`M${m}+`, found.filter((q) => q.magnitude! >= m).length]));
   const truncated = found.length > quakes.length;
+  const set = quakes.filter((q) => q.depth_set).length;
 
   // Where the search reaches past the copy's edge, say so: "none found" must not mean "not looked".
   const reach = p.radius_km ?? 0;
@@ -204,17 +212,25 @@ export async function searchEarthquakes(raw: Record<string, unknown>, load: Load
     : !box || !inside(p.south!, p.west!) || !inside(p.north!, p.east!);
   const notes = [
     truncated && (p.order_by === 'time'
-      ? `Only the newest ${p.limit} of ${found.length} events are here; older ones, possibly larger, are missing. For the largest, search again with order_by "magnitude".`
-      : `Only the largest ${p.limit} of ${found.length} events are here; smaller ones are missing.`),
+      ? `The list has only the newest ${p.limit} of ${found.length} events. The totals and the largest cover them all. To list the largest ones, search again with order_by "magnitude".`
+      : `The list has only the largest ${p.limit} of ${found.length} events. The totals cover them all.`),
     past && `Only events in ${REGION_TEXT}, are covered; the rest of the area asked about is not.`,
     !past && p.min_magnitude < REGION.min_magnitude && `Only M${REGION.min_magnitude} and up is covered; smaller events are missing.`,
+    set && `${set} of these ${quakes.length} events ${set === 1 ? 'has' : 'have'} a depth that wasn't measured. ${SET_DEPTH}`,
+    p.max_depth_km !== undefined && 'The depth filter also used set depths, so it may have kept or dropped events wrongly.',
   ].filter(Boolean);
   return {
+    // Said back in words, so a search of the wrong place or period shows.
+    searched: `${point ? `within ${p.radius_km} km of ${around ?? `the point ${p.latitude}, ${p.longitude}, which is not a named well`}` : box ? 'the box given' : 'the whole region'}, M${p.min_magnitude} and up, ${new Date(since).toISOString().slice(0, 10)} to ${now.toISOString().slice(0, 10)}`,
     query: { ...p, window_start: new Date(since).toISOString() },
-    count: quakes.length,
+    total: found.length,
+    by_magnitude,
+    largest: top && { id: top.id, magnitude: top.magnitude, occurred_at: top.occurred_at, place: top.place, ...(point ? { distance_km: (top as { distance_km?: number }).distance_km } : {}) },
+    listed: quakes.length,
     truncated,
     ...(notes.length ? { warning: notes.join(' ') } : {}),
     earthquakes: quakes,
+    depths_are: DEPTHS_FROM,
     data_as_of: catalog.as_of,
     source: 'USGS Earthquake Hazards Program (FDSN event service), copied at most once a day',
   };
@@ -225,6 +241,6 @@ export async function getEarthquake(eventId: unknown, load: LoadCatalog = earthq
   const catalog = await load();
   const q = catalog.earthquakes.find((e) => e.id.toLowerCase() === eventId.toLowerCase());
   return q
-    ? { found: true, earthquake: q, data_as_of: catalog.as_of }
+    ? { found: true, earthquake: marked(q, catalog.earthquakes), depths_are: DEPTHS_FROM, data_as_of: catalog.as_of }
     : { found: false, event_id: eventId, note: `Not in the saved copy, which covers ${REGION_TEXT}, for two years up to ${catalog.as_of}.` };
 }

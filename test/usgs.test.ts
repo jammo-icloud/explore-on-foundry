@@ -6,7 +6,7 @@ import { catalogUrl, fetchCatalog, getEarthquake, haversineKm, InputError, mapFe
 
 const fixture = JSON.parse(readFileSync(join(__dirname, '../../test/fixtures/usgs-permian.json'), 'utf8'));
 const NOW = new Date('2026-11-18T00:00:00Z');
-const quake = (id: string, mag: number, at: string, lat = 31.9, lon = -103.5, depth = 5): Earthquake =>
+const quake = (id: string, mag: number, at: string, lat = 31.9, lon = -103.5, depth = 5.2): Earthquake =>
   mapFeature({ id, geometry: { type: 'Point', coordinates: [lon, lat, depth] }, properties: { mag, time: Date.parse(at) } })!;
 const copy = (...earthquakes: Earthquake[]) => async () => ({ as_of: '2026-11-17T20:00:00Z', earthquakes });
 
@@ -63,7 +63,7 @@ test('maps USGS features and adds distance', async () => {
   const catalog = await fetchCatalog((async () => new Response(JSON.stringify(fixture))) as unknown as typeof fetch, NOW);
   const newest = new Date(Math.max(...catalog.earthquakes.map((q) => Date.parse(q.occurred_at!))));
   const out = await searchEarthquakes({ latitude: 31.9, longitude: -103, radius_km: 150, days: 30, limit: 4 }, async () => catalog, newest);
-  assert.equal(out.count, 4);
+  assert.equal(out.listed, 4); assert.ok(out.total > 4);
   const q = out.earthquakes[0];
   assert.ok(q.id && q.place && typeof q.magnitude === 'number');
   assert.ok(q.distance_km! > 0 && q.distance_km! <= 150);
@@ -88,6 +88,8 @@ test('order_by magnitude gives the largest first, and a cut-off result says so',
   const byTime = await searchEarthquakes({ ...at, limit: 1 }, load, NOW);
   assert.equal(byTime.earthquakes[0].id, 'new');
   assert.match(byTime.warning ?? '', /order_by "magnitude"/);
+  assert.deepEqual([byTime.total, byTime.listed, byTime.largest?.id, byTime.by_magnitude['M4+']], [2, 1, 'big', 1]); // the totals see past the cut
+  assert.match(byTime.searched, /within 50 km of the point 31\.9, -103\.5, which is not a named well, M2\.5 and up/);
   assert.equal((await searchEarthquakes({ ...at, limit: 1, order_by: 'magnitude' }, load, NOW)).earthquakes[0].id, 'big');
   assert.equal((await searchEarthquakes({ ...at, limit: 2 }, load, NOW)).warning, undefined);
 });
@@ -109,4 +111,13 @@ test('the catalog is read page by page until a short page, and a failed page sav
   assert.deepEqual((await fetchCatalog(ok.fn, NOW, page)).earthquakes.map((q) => q.id), ['tx1', 'tx2', 'tx3', 'tx4', 'tx5']);
   assert.deepEqual(ok.offsets, [1, 3, 5]);
   await assert.rejects(fetchCatalog(usgs(3).fn, NOW, page), /503/);
+});
+
+test('a depth too many events share is marked, wherever an event is read', async () => {
+  const now = new Date('2026-12-01T00:00:00Z'), one = (i: number, depth_km: number) => ({ id: `tx${1000 + i}`, place: '', magnitude: 3, magnitude_type: 'ml', depth_km, latitude: 31.7, longitude: -103.5, occurred_at: new Date(now.getTime() - (i + 1) * 60_000).toISOString(), review_status: null, felt_reports: null, alert_level: null, significance: null, tsunami: false, url: null });
+  const all = { as_of: now.toISOString(), earthquakes: Array.from({ length: 100 }, (_, i) => one(i, i < 25 ? 6.0999 : 4 + i / 100)) }, load = async () => all;
+  const r = await searchEarthquakes({ limit: 30 }, load, now);
+  assert.equal(r.earthquakes.filter((q) => q.depth_set).length, 25); assert.match(r.warning!, /25 of these 30 events have a depth that wasn't measured/); assert.match(r.depths_are, /below sea level/);
+  const a = await getEarthquake('tx1000', load), b = await getEarthquake('tx1050', load);
+  assert.deepEqual([a.earthquake!.depth_set, b.earthquake!.depth_set], [true, undefined]); assert.ok(!('depth_set' in all.earthquakes[0]), 'the saved copy is left alone');
 });

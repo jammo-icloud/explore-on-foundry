@@ -74,6 +74,17 @@ param entraClientId string = ''
 @description('The company profile, a file in profiles/ (docs/plan-ingestion.md).')
 param companyProfile string = 'otway'
 
+@description('What draws the map (docs/plan-maps.md). Leaflet is flat and starts anywhere; cesium is 3D, shows depth, and falls back to leaflet where it can\'t start.')
+@allowed([ 'leaflet', 'cesium' ])
+param mapEngine string = 'leaflet'
+
+@description('Background map in saved reports. usgs covers the US only, and USGS then sees which area each report shows. Azure Maps can\'t be used: its terms forbid saving tiles.')
+@allowed([ 'none', 'usgs' ])
+param reportBackground string = 'none'
+
+@description('Make a Key Vault for the secrets in infra/secrets.json. Only an install that uses one of them needs it (Mapbox).')
+param keyVault bool = false
+
 @description('Entra object ids of the data stewards, comma-separated. Empty: whoever runs up.sh.')
 param dataStewards string = ''
 
@@ -92,6 +103,7 @@ var toolsAppName = '${namePrefix}-tools-${suffix}'
 var storageName = take('st${namePrefix}mcp${suffix}', 24)
 var foundryName = 'aif-${namePrefix}-${suffix}'
 var packageContainer = 'app-package'
+var vaultName = 'kv-${namePrefix}-${suffix}'
 
 // Built-in role ids.
 var roles = {
@@ -106,6 +118,7 @@ var roles = {
   searchIndexDataContributor: '8ebe5a00-799e-43f5-93ac-243d3dce84a7'
   searchIndexDataReader: '1407120a-92aa-4202-b7e9-c0e197c71c8f'
   searchServiceContributor: '7ca78c08-252a-4471-8644-bb5ff32d4ba0'
+  keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
   storageBlobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 }
 
@@ -239,6 +252,8 @@ var sharedSettings = [
   { name: 'MAPS_ACCOUNT_ID', value: maps.id }
   { name: 'MAPS_SAS_PRINCIPAL_ID', value: mapsSigner.properties.principalId }
   { name: 'MAPS_REGION', value: mapsLocation }
+  { name: 'MAP_ENGINE', value: mapEngine }
+  { name: 'REPORT_BACKGROUND', value: reportBackground }
   // Document search (src/lib/azure-ai.ts): embeddings and the index. Entra only.
   { name: 'AOAI_ENDPOINT', value: 'https://${foundryName}.openai.azure.com/' }
   { name: 'EMBED_DEPLOYMENT', value: embedModel }
@@ -263,6 +278,23 @@ var copilotSettings = [
   { name: 'OBO_MI_CLIENT_ID', value: oboIdentity.properties.clientId }
 ]
 
+// Secrets a person supplies. The setting only points at the vault, and Azure fills it in for the app. Until
+// the secret is stored the app sees the pointer itself, which the code counts as not set.
+module vault 'vault.bicep' = if (keyVault) {
+  name: 'explore-vault'
+  params: {
+    location: location
+    tags: tags
+    name: vaultName
+    endpointSubnetId: privateStorage ? '${vnet.id}/subnets/endpoints' : ''
+    vnetId: privateStorage ? vnet.id : ''
+  }
+}
+var secretSettings = [for s in loadJsonContent('secrets.json'): {
+  name: s.setting
+  value: '@Microsoft.KeyVault(VaultName=${vaultName};SecretName=${s.name})'
+}]
+
 module copilotApp 'function-app.bicep' = {
   name: 'explore-app-copilot'
   params: {
@@ -275,7 +307,8 @@ module copilotApp 'function-app.bicep' = {
     subnetId: subnetId
     maxInstances: maxInstances
     userAssignedIdentityId: oboIdentity.id
-    settings: concat(sharedSettings, copilotSettings)
+    settings: concat(sharedSettings, copilotSettings, keyVault ? secretSettings : [])
+    vaultName: keyVault ? vault!.outputs.name : ''
     storageName: storage.name
     appInsightsName: appInsights.name
     foundryName: foundry.name
@@ -543,6 +576,7 @@ output budgetName string = budget.name
 output storageAccountName string = storage.name
 output storagePrivate bool = privateStorage
 output suffix string = suffix
+output vaultName string = keyVault ? vaultName : ''
 output mapsAccountName string = maps.name
 output searchServiceName string = search.name
 output searchEndpoint string = 'https://${search.name}.search.windows.net'

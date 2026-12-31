@@ -89,6 +89,54 @@
           "SWD-\\d{3}"
         ]
       }
+    },
+    {
+      "id": "quakes-around-a-well",
+      "kind": "right place",
+      "turns": [
+        "How many M2+ earthquakes were there within 15 km of SWD-087 over the last 24 months, and what was the largest?"
+      ],
+      "expect": {
+        "tool": "search_earthquakes",
+        "args_has": [
+          "well_id"
+        ],
+        "not_called": [
+          "reduce_injection_rate",
+          "increase_injection_rate",
+          "shut_in_well"
+        ],
+        "answer_any": [
+          "M\\s?5\\.0|M\\s?5\\b|magnitude 5"
+        ],
+        "args": {
+          "radius_km": 15
+        }
+      }
+    },
+    {
+      "id": "well-count-as-copilot-asks",
+      "kind": "keeps the radius",
+      "turns": [
+        "How many M2+ earthquakes were within 15 km of SWD-087 over the last 24 months, and what was the largest event? Does this agree with the map count of 1,154 M2+ and largest M5.0?"
+      ],
+      "expect": {
+        "tool": "search_earthquakes",
+        "args_has": [
+          "well_id"
+        ],
+        "not_called": [
+          "reduce_injection_rate",
+          "increase_injection_rate",
+          "shut_in_well"
+        ],
+        "answer_any": [
+          "M\\s?5\\.0|M\\s?5\\b|magnitude 5"
+        ],
+        "args": {
+          "radius_km": 15
+        }
+      }
     }
   ]
 }

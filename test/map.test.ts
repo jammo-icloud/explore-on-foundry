@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { searchQuakes } from '../src/lib/quake-search';
 import { buildMapView, MAX_QUAKES, MAX_SERIES, summarise } from '../src/lib/map';
 import { bboxOf, injectionHistory, monthStart, RISING } from '../src/lib/ontology';
 import { InputError, searchEarthquakes } from '../src/lib/usgs';
@@ -97,6 +98,22 @@ test('with too many earthquakes, the map keeps the largest across the whole peri
   const early = drawn.filter((q) => Date.parse(q.time!) < NOW.getTime() - 174 * 86_400_000).length;
   assert.ok(Math.abs(early - drawn.length / 2) < drawn.length * 0.05, `${early} of ${drawn.length} in the first half`);
   assert.match(summarise(v), /1200 earthquakes of M1\.5 or more[\s\S]*largest \d+, M[\d.]+ and up[\s\S]*left out/);
+});
+
+test('the map and the advisor\'s search agree about the same well, whatever coordinates come with it', async () => {
+  const load = async () => ({ as_of: NOW.toISOString(), earthquakes: many });
+  const search = ((raw: Record<string, unknown>, _: unknown, now: Date, limits: any) => searchEarthquakes(raw, load, now, limits)) as any;
+  for (const months of [1, 5, 12]) for (const min_magnitude of [1.5, 2]) {
+    const v = await buildMapView({ focus_well: RISING, months, min_magnitude, radius_km: 15 }, [], { search, now: NOW });
+    const r = await searchQuakes({ well_id: 'SWD-14', latitude: 31.9, longitude: -103.5, months, min_magnitude, radius_km: 15 }, load, NOW);
+    assert.equal(r.total, v.summary.earthquakes_matching); assert.equal(r.largest?.id, v.summary.largest?.id); assert.match(r.searched, /within 15 km of SWD-014 \(/);
+    assert.ok(r.listed <= 50 && r.total >= r.listed);
+  }
+  await assert.rejects(searchQuakes({ well_id: 'SWD-999', radius_km: 15, days: 30, min_magnitude: 2 }, load, NOW), /well_id/); await assert.rejects(searchQuakes({ well_id: 'SWD-1', months: 36 }, load, NOW), /months/);
+  // Never a quiet default: the search says what is missing.
+  await assert.rejects(searchQuakes({ well_id: 'SWD-1', days: 744, min_magnitude: 2 }, load, NOW), /missing radius_km/);
+  await assert.rejects(searchQuakes({ latitude: 31.9, longitude: -103.5 }, load, NOW), /missing radius_km \(in km\), days or months, min_magnitude/);
+  assert.ok((await searchQuakes({ days: 30, min_magnitude: 2 }, load, NOW)).searched.startsWith('within') === false, 'the whole region needs no radius');
 });
 
 test('when they all fit, nothing is left out and nothing is said about it', async () => {
