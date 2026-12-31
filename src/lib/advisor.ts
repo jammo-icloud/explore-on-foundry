@@ -48,7 +48,8 @@ export function readAnswer(r: ResponsesOutput, agent: string, ms: number): Advis
   };
 }
 
-export async function askAdvisor(question: unknown, e = process.env): Promise<AdvisorAnswer> {
+/** `ticket` stands for the person asking (core/tickets.ts); 'none' means shared documents only. */
+export async function askAdvisor(question: unknown, ticket = 'none', e = process.env): Promise<AdvisorAnswer> {
   const q = String(question ?? '').trim();
   if (q.length < 3) throw new InputError('question is required');
   if (q.length > 2000) throw new InputError('question is too long (2,000 characters at most)');
@@ -61,7 +62,8 @@ export async function askAdvisor(question: unknown, e = process.env): Promise<Ad
   const res = await fetch(`${project}/openai/v1/responses`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ agent_reference: { type: 'agent_reference', name: agent }, input: q }),
+    // store: false: otherwise Foundry keeps the question and answer for 60 days in Microsoft-run storage.
+    body: JSON.stringify({ agent_reference: { type: 'agent_reference', name: agent }, input: q, store: false, structured_inputs: { ticket } }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const text = await res.text();

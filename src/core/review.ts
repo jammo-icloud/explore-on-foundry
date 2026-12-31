@@ -1,0 +1,78 @@
+/**
+ * What a data steward should look at: rules worth approving, and claims that contradict each other. Worked
+ * out from the store's claims each time, so it never depends on the order files arrived. Private files are
+ * never part of it.
+ */
+import { entityId } from './component';
+import { parseAngle } from './geo';
+import type { Rulebook, Rule } from './profile';
+import type { Claim, DocRecord, Evidence } from './types';
+
+export interface Proposal { id: string; rule: Rule | null; question: string; affects: number; examples: string[]; hints: string[] }
+export interface Conflict { kind: 'shared-identifier' | 'different-values'; property: string; summary: string; claims: Array<{ entity: string; value: string; source_name: string; doc_id: string }> }
+
+/** What a claim says, so that two typings of one value don't look like a disagreement. */
+function meaning(c: Claim): string {
+  const angle = c.property === 'latitude' ? parseAngle(c.raw, 'lat') : c.property === 'longitude' ? parseAngle(c.raw, 'lon') : null;
+  return angle !== null ? angle.toFixed(6) : `${String(c.value).toLowerCase().replace(/\s+/g, ' ')}|${typeof c.value === 'number' ? c.unit ?? '' : ''}`;
+}
+
+const CHECKED = ['latitude', 'longitude', 'crs', 'elevation', 'elevation_datum', 'spud_date', 'completion_date', 'total_depth', 'water_depth'];
+
+export function review(rules: Rulebook, docs: DocRecord[], claims: Claim[], evidence: Evidence[]): { proposals: Proposal[]; conflicts: Conflict[] } {
+  const store = new Map(docs.filter((d) => d.access.scope === 'store').map((d) => [d.doc_id, d]));
+  const cs = claims.filter((c) => store.has(c.doc_id)), es = evidence.filter((e) => store.has(e.doc_id));
+  const group = (list: Claim[], key: (c: Claim) => string) => { const m = new Map<string, Claim[]>(); for (const c of list) m.set(key(c), [...(m.get(key(c)) ?? []), c]); return [...m].sort((a, b) => a[0].localeCompare(b[0])); };
+  const proposals: Proposal[] = [], conflicts: Conflict[] = [];
+
+  // Collections whose coordinates have no system.
+  const need = new Map<string, Set<string>>(), hints = new Map<string, Map<string, number>>();
+  const states = new Set(cs.filter((c) => c.property === 'crs').map((c) => c.doc_id));
+  const settled = new Set(cs.filter((c) => c.property === 'latitude' && states.has(c.doc_id)).map((c) => entityId(c.entity)));
+  for (const c of cs) {
+    const col = store.get(c.doc_id)!.collection;
+    if (!col || rules.crsFor(col)) continue;
+    if (c.property === 'latitude' && !settled.has(entityId(c.entity))) need.set(col, (need.get(col) ?? new Set()).add(c.entity.name));
+    if (c.property === 'grid_system') { const h = hints.get(col) ?? new Map(); h.set(c.raw, (h.get(c.raw) ?? 0) + 1); hints.set(col, h); }
+  }
+  for (const [col, wells] of need) {
+    proposals.push({
+      id: `coordinate-system:${col}`, rule: null, affects: wells.size, examples: [...wells].sort().slice(0, 5),
+      question: `Which coordinate system are the latitudes and longitudes in "${col}" in? ${wells.size} wells stay off the map until this is approved.`,
+      hints: [...group(cs.filter((c) => c.property === 'crs' && store.get(c.doc_id)!.collection === col), (c) => c.raw)].map(([v, l]) => `${l.length} other files in it state ${v}`).concat([...(hints.get(col) ?? [])].sort((a, b) => b[1] - a[1]).map(([h, n]) => `${n} files give a grid system of ${h}`)),
+    });
+  }
+
+  // Curve names nobody has explained yet.
+  const unknown = new Map<string, { docs: Set<string>; about: Map<string, number> }>();
+  for (const e of es) {
+    if (!e.measure || rules.curve(e.measure.mnemonic)) continue;
+    const m = e.measure.mnemonic.toUpperCase(), u = unknown.get(m) ?? { docs: new Set(), about: new Map() };
+    u.docs.add(e.doc_id); if (e.measure.description) u.about.set(e.measure.description, (u.about.get(e.measure.description) ?? 0) + 1);
+    unknown.set(m, u);
+  }
+  for (const [m, u] of [...unknown].sort((a, b) => b[1].docs.size - a[1].docs.size || a[0].localeCompare(b[0]))) {
+    const said = [...u.about].sort((a, b) => b[1] - a[1]).map(([d]) => d);
+    const family = Object.entries(rules.profile.curves).find(([, c]) => said.some((d) => d.toLowerCase() === c.label.toLowerCase()))?.[0];
+    proposals.push({
+      id: `curve-alias:${m}`, rule: family ? { kind: 'curve-alias', mnemonic: m, family } : null, affects: u.docs.size, hints: said.slice(0, 3),
+      question: family ? `Does ${m} mean ${rules.profile.curves[family].label}? Seen in ${u.docs.size} logs.` : `What is ${m}? Seen in ${u.docs.size} logs.`,
+      examples: [...u.docs].slice(0, 5).map((d) => store.get(d)!.source_name),
+    });
+  }
+
+  const show = (list: Claim[]) => list.map((c) => ({ entity: c.entity.name, value: String(c.raw), source_name: store.get(c.doc_id)!.source_name, doc_id: c.doc_id })).sort((a, b) => a.entity.localeCompare(b.entity) || a.doc_id.localeCompare(b.doc_id));
+  for (const { property } of rules.profile.identifiers) {
+    const ids = cs.filter((c) => c.property === property);
+    for (const [value, list] of group(ids, (c) => String(c.value))) {
+      const who = [...new Set(list.map((c) => entityId(c.entity)))];
+      if (who.length > 1) conflicts.push({ kind: 'shared-identifier', property, summary: `${property} ${value} is used for ${[...new Set(list.map((c) => c.entity.name))].sort().join(' and ')}`, claims: show(list) });
+    }
+  }
+  for (const property of [...CHECKED, ...rules.profile.identifiers.map((i) => i.property)]) {
+    for (const [, list] of group(cs.filter((c) => c.property === property), (c) => entityId(c.entity))) {
+      if (new Set(list.map(meaning)).size > 1) conflicts.push({ kind: 'different-values', property, summary: `${list[0].entity.name} has different values for ${property.replace(/_/g, ' ')}`, claims: show(list) });
+    }
+  }
+  return { proposals, conflicts };
+}

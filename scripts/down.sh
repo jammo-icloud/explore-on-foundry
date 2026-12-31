@@ -84,3 +84,4 @@ done
 rm -f "$OUTPUTS"
 rm -rf "$STATE_DIR/mcp-gateway"
 step "Done. Nothing from the demo is left in '$SUBSCRIPTION'."
+if [[ -f "$STATE_DIR/copilot.env" ]]; then ok "to rebuild: ./scripts/up.sh, then ./scripts/copilot-up.sh, which says what to change for the new address"; fi

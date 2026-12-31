@@ -31,7 +31,7 @@ export function checkLink(raw: string): string {
 /** A file name safe for the inbox: the original name, without folders or odd characters. */
 export function inboxName(name: string): string {
   const base = name.split(/[\\/]/).pop()!.replace(/[^\w.\- ()]/g, '_').trim();
-  if (!/\.pdf$/i.test(base)) throw new InputError(`only PDF files can be imported: ${name}`);
+  if (!/\.(pdf|las)$/i.test(base)) throw new InputError(`only PDF files and LAS well logs can be imported: ${name}`);
   return base.slice(0, 120);
 }
 
@@ -71,4 +71,25 @@ export async function fetchShared(link: string, userToken: string | null): Promi
   if (!body.ok) throw new Error(`Graph content: HTTP ${body.status}`);
   const bytes = Buffer.from(await body.arrayBuffer());
   return { name, bytes, web_url: item.webUrl, size: bytes.length };
+}
+
+export interface Kept { name: string; url: string }
+/** Save files in a new folder of the user's own OneDrive, as the user. An existing folder is never written into. */
+export async function saveToOneDrive(userToken: string, parent: string, folder: string, files: Array<{ name: string; type: string; bytes: Buffer }>): Promise<{ folder: Kept; files: Kept[] }> {
+  const auth = { Authorization: `Bearer ${await graphToken(userToken)}` };
+  const call = async (path: string, init: RequestInit) => {
+    const r = await fetch(`${GRAPH}/v1.0/me/drive/${path}`, { ...init, headers: { ...auth, ...init.headers }, signal: AbortSignal.timeout(60_000) });
+    if (r.status === 403 || r.status === 404) throw new InputError('your OneDrive couldn\'t be opened for saving. It may not be set up yet: open OneDrive once, then try again');
+    if (r.status === 507) throw new InputError('your OneDrive is full');
+    if (!r.ok) throw new Error(`Graph: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+    return await r.json() as { id: string; name: string; webUrl: string };
+  };
+  const make = (where: string, name: string, onClash: string) => call(where, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': onClash }) });
+  // "replace" on a folder that exists would empty it, so look first.
+  const there = await fetch(`${GRAPH}/v1.0/me/drive/root:/${encodeURIComponent(parent)}?$select=id`, { headers: auth });
+  const home = there.ok ? await there.json() as { id: string } : await make('root/children', parent, 'fail');
+  const dir = await make(`items/${home.id}/children`, folder, 'rename');
+  const kept: Kept[] = [];
+  for (const f of files) { const i = await call(`items/${dir.id}:/${encodeURIComponent(f.name)}:/content`, { method: 'PUT', headers: { 'Content-Type': f.type }, body: new Uint8Array(f.bytes) }); kept.push({ name: i.name, url: i.webUrl }); }
+  return { folder: { name: dir.name, url: dir.webUrl }, files: kept };
 }

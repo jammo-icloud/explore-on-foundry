@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { buildMapView, MAP_WIDGET_URI, summarise } from '../lib/map';
+import { buildMapView, MAP_WIDGET_URI, subsurfaceMap, summarise, summariseSubsurface } from '../lib/map';
 import { mapsAccess } from '../lib/maps-token';
 import { InputError } from '../lib/usgs';
 import { actionStore } from '../lib/well-store';
 import { READ, type ToolEnv } from './env';
+import { libraryOf } from './library';
 
 // show_map and the widget that draws it (MCP Apps: a tool whose _meta.ui.resourceUri names a
 // ui:// resource of type text/html;profile=mcp-app). A host that supports MCP Apps (Microsoft 365
@@ -28,6 +29,7 @@ export const WIDGET_META = { ui: { prefersBorder: true, csp: { connectDomains: M
 
 const mapArgs = {
   title: z.string().describe('Map title, a few words.').optional(),
+  subsurface: z.boolean().describe('True for the wells in the company\'s subsurface files (well logs and reports) instead of the disposal wells. Other arguments except title are then ignored.').optional(),
   latitude: z.number().describe('Centre latitude, decimal degrees.').optional(),
   longitude: z.number().describe('Centre longitude, decimal degrees (negative in the western hemisphere).').optional(),
   radius_km: z.number().describe('Radius in km, 1–100. Default 25.').optional(),
@@ -68,12 +70,19 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
     description:
       'Show the user an interactive map of wells and earthquakes, with a time scrubber. Use it whenever an answer is about where or when: ' +
       'wells near a place, earthquakes around a well, how injection changed over time. Give a point and radius, or well ids, or a focus well. ' +
+      'For wells in the subsurface files (well logs and reports), set subsurface to true. ' +
       'Returns a short summary for you; the user sees the map. Read-only.',
     inputSchema: mapArgs,
     annotations: READ,
     _meta: { ui: { resourceUri: MAP_WIDGET_URI }, 'openai/outputTemplate': MAP_WIDGET_URI },
   }, async (a) => {
     try {
+      if (a.subsurface) {
+        const p = await libraryOf(env).places();
+        if (!p.placed.length) return { content: [{ type: 'text', text: `No map: none of the ${p.unplaced.length} wells has an established location. ${p.unplaced[0]?.reason ?? ''}` }], isError: true };
+        const view = subsurfaceMap(p.placed, p.unplaced.length, a.title, null);
+        return { content: [{ type: 'text', text: summariseSubsurface(view, p.unplaced) }], structuredContent: { kind: 'explore.map_ref', arguments: a, title: view.title, summary: view.summary } };
+      }
       const view = await buildMapView(a, await actionStore().list(), { maps: null });
       env.log(`show_map ok: ${view.summary.wells} wells, ${view.summary.earthquakes} of ${view.summary.earthquakes_matching} quakes, ${JSON.stringify(view.bbox)}`);
       return {
@@ -101,7 +110,8 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
       } catch (err) {
         env.warn('no Azure Maps token; the widget will say so', (err as Error).message);
       }
-      const view = await buildMapView(a, await actionStore().list(), { maps });
+      const places = a.subsurface ? await libraryOf(env).places() : null;
+      const view = places ? subsurfaceMap(places.placed, places.unplaced.length, a.title, maps) : await buildMapView(a, await actionStore().list(), { maps });
       return { content: [{ type: 'text', text: `Map data: ${view.summary.wells} wells, ${view.summary.earthquakes} earthquakes.` }], structuredContent: view as unknown as Record<string, unknown> };
     } catch (err) {
       return failed('map_data', err);

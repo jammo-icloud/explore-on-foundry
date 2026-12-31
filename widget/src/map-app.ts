@@ -23,7 +23,7 @@ import 'leaflet/dist/leaflet.css';
 interface Loc { id: string; kind: 'well' | 'earthquake'; label: string; geometry: { type: 'Point'; coordinates: [number, number] }; time?: string; properties: Record<string, any> }
 interface Series { id: string; entity_id: string; unit: string; points: { t: string; v: number }[] }
 interface MapView {
-  kind: 'explore.map_view'; title: string; bbox: [number, number, number, number] | null;
+  kind: 'explore.map_view'; about?: 'subsurface'; title: string; bbox: [number, number, number, number] | null;
   time_extent: [string, string]; window: [string, string]; focus: string | null;
   query: { months: number; min_magnitude: number; radius_km: number };
   features: Loc[]; series: Series[];
@@ -40,6 +40,7 @@ const fmtMonth = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { mont
 
 let view: MapView | null = null;
 let map: L.Map | null = null;
+let resizer: ResizeObserver | null = null;
 let tiles: AzureMapsTiles | null = null;
 let quakeGroup: L.LayerGroup | null = null;
 const wellMarkers: { marker: L.CircleMarker; loc: Loc }[] = [];
@@ -96,7 +97,7 @@ function applyWindow() {
     if (show && !quakeGroup.hasLayer(q.marker)) quakeGroup.addLayer(q.marker);
     else if (!show && quakeGroup.hasLayer(q.marker)) quakeGroup.removeLayer(q.marker);
   }
-  for (const w of wellMarkers) w.marker.setRadius(wellRadius(wellRate(w.loc)));
+  for (const w of wellMarkers) w.marker.setRadius(view.about === 'subsurface' ? 6 : wellRadius(wellRate(w.loc)));
 }
 
 /** A well's mean daily injection in the window, or its current rate when it has no series. */
@@ -246,7 +247,7 @@ function styleMarkers() {
   for (const w of wellMarkers) {
     const focus = w.loc.id === view?.focus;
     w.marker.setStyle({
-      fillColor: w.loc.properties.status === 'injecting' ? well : '#999999', fillOpacity: 0.55,
+      fillColor: view?.about === 'subsurface' || w.loc.properties.status === 'injecting' ? well : '#999999', fillOpacity: 0.55,
       color: focus ? (isDark() ? '#ffffff' : '#000000') : '#ffffff', weight: focus ? 3 : 1, opacity: 1,
     });
   }
@@ -255,6 +256,14 @@ function styleMarkers() {
 
 function popupHtml(l: Loc): string {
   const p = l.properties;
+  if (view?.about === 'subsurface') {
+    // Names come from the files, so they are text here, never markup.
+    const d = document.createElement('div');
+    d.style.cssText = 'font:12px sans-serif;color:#1d232b';
+    const name = d.appendChild(document.createElement('b')); name.textContent = l.label;
+    d.append(document.createElement('br'), `${l.geometry.coordinates[1].toFixed(5)}, ${l.geometry.coordinates[0].toFixed(5)} (from ${p.source_crs})`, document.createElement('br'), `${p.location_status}: ${p.basis}`);
+    return d.outerHTML;
+  }
   const body = l.kind === 'well'
     ? `<b>${l.id}</b><br>${p.status}, ${p.rate_bbl_per_day} bbl/day now<br>${Math.round(wellRate(l))} bbl/day in window`
     : `<b>${l.label}</b><br>${new Date(l.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC<br>depth ${p.depth_km ?? '?'} km`;
@@ -275,7 +284,7 @@ function drawMap(v: MapView) {
     tiles.addTo(map);
   } else {
     Object.assign($('nomap').style, { display: 'flex' });
-    $('nomap').textContent = 'This server has no Azure Maps access configured, so there are no map tiles. The wells, earthquakes and timeline still work.';
+    $('nomap').textContent = 'This server has no Azure Maps access configured, so there is no background map.';
   }
 
   const renderer = L.canvas({ padding: 0.5 });
@@ -284,7 +293,7 @@ function drawMap(v: MapView) {
   for (const f of v.features) {
     const [lng, lat] = f.geometry.coordinates;
     if (f.kind === 'well') {
-      const marker = L.circleMarker([lat, lng], { renderer, radius: wellRadius(f.properties.rate_bbl_per_day ?? 0) }).addTo(wellGroup);
+      const marker = L.circleMarker([lat, lng], { renderer, radius: v.about === 'subsurface' ? 6 : wellRadius(f.properties.rate_bbl_per_day ?? 0) }).addTo(wellGroup);
       marker.on('click', () => marker.bindPopup(popupHtml(f), { closeButton: false }).openPopup());
       if (f.id === v.focus) marker.bindTooltip(f.label, { permanent: true, direction: 'top', offset: [0, -8] });
       wellMarkers.push({ marker, loc: f });
@@ -299,8 +308,17 @@ function drawMap(v: MapView) {
   const bounds = v.bbox
     ? L.latLngBounds([v.bbox[1], v.bbox[0]], [v.bbox[3], v.bbox[2]])
     : L.latLngBounds(v.features.map((f) => [f.geometry.coordinates[1], f.geometry.coordinates[0]] as [number, number]));
-  if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30] }); else map.setView([31.5, -103.5], 7);
-  new ResizeObserver(() => map?.invalidateSize()).observe(el);
+  const fit = () => { if (bounds.isValid()) map!.fitBounds(bounds, { padding: [30, 30], animate: false }); else map!.setView([31.5, -103.5], 7); };
+  // A host may show the frame only after this runs. Fitting to no size breaks the map for good, so wait for one.
+  let fitted = false;
+  const fitOnce = () => { if (!fitted && el.clientWidth > 0 && el.clientHeight > 0) { fitted = true; fit(); } };
+  fitOnce();
+  resizer?.disconnect();
+  resizer = new ResizeObserver(() => {
+    map?.invalidateSize();
+    fitOnce();
+  });
+  resizer.observe(el);
 }
 
 function render(v: MapView) {
@@ -310,7 +328,8 @@ function render(v: MapView) {
   $('title').textContent = v.title;
   // Some were left out: say from which size the map is complete, wherever it counts earthquakes.
   const from = v.summary.drawn_from_magnitude;
-  $('subtitle').textContent = `${v.summary.wells} wells (${v.summary.injecting} injecting) · ${v.summary.drawn_from_magnitude == null ? v.summary.earthquakes : `largest ${v.summary.earthquakes} of ${v.summary.earthquakes_matching}`} earthquakes ≥ M${v.query.min_magnitude} within ${v.query.radius_km} km · ${fmtMonth(Date.parse(v.time_extent[0]))} to ${fmtMonth(Date.parse(v.time_extent[1]))}`;
+  document.body.classList.toggle('subsurface', v.about === 'subsurface');
+  $('subtitle').textContent = v.about === 'subsurface' ? `${v.summary.wells} wells with an established location` : `${v.summary.wells} wells (${v.summary.injecting} injecting) · ${v.summary.drawn_from_magnitude == null ? v.summary.earthquakes : `largest ${v.summary.earthquakes} of ${v.summary.earthquakes_matching}`} earthquakes ≥ M${v.query.min_magnitude} within ${v.query.radius_km} km · ${fmtMonth(Date.parse(v.time_extent[0]))} to ${fmtMonth(Date.parse(v.time_extent[1]))}`;
   $('sources').textContent = [...(from == null ? [] : [`Too many earthquakes to draw: M${from} and up are shown, smaller ones are left out`]), ...v.sources].join(' · ');
   t0 = Date.parse(v.time_extent[0]); t1 = Date.parse(v.time_extent[1]);
   $('t0').textContent = fmtMonth(t0); $('t1').textContent = fmtMonth(t1); $('tmid').textContent = fmtMonth((t0 + t1) / 2);

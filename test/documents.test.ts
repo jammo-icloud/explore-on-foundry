@@ -55,6 +55,8 @@ test('the well and the form are identified from the content', () => {
   assert.equal(identifyWell(table, [...wells, { well_id: 'SWD-001', api_no: '47530287', uic_no: '000010561' }].concat([]), 'unknown')?.well_id, 'SWD-034');
   assert.deepEqual(mentionedWells(table, wells).map((m) => m.well.well_id), ['SWD-034', 'SWD-031']);
   assert.equal(identifyForm(allText), 'W-14');
+  // SWD-067's permit 14721: its conditions name the H-5, and it was once taken for one.
+  assert.equal(identifyForm('PERMIT TO DISPOSE OF NON-HAZARDOUS OIL AND GAS WASTE BY INJECTION INTO A POROUS FORMATION NOT PRODUCTIVE OF OIL AND GAS ... based on the application (Form W-14) ... a mechanical integrity pressure test must be performed and reported on Form H-5'), 'W-14');
   assert.equal(identifyForm('Form H-5 Disposal/Injection Well Pressure Test Report'), 'H-5');
   assert.equal(identifyForm('Northern Culberson-Reeves Seismic Response Area operator-led response plan'), 'seismicity');
   assert.equal(identifyForm('Form W-2 Oil Well Potential Test, Completion or Recompletion Report'), 'well-record');

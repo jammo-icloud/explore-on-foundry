@@ -132,6 +132,8 @@ It deletes the resource group and its soft-deleted leftovers. The app registrati
 - the Developer Portal's Tools page;
 - Teams' Manage your apps.
 
+**To bring it back,** keep those three and run `./scripts/up.sh`, then `./scripts/copilot-up.sh`. The build gets a new address, so `copilot-up.sh` stops once and says what to change in the Developer Portal. Then remove the old Explore from Teams, install the new package, and allow the connection again. Imported documents, records and well actions are gone for good, so import the documents again.
+
 ## When something fails
 
 | Symptom | Likely cause | Fix |

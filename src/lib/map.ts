@@ -27,9 +27,13 @@ export interface MapsAccess {
   expires_at: string;
 }
 
+export interface PlacedWell { entity: string; name: string; wgs84: [number, number]; crs: string; status: string; basis: string }
+
 export interface MapView {
   kind: 'explore.map_view';
   version: 1;
+  /** 'subsurface': wells from the company's own files. No injection, earthquakes or timeline. */
+  about?: 'subsurface';
   title: string;
   generated_at: string;
   bbox: BBox | null;
@@ -179,6 +183,26 @@ export async function buildMapView(
       'Wells: real RRC locations, fictional operator; injection history synthetic',
     ],
   };
+}
+
+/** The wells in the subsurface files. Only wells whose location is established reach this. */
+export function subsurfaceMap(placed: PlacedWell[], unplaced: number, title: unknown, maps: MapsAccess | null, now = new Date()): MapView {
+  const features: Location[] = placed.map((w) => ({
+    id: w.entity, kind: 'well', label: w.name, geometry: { type: 'Point', coordinates: w.wgs84 }, properties: { source_crs: w.crs, location_status: w.status, basis: w.basis },
+  }));
+  const extent: [string, string] = [monthStart(now, 1) + 'T00:00:00Z', now.toISOString()];
+  return {
+    kind: 'explore.map_view', version: 1, about: 'subsurface', title: String(title ?? '').trim().slice(0, 120) || 'Wells in the subsurface files', generated_at: now.toISOString(),
+    bbox: bboxOf(features), time_extent: extent, window: extent, focus: null, query: { months: 0, min_magnitude: 0, radius_km: 0, center: features[0]?.geometry.coordinates ?? [0, 0] },
+    features, series: [], maps,
+    summary: { wells: features.length, injecting: 0, earthquakes: 0, earthquakes_matching: 0, drawn_from_magnitude: null, largest: null, focus_change_pct: null },
+    sources: ['Locations as stated in the company\'s own files, in WGS 84', ...(unplaced ? [`${unplaced} more wells have no established location and are not shown`] : [])],
+  };
+}
+export function summariseSubsurface(v: MapView, unplaced: Array<{ name: string; reason: string }>): string {
+  const why = new Map<string, string[]>();
+  for (const u of unplaced) why.set(u.reason, [...(why.get(u.reason) ?? []), u.name]);
+  return [`Map shown to the user: "${v.title}", ${v.summary.wells} wells.`, ...[...why].map(([r, n]) => `Left off the map (${n.length}): ${n.slice(0, 5).join(', ')}${n.length > 5 ? '…' : ''}: ${r}.`)].join('\n');
 }
 
 /** What the model reads: a few lines, never the payload. */

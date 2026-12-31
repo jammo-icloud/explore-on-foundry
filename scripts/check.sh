@@ -20,7 +20,8 @@ if command -v node >/dev/null; then
   major=$(node -p 'process.versions.node.split(".")[0]')
   (( major >= 22 )) && ok "Node $(node -v)" || bad "Node $(node -v); 22 or later is needed"
 else bad "Node not found (brew install node)"; fi
-( find_func >/dev/null ) && ok "Azure Functions Core Tools: $(find_func)" || bad "Azure Functions Core Tools v4 not found (brew tap azure/functions && brew install azure-functions-core-tools@4)"
+( find_func >/dev/null ) && ok "Azure Functions Core Tools: $(find_func)" || warn "Azure Functions Core Tools v4 not found; only needed to run the server on this machine (brew tap azure/functions && brew install azure-functions-core-tools@4)"
+command -v zip >/dev/null && ok "zip" || bad "zip not found (it comes with macOS; on Linux: apt install zip)"
 command -v python3 >/dev/null && ok "python3" || bad "python3 not found (the scripts use it to read JSON)"
 command -v az >/dev/null || exit 1
 

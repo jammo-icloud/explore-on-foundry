@@ -36,8 +36,9 @@ const PROJECT = out('foundryProjectEndpoint');
 const API = 'api-version=v1';
 
 // The agents, as code. seismic-advisor is kept in step with docs/phase1-portal.md.
-const ACTIONS = ['reduce_injection_rate', 'increase_injection_rate', 'shut_in_well', 'import_documents', 'publish_well_record'];
+const ACTIONS = ['reduce_injection_rate', 'increase_injection_rate', 'shut_in_well', 'publish_well_record'];
 const READS = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near', 'show_map', 'list_documents', 'search_documents', 'get_document'];
+const SUBSURFACE = ['search_subsurface', 'subsurface_wells'];
 const mcp = (label, allowed, require_approval) => ({
   type: 'mcp',
   server_label: label,
@@ -70,7 +71,10 @@ export const AGENTS = {
     description: 'Explore research advisor: answers questions about the disposal wells, nearby earthquakes and imported documents, with citations. Read-only; called by ask_advisor.',
     definition: {
       kind: 'prompt', model: out('modelDeploymentName'), instructions: instructions('explore-advisor'),
-      tools: [mcp('explore', READS.filter((t) => t !== 'show_map'), 'never')],
+      // The ticket says who is asking (src/core/tickets.ts). The server sets it for each question, outside
+      // the conversation; without one, the tools return shared documents only.
+      tools: [{ ...mcp('explore', [...READS.filter((t) => t !== 'show_map'), ...SUBSURFACE], 'never'), headers: { 'X-Explore-Ticket': '{{ticket}}' } }],
+      structured_inputs: { ticket: { description: 'Set by the server for each question.', default_value: 'none', required: false, schema: { type: 'string' } } },
     },
   },
 };
@@ -141,7 +145,9 @@ const comparable = (d) => JSON.stringify({
     // Foundry stores ["a","b"] as {"tool_names":["a","b"]}
     allowed_tools: Array.isArray(t.allowed_tools) ? t.allowed_tools : t.allowed_tools?.tool_names,
     require_approval: normApproval(t.require_approval),
+    headers: t.headers ?? {},
   })),
+  inputs: Object.keys(d?.structured_inputs ?? {}),
 });
 
 async function latest(name = DEFAULT_AGENT) {

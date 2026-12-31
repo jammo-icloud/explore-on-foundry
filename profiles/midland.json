@@ -1,0 +1,81 @@
+{
+  "name": "Midland Basin field test",
+  "country": "US",
+  "stewards": [],
+  "date_order": "mdy",
+  "identifiers": [
+    {
+      "property": "api",
+      "pattern": "\\b(42-?\\d{3}-?\\d{5})\\b"
+    }
+  ],
+  "header": {
+    "UWI": "api",
+    "API": "api",
+    "LATI": "latitude",
+    "LONG": "longitude",
+    "GDAT": "crs",
+    "EREF": "elevation",
+    "EKB": "elevation",
+    "DREF": "elevation_datum",
+    "LOC": "survey_location",
+    "DATE": "log_date",
+    "COMP": "operator",
+    "FLD": "field",
+    "COUN": "county"
+  },
+  "curves": {
+    "gamma_ray": {
+      "label": "Gamma Ray",
+      "nature": "measured",
+      "aliases": [
+        "GR",
+        "GRC",
+        "GAMMA",
+        "GRTL1"
+      ]
+    },
+    "spontaneous_potential": {
+      "label": "Spontaneous Potential",
+      "nature": "measured",
+      "aliases": [
+        "SP"
+      ]
+    },
+    "caliper": {
+      "label": "Caliper",
+      "nature": "measured",
+      "aliases": [
+        "CALI",
+        "CAL",
+        "CALS",
+        "HCAL"
+      ]
+    },
+    "bulk_density": {
+      "label": "Bulk Density",
+      "nature": "measured",
+      "aliases": [
+        "RHOB",
+        "RHOZ"
+      ]
+    },
+    "neutron_porosity": {
+      "label": "Neutron Porosity",
+      "nature": "measured",
+      "aliases": [
+        "NPHI",
+        "TNPH"
+      ]
+    },
+    "resistivity_deep": {
+      "label": "Resistivity - Deep",
+      "nature": "measured",
+      "aliases": [
+        "ILD",
+        "LLD"
+      ]
+    }
+  },
+  "documents": []
+}

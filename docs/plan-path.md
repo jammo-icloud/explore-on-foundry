@@ -26,7 +26,7 @@ A PNG for reports: [architecture-path.png](architecture-path.png).
 
 - **Copilot is the harness.** A declarative agent: instructions, conversation starters and skills. Nothing to install.
 - **One MCP server is the whole integration.** It carries the tools, the views (MCP Apps widgets) and reaches the data. Any other MCP harness can use the same server.
-- **Foundry is the orchestrator.** Prompt agents do the research and the governed actions, so the customer writes no agent loop. Foundry's conversations hold the session, its routines run schedules, and its Code Interpreter writes report files.
+- **Foundry is the orchestrator.** Prompt agents do the research and the governed actions, so the customer writes no agent loop. Foundry's conversations hold the session, its routines run schedules, and its Code Interpreter is there for calculations. Report files are written by our own code, so what a report quotes never passes through a model.
 - **The customer's Azure holds the data.** Documents, the index and every record sit in their subscription. Every caller signs in with Entra ID.
 - **Anything worth keeping is saved to the customer's storage as it's made:** findings, formulas, flags, reports. The conversation is working memory.
 - **Scheduled work runs in Azure,** and its results are waiting in the chat.
@@ -37,13 +37,15 @@ A PNG for reports: [architecture-path.png](architecture-path.png).
 |---|---|
 | Explore agent package, with the permit-review skill | Built |
 | MCP server: research, map, import, document list | Built, tested locally |
-| Map and scrubber widget | Built. Draws in VS Code's chat. Not yet seen in Copilot |
+| Map and scrubber widget | Built. Draws in Copilot (2026-12-29) and VS Code |
 | Import from SharePoint as the user | Built. Not yet run in a tenant |
 | Document pieces inline (`show_document`, a viewer widget) | Next |
 | A session that remembers (`ask_advisor` with a session) | Next |
 | `screen_wells`, reports, projects, scheduled flags | After that |
 
-**Nothing has run inside a Microsoft 365 Copilot tenant yet.** That is the next step, and the first real evidence.
+**The map and the advisor run in Copilot** (2026-12-29), installed for one account ([sideloading.md](sideloading.md)). Import hasn't been tried there yet.
+
+**The plan for documents, well logs, seismic, core, reports and more map engines:** [plan-ingestion.md](plan-ingestion.md).
 
 ## Next steps
 

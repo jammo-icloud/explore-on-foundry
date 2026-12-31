@@ -13,3 +13,6 @@ docs/runs/
 __pycache__/
 demo.env
 *.env.local
+
+# macOS
+.DS_Store

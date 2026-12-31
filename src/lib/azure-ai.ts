@@ -14,6 +14,9 @@
  */
 
 import { DefaultAzureCredential } from '@azure/identity';
+import { searchFilter } from '../core/access';
+import { evidenceIndex } from '../core/index-azure';
+import type { Access, Principal } from '../core/types';
 import type { AnalyzeResult, Passage } from './documents';
 
 export const LAYOUT_API = '2024-11-30';
@@ -135,6 +138,9 @@ export function indexDefinition(name: string) {
       { name: 'section', type: 'Edm.String', searchable: true, analyzer: 'en.microsoft' },
       { name: 'text', type: 'Edm.String', searchable: true, analyzer: 'en.microsoft' },
       { name: 'box', type: 'Edm.String', searchable: false },
+      { name: 'scope', type: 'Edm.String', filterable: true },
+      { name: 'owner', type: 'Edm.String', filterable: true },
+      { name: 'groups', type: 'Collection(Edm.String)', filterable: true },
       { name: 'embedding', type: 'Collection(Edm.Single)', searchable: true, retrievable: false, dimensions: EMBED_DIMS, vectorSearchProfile: 'hnsw' },
     ],
     vectorSearch: {
@@ -144,7 +150,7 @@ export function indexDefinition(name: string) {
   };
 }
 
-async function search(method: string, path: string, body: unknown, e = process.env, allow404 = false) {
+export async function search(method: string, path: string, body: unknown, e = process.env, allow404 = false) {
   const res = await fetch(`${env('SEARCH_ENDPOINT', e)}${path}${path.includes('?') ? '&' : '?'}api-version=${SEARCH_API}`, {
     method, headers: { authorization: `Bearer ${await token(SEARCH)}`, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -156,16 +162,17 @@ async function search(method: string, path: string, body: unknown, e = process.e
 
 export async function ensureIndex(e = process.env) {
   const name = env('SEARCH_INDEX', e);
-  return search('PUT', `/indexes/${name}`, indexDefinition(name), e);
+  await search('PUT', `/indexes/${name}`, indexDefinition(name), e);
+  await search('PUT', '/indexes/evidence', evidenceIndex('evidence', EMBED_DIMS), e); // the core's (core/index-azure.ts)
 }
 
-export async function upsertPassages(passages: Passage[], vectors: number[][], e = process.env) {
+export async function upsertPassages(passages: Passage[], vectors: number[][], access: Access, e = process.env) {
   const name = env('SEARCH_INDEX', e);
   for (let i = 0; i < passages.length; i += 500) {
     const value = passages.slice(i, i + 500).map((p, j) => ({
       '@search.action': 'mergeOrUpload',
       id: p.id, doc_id: p.doc_id, well_id: p.well_id, wells: p.wells, form: p.form, source_name: p.source_name, page: p.page, n: p.n,
-      kind: p.kind, section: p.section, text: p.text, box: JSON.stringify(p.box), embedding: vectors[i + j],
+      kind: p.kind, section: p.section, text: p.text, box: JSON.stringify(p.box), scope: access.scope, owner: access.owner, groups: access.groups, embedding: vectors[i + j],
     }));
     await search('POST', `/indexes/${name}/docs/index`, { value }, e);
   }
@@ -173,24 +180,25 @@ export async function upsertPassages(passages: Passage[], vectors: number[][], e
 
 export async function deleteDocumentPassages(docId: string, e = process.env) {
   const name = env('SEARCH_INDEX', e);
-  const found = (await search('POST', `/indexes/${name}/docs/search`, { search: '*', filter: `doc_id eq '${docId.replace(/'/g, "''")}'`, select: 'id', top: 1000 }, e)) as { value: Array<{ id: string }> };
-  if (!found.value.length) return 0;
-  await search('POST', `/indexes/${name}/docs/index`, { value: found.value.map((v) => ({ '@search.action': 'delete', id: v.id })) }, e);
-  return found.value.length;
+  for (;;) {
+    const found = (await search('POST', `/indexes/${name}/docs/search`, { search: '*', filter: `doc_id eq '${docId.replace(/'/g, "''")}'`, select: 'id', top: 1000 }, e)) as { value: Array<{ id: string }> };
+    if (found.value.length) await search('POST', `/indexes/${name}/docs/index`, { value: found.value.map((v) => ({ '@search.action': 'delete', id: v.id })) }, e);
+    if (found.value.length < 1000) return;
+  }
 }
 
 export interface Hit { id: string; doc_id: string; well_id: string | null; wells: string[]; form: string; source_name: string; page: number; section: string; text: string; box: string; score: number }
 
 /** Hybrid search: keyword and vector in one request; AI Search fuses them with RRF. */
-export async function hybridSearch(query: string, vector: number[], opts: { top?: number; well_id?: string; form?: string } = {}, e = process.env): Promise<Hit[]> {
+export async function hybridSearch(who: Principal | null, query: string, vector: number[], opts: { top?: number; well_id?: string; form?: string } = {}, e = process.env): Promise<Hit[]> {
   const name = env('SEARCH_INDEX', e);
   // A well's documents: the ones about it, and passages elsewhere that name it (a seismicity plan's tables).
-  const filters = [opts.well_id && `(well_id eq '${opts.well_id}' or wells/any(w: w eq '${opts.well_id}'))`, opts.form && `form eq '${opts.form}'`].filter(Boolean);
+  const filters = [searchFilter(who), opts.well_id && `(well_id eq '${opts.well_id}' or wells/any(w: w eq '${opts.well_id}'))`, opts.form && `form eq '${opts.form}'`].filter(Boolean);
   const body = await search('POST', `/indexes/${name}/docs/search`, {
     search: query, top: opts.top ?? 8, queryType: 'simple', searchFields: 'text,section',
     select: 'id,doc_id,well_id,wells,form,source_name,page,section,text,box',
     vectorQueries: [{ kind: 'vector', vector, fields: 'embedding', k: 50 }],
-    ...(filters.length ? { filter: filters.join(' and ') } : {}),
+    filter: filters.join(' and '),
   }, e) as { value: Array<Hit & { '@search.score': number }> };
   return body.value.map((v) => ({ ...v, score: v['@search.score'] }));
 }

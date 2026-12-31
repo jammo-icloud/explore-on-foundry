@@ -1,30 +1,46 @@
 import { app, InvocationContext } from '@azure/functions';
-import { describeFigures, importDocument } from '../lib/ingest';
+import { privateTo } from '../core/access';
+import { Refused } from '../core/ingest';
+import { importFile } from '../lib/importer';
+import { liveImports } from '../lib/imports';
+import { describeFigures } from '../lib/ingest';
 import { QUEUE, queueOut } from '../lib/ingest-queue';
+import { liveCore } from '../lib/live';
+import { loadChunk } from '../lib/store-load';
 
-// The ingest worker. import_documents (src/mcp/documents.ts) puts one message per file on this
-// queue and returns at once; each file is then read, identified, checked and indexed here, so a
-// long document never has to finish inside a tool call.
-
-// The worker: one message, one step. Retries come from the queue (5 tries, then poison queue).
-// - { name }: import an inbox file; if it has figures, queue its describe step.
-// - { describe: doc_id, force? }: describe the document's figures (one vision call each). Re-run it
-//   by putting the message on the queue yourself: it works from the saved reading.
+// The import worker: one message, one step, so a long document never has to finish inside a tool call.
+// - { import: id, owner }: read one person's waiting file. The result is private to them.
+// - { load: collection }: load the next few files of a bulk load, then queue the next message.
+// - { describe: doc_id, force? }: describe a permit's figures (one vision call each).
+// Retries come from the queue: 5 tries, then the poison queue.
+const TRIES = 5;
 app.storageQueue('ingestWorker', {
   queueName: QUEUE,
   connection: 'AzureWebJobsStorage',
   extraOutputs: [queueOut],
   handler: async (msg: unknown, c: InvocationContext) => {
-    const m = (msg ?? {}) as { name?: string; describe?: string; force?: boolean };
+    const m = (msg ?? {}) as { import?: string; owner?: string; load?: string; describe?: string; force?: boolean };
+    const next: object[] = [];
     if (m.describe) {
       const r = await describeFigures(String(m.describe), { force: m.force === true }, (t) => c.log(t));
       c.log(`DESCRIBED ${m.describe} ${r.described} figures, ${r.skipped} skipped, ${r.tokens} tokens`);
-      return;
-    }
-    const name = String(m.name ?? '');
-    if (!name) { c.warn('ingest message without a name', JSON.stringify(msg)); return; }
-    const rec = await importDocument(name, (t) => c.log(t));
-    c.log(`INGESTED ${rec.doc_id} ${rec.form} ${rec.well_id ?? '-'} facts ${rec.facts.map((f) => `${f.name}:${f.status}`).join(',')} figures ${rec.figures ?? 0}`);
-    if (rec.figures) c.extraOutputs.set(queueOut, [{ describe: rec.doc_id, requested_at: new Date().toISOString() }]);
+    } else if (m.load) {
+      const r = await loadChunk(liveCore(), String(m.load), (t) => c.log(t));
+      next.push(...r.figures.map((describe) => ({ describe })), ...(r.more ? [{ load: m.load }] : []));
+    } else if (m.import && m.owner) {
+      const imports = liveImports(), f = await imports.take(m.owner, m.import);
+      if (!f) return;
+      try {
+        const r = await importFile(liveCore(), { ...f, access: privateTo(m.owner), collection: null }, (t) => c.log(t));
+        await imports.done(m.owner, m.import);
+        c.log(`IMPORTED ${r.doc_id} ${r.kind} ${r.did}`);
+        if (r.figures) next.push({ describe: r.doc_id });
+      } catch (err) {
+        const last = Number(c.triggerMetadata?.dequeueCount ?? 1) >= TRIES;
+        if (err instanceof Refused || last) await imports.fail(m.owner, m.import, err instanceof Refused ? err.message : 'it could not be read, after several tries');
+        if (!(err instanceof Refused)) throw err;
+      }
+    } else c.warn('import message not understood', JSON.stringify(msg));
+    if (next.length) c.extraOutputs.set(queueOut, next);
   },
 });

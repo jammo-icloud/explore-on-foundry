@@ -2,7 +2,12 @@
 // streamable HTTP, src/functions/mcp.ts), so each tool sees this request's log, queue and caller.
 
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Refused, type Core } from '../core/ingest';
+import type { Principal } from '../core/types';
+import type { Findings } from '../core/findings';
+import type { Kept } from '../lib/sharepoint';
 import { InputError } from '../lib/usgs';
+import type { File } from '../report/model';
 
 export interface ToolEnv {
   log(message: string): void;
@@ -14,6 +19,13 @@ export interface ToolEnv {
   userToken: string | null;
   /** Who called, from App Service authentication: a user's name, or an app's client id. */
   caller: string | null;
+  /** The person this request is for: the signed-in user, or whoever a ticket stands for. Null: shared items only. */
+  who: Principal | null;
+  /** The core to use instead of the live one (tests). */
+  core?: Core;
+  /** Likewise where findings are kept, and where a report is put. */
+  findings?: Findings;
+  save?: (folder: string, files: File[]) => Promise<{ folder: Kept; files: Kept[] }>;
 }
 
 // Every tool answers in one text block of JSON, as the Functions MCP extension did, so agents and
@@ -28,6 +40,7 @@ export async function run(env: ToolEnv, tool: string, fn: () => Promise<unknown>
     return json(out);
   } catch (err) {
     if (err instanceof InputError) return json({ error: 'invalid_input', message: err.message });
+    if (err instanceof Refused) return json({ error: 'refused', message: err.message });
     env.error(`${tool} failed`, err);
     return json({ error: failure, message: (err as Error).message });
   }
