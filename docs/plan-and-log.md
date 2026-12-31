@@ -833,3 +833,13 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **One skill, two readers:** `store-secrets` ships in the Copilot agent, and Claude Code reads the same file. It tells both never to take a value.
 - **The vault is closed to the internet,** so a value is stored through an Azure deployment as a secure parameter, which the vault's firewall [doesn't apply to](https://learn.microsoft.com/en-us/azure/key-vault/general/network-security). The value never lands in a file, an argument or the deployment history.
 - **Not done:** no vault has been made, only a dry run (it would add the vault, one role, a private endpoint and its DNS). So storing a secret, and the app reading one through the private network, are untested. Mapbox's renderer isn't built.
+
+### The advisor and the map disagreed (2026-12-31)
+
+- **Seen by the user in Copilot:** for SWD-087 the map said 1,154 earthquakes, the largest M5.0; the advisor said 170 and M3.4. The map was right.
+- **Cause, from the live logs:** the advisor searched the Delaware Basin's centre, 77 km from the well. It never looked the well up. On a second try it had the right well but left out "15 km", and the tool quietly used 50.
+- **Fixed in the tool, not only the instructions:** `search_earthquakes` takes a `well_id` and finds the well itself. It refuses a search with no radius, period or magnitude instead of filling one in. It says back in words what it searched. `months` means the same period as on the map.
+- **Its count was the number of rows returned,** at most 200. It now gives the total, the count by magnitude and the largest over every match, and says how many it listed.
+- **Kept from coming back:** a test asks the map and the search the same six questions and fails if they differ, and two live questions are in `evals/advisor.json`.
+- **Checked live:** the advisor's question sets pass (6 of 6, seismic 9 of 9), and Copilot's own wording passed 8 times in 8. In Copilot, the map and the advisor both said 1,154 and M5.0.
+- **Sideload 1.0.3** is installed, with the `store-secrets` skill. Asked where a Mapbox token goes, Copilot gave the vault, the name and the steps, and said not to paste it.
