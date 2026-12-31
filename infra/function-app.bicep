@@ -25,6 +25,8 @@ param foundryName string
 param searchName string
 param mapsName string
 param docIntelName string
+@description('The vault this app may read secrets from. Empty: none.')
+param vaultName string = ''
 param roles object
 
 var isCopilot = appRole == 'copilot'
@@ -142,6 +144,18 @@ resource docIntelRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if 
     principalId: app.identity.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.cognitiveServicesUser)
+  }
+}
+
+// Read secret values, nothing else. Only the app that uses them gets this.
+resource vault 'Microsoft.KeyVault/vaults@2023-07-01' existing = if (!empty(vaultName)) { name: empty(vaultName) ? 'none' : vaultName }
+resource vaultRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(vaultName)) {
+  name: guid(resourceGroup().id, vaultName, app.id, roles.keyVaultSecretsUser)
+  scope: vault
+  properties: {
+    principalId: app.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultSecretsUser)
   }
 }
 

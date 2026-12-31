@@ -21,7 +21,7 @@ need zip "It comes with macOS; on Linux: apt install zip"
 use_subscription
 
 step "Registering resource providers (no cost)"
-for p in Microsoft.Web Microsoft.Storage Microsoft.Insights Microsoft.OperationalInsights Microsoft.CognitiveServices Microsoft.Search Microsoft.Maps Microsoft.ManagedIdentity Microsoft.Network Microsoft.App Microsoft.Consumption; do
+for p in Microsoft.Web Microsoft.Storage Microsoft.Insights Microsoft.OperationalInsights Microsoft.CognitiveServices Microsoft.Search Microsoft.Maps Microsoft.ManagedIdentity Microsoft.Network Microsoft.App Microsoft.Consumption $([[ $KEY_VAULT == true ]] && echo Microsoft.KeyVault); do
   state=$(az provider show -n "$p" --query registrationState -o tsv)
   if [[ "$state" != "Registered" ]]; then az provider register -n "$p" --wait; fi
   ok "$p"
@@ -63,6 +63,7 @@ deploy_main() {
        modelName="$MODEL_NAME" modelVersion="$MODEL_VERSION" modelSku="$MODEL_SKU" modelCapacity="$MODEL_CAPACITY" \
        budgetAmount="$BUDGET" searchLocation="$SEARCH_LOCATION" searchSku="$SEARCH_SKU" mapsLocation="$MAPS_LOCATION" \
        privateStorage="$PRIVATE_STORAGE" \
+       mapEngine="$MAP_ENGINE" reportBackground="$REPORT_BACKGROUND" keyVault="$KEY_VAULT" \
     --query properties.outputs -o json > "$OUTPUTS" 2> "$STATE_DIR/deploy.err"
 }
 # ARM sometimes refuses a brand-new Function app's identity with "Conflict ...

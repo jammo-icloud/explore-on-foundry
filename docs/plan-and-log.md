@@ -824,3 +824,12 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Ground heights** come from one USGS file, 0.79 MB, downloaded once with the user's approval and saved as `data/ground.json`. USGS puts it in the public domain and asks for a credit, which is in the file. Checked: SWD-034 reads 1,008 m, and its log's drill floor is 1,013 m. All 9,707 earthquakes are covered.
 - **Seen in a browser** with the real catalog and no background map: both levels, tilting, hollow marks and the legend. Not deployed.
 - **Also fixed:** a quick flick in Cesium threw everything out of view, so its momentum is off.
+
+### Cesium in Copilot, and a place for secrets (2026-12-31)
+
+- **Cesium runs inside Microsoft 365 Copilot,** over the Azure background map, with popups, hollow marks for depths nobody measured, and the scrubber. `MAP_ENGINE` and `REPORT_BACKGROUND` are now settings in `demo.env`; the defaults stay `leaflet` and `none`.
+- **Found there and fixed for every engine:** the legend covered part of the map credit, and a quick drag could lose the wells with no way back. The map now has a "Show all" button. Right-drag tilts, and the legend says so.
+- **Secrets go in the install's own Key Vault,** asked for by the user as a skill that says what, where, how and by which name. `infra/secrets.json` is the one list; the infrastructure, `scripts/secrets.mjs` and the skill use its names, and a test fails if they differ.
+- **One skill, two readers:** `store-secrets` ships in the Copilot agent, and Claude Code reads the same file. It tells both never to take a value.
+- **The vault is closed to the internet,** so a value is stored through an Azure deployment as a secure parameter, which the vault's firewall [doesn't apply to](https://learn.microsoft.com/en-us/azure/key-vault/general/network-security). The value never lands in a file, an argument or the deployment history.
+- **Not done:** no vault has been made, only a dry run (it would add the vault, one role, a private endpoint and its DNS). So storing a secret, and the app reading one through the private network, are untested. Mapbox's renderer isn't built.
