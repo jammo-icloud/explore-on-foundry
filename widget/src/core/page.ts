@@ -43,7 +43,7 @@ export function page(engines: MakeRenderer[]) {
       const stage: Stage = { el, theme, basemap, token, onPick: (k: string | null) => { if (on && renderer === r) pick(k); }, onMove: () => { if (renderer === r) place(); }, onProblem: (m: string) => console.warn(`${r.engine}: ${m}`) };
       try { await r.mount(stage); } catch (err) { on = false; console.warn(`${r.engine} can't draw here: ${(err as Error).message}`); try { r.destroy(); } catch { /* it never started */ } el.replaceChildren(); continue; }
       if (mine !== starting) { r.destroy(); return; }
-      renderer = r; document.body.dataset.engine = r.engine; over.legend(scene!, r.symbols); waiting = true; fit(); draw(); return;
+      renderer = r; document.body.dataset.engine = r.engine; over.legend(scene!, r.symbols, r.deep); waiting = true; fit(); draw(); return;
     }
     $('nomap').textContent = 'This browser can\'t draw the map.';
   }

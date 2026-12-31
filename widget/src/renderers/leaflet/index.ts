@@ -98,7 +98,7 @@ const leaflet: MakeRenderer = (): Renderer => {
     return best;
   };
   return {
-    engine: 'leaflet', symbols: BOOK,
+    engine: 'leaflet', symbols: BOOK, deep: false,
     async mount(s) {
       stage = s; theme = s.theme;
       const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;

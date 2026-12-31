@@ -13,6 +13,7 @@
  * Pure: no I/O.
  */
 
+import { groundAt } from './ground';
 import type { Box } from './documents';
 import { rngFloat, rngFor } from './rng';
 import type { Earthquake } from './usgs';
@@ -70,6 +71,9 @@ export interface FormationTop {
   source: { doc_id: string; page: number; box: Box; figure_id: string; method: 'vision' | 'digitizer'; confirmed: boolean };
 }
 
+/** The ground's height above sea level, when we have it. */
+const ground = (lat: number, lon: number): Record<string, number> => { const m = groundAt(lat, lon); return m === null ? {} : { ground_m: m }; };
+
 export function wellLocation(w: Well): Location {
   return {
     id: w.well_id,
@@ -81,6 +85,7 @@ export function wellLocation(w: Well): Location {
       rate_bbl_per_day: w.injection_rate_bbl_per_day,
       permitted_bbl_per_day: w.permitted_bbl_per_day,
       pressure_psi: w.wellhead_pressure_psi,
+      ...ground(w.latitude, w.longitude),
     },
   };
 }
@@ -93,7 +98,7 @@ export function quakeLocation(q: Earthquake): Location | null {
     label: q.magnitude === null ? q.place : `M${q.magnitude.toFixed(1)} ${q.place}`,
     geometry: { type: 'Point', coordinates: [q.longitude, q.latitude] },
     time: q.occurred_at,
-    properties: { magnitude: q.magnitude, depth_km: q.depth_km, place: q.place },
+    properties: { magnitude: q.magnitude, depth_km: q.depth_km, place: q.place, ...(q.depth_set ? { depth_set: true } : {}), ...ground(q.latitude, q.longitude) },
   };
 }
 

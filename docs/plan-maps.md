@@ -37,7 +37,10 @@ What a renderer may not do: popups, labels, a clock, colours, fetching data, tok
 
 - **Converted once, on the server** (`src/core/geo.ts`), before a scene exists. A renderer sees longitude, latitude and height, never another system.
 - **What can't be converted isn't drawn.** It is counted and explained, as today.
-- **Height says what it is measured from:** ellipsoid, sea level, ground or unstated. Cesium needs the ellipsoid, and sea level differs from it by tens of metres, so guessing isn't allowed.
+- **One level for every depth.** Wells are measured from the ground and earthquakes from sea level, about 1 km apart in West Texas. The scene puts both on the ground (`Position.z`), using a saved grid of ground heights (`data/ground.json`). Where a height is missing, the whole map uses sea level and says so. An engine draws `z` and converts nothing.
+- **The ground grid is empty today,** so maps use sea level. Filling it is one download, not yet approved.
+- **A depth nobody measured is drawn hollow** and its popup says so (`src/lib/depths.ts`). In the copy of 28 December 2026 that is 12% of earthquakes, all at exactly 6.0999 km.
+- **"From sea level" is an assumption for Texas events.** USGS doesn't state it for each one. We found it in a search extract of a 2025 study and haven't read the study.
 - **Accuracy travels with the place,** so a map can show doubt and a popup can say it.
 - **Today:** WGS 84, GDA2020, GDA94 and NAD83, which agree within a few metres.
 - **Next, in the core and not in a renderer:** UTM, MGA and State Plane grids; NAD27, AGD66 and AGD84, which are off by 100 to 200 m and need published shift grids; depths along a well turned into positions using its survey; and Texas survey-line distances.

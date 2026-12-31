@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { depthText } from '../src/lib/depths';
+import { heightIn } from '../src/lib/ground';
 import type { MapView } from '../src/lib/map';
 import { ENGINES, engineOf } from '../src/map/engines';
 import { changes, Frames, popup, windowStats } from '../src/map/frame';
@@ -27,16 +29,32 @@ test('a frame holds only what is in the window, sized by what happened in it', (
   assert.deepEqual(late.map((m) => m.key), ['well:SWD-1', 'well:SWD-2', 'earthquake:q1']);
   assert.equal(late[0].size, wellSize(20_000)); assert.equal(late[2].size, quakeSize(3));
   assert.deepEqual(late.map((m) => [m.tone, m.label]), [['well', 'SWD-1'], ['idle', null], ['quake', null]]);
-  assert.deepEqual(late[2].at.height, { m: -6000, ref: 'unstated' });
+  assert.deepEqual([late[2].at.height, late[2].at.z, scene.level, late[2].guess], [{ m: -6000, from: 'sea level' }, -6000, 'sea level', false]);
   const early = f.at({ from: at('2026-03-01'), to: at('2026-03-31') }), c = changes(new Map(late.map((m) => [m.key, m])), early);
   assert.deepEqual([c.add.map((m) => m.key), c.change.map((m) => m.key), c.remove], [['earthquake:q2'], ['well:SWD-1'], ['earthquake:q1']]);
   assert.equal(early[1], late[1], 'an unchanged mark is the same object, so an engine can skip it');
   assert.match(windowStats(scene, { from: at('2026-10-01'), to: at('2026-12-31') }), /^1 earthquake in window · largest M3\.0 on 2026-11-10$/);
 });
 
+test('every depth is on one level, and a depth nobody measured says so', () => {
+  const [w1, w2, q1, q2] = view.features, on = (f: typeof q1, more: object) => ({ ...f, properties: { ...f.properties, ...more } });
+  const known = sceneOf({ ...view, features: [on(w1, { ground_m: 900 }), on(w2, { ground_m: 800 }), on(q1, { ground_m: 1000, depth_set: true }), on(q2, { ground_m: 1000 })] });
+  assert.deepEqual([known.level, known.things.map((t) => t.at.z)], ['ground', [0, 0, -7000, 0]]);
+  const w = { from: at('2026-10-01'), to: at('2026-12-31') }; assert.equal(new Frames(known).at(w)[2].guess, true);
+  assert.equal(popup(known, known.things[2], w).lines[1], 'depth not measured (6 km was probably set by the locating program)');
+  assert.equal(depthText(6, undefined, 1000), 'depth 6 km below sea level, about 7.0 km below ground'); assert.equal(depthText(null, undefined), 'depth not known');
+  const mixed = sceneOf({ ...view, features: [on(q1, { ground_m: 1000 }), { ...q1, id: 'q9' }] });
+  assert.deepEqual([mixed.level, mixed.things.map((t) => t.at.z)], ['sea level', [-6000, -6000]], 'one unknown ground height, so one level for all');
+});
+
+test('the ground grid is read between its points, and says nothing outside them', () => {
+  const g = { source: 'x', west: -104, north: 32, step_lon: 1, step_lat: 1, columns: 2, rows: 2, metres: [100, 200, 300, 400] };
+  assert.deepEqual([heightIn(g, 32, -104), heightIn(g, 31, -103), heightIn(g, 31.5, -103.5), heightIn(g, 30.9, -103.5), heightIn({ ...g, metres: [] }, 31.5, -103.5)], [100, 400, 250, null, null]);
+});
+
 test('a popup is text, never markup, and says how sure a place is', () => {
   const scene = sceneOf(view), w = { from: at('2026-10-01'), to: at('2026-12-31') };
-  assert.deepEqual(popup(scene, scene.things[2], w), { title: 'M3.0 near <b>x</b>', lines: ['2026-11-10 01:02 UTC', 'depth 6 km'] });
+  assert.deepEqual(popup(scene, scene.things[2], w), { title: 'M3.0 near <b>x</b>', lines: ['2026-11-10 01:02 UTC', 'depth 6 km below sea level'] });
   const below = sceneOf({ ...view, about: 'subsurface', features: [{ ...view.features[0], properties: { source_crs: 'GDA94', accuracy_m: 2, location_status: 'stated', basis: 'the PDF' } }] });
   assert.deepEqual(popup(below, below.things[0], w).lines, ['31.50000, -103.50000, within 2 m (from GDA94)', 'stated: the PDF']);
   const both = sceneOf({ ...view, features: [...view.features, { ...view.features[1], id: 'C4', label: 'Casino 4', properties: { source_crs: 'GDA94', location_status: 'stated', basis: 'the PDF' } }] }), c4 = both.things.at(-1)!, mark = new Frames(both).at(w).find((m) => m.key === 'well:C4')!;

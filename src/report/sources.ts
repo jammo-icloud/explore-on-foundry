@@ -8,6 +8,7 @@ import type { Principal, Resolved, Spatial } from '../core/types';
 import type { LasReading } from '../components/well-log/las';
 import type { AnalyzeResult, DocumentRecord } from '../lib/documents';
 import { toPassages } from '../lib/documents';
+import { depthText } from '../lib/depths';
 import { haversineKm, type Earthquake } from '../lib/usgs';
 import type { Well } from '../lib/wells';
 import { quakeLocation, wellLocation, type Location } from '../lib/ontology';
@@ -74,7 +75,7 @@ export class Sources {
       if (!q) return { gone: `no earthquake ${ref.id} in the saved USGS copy` };
       const label = q.magnitude === null ? q.id : `M${q.magnitude.toFixed(1)}`;
       return { ok: { key: `q:${q.id}`, name: `USGS earthquake ${q.id}`, url: web(q.url), private: false, names: [], pieces: [{ page: null, where: 'USGS catalog', notes: q.review_status === 'automatic' ? ['Not yet reviewed by a seismologist.'] : [], place: { kind: 'earthquake', label, lon: q.longitude, lat: q.latitude, magnitude: q.magnitude, at: quakeLocation(q) ?? undefined },
-        text: `${label} ${q.place}, ${q.occurred_at?.replace('T', ' ').replace(/(\.0+)?Z$/, '') ?? 'time unknown'} UTC, depth ${q.depth_km ?? 'unknown'} km, at ${q.latitude}, ${q.longitude}.` }] } };
+        text: `${label} ${q.place}, ${q.occurred_at?.replace('T', ' ').replace(/(\.0+)?Z$/, '') ?? 'time unknown'} UTC, ${depthText(q.depth_km, q.depth_set)}, at ${q.latitude}, ${q.longitude}.` }] } };
     }
     if (ref.kind === 'well') {
       const w = await this.ports.well(ref.id);

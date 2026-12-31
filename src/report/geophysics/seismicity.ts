@@ -2,6 +2,8 @@
  * Earthquakes around a disposal well, from the whole saved catalog and never from the few events a report cites:
  * a count of chosen events is a count of choices. Nothing here says what caused an earthquake. Pure.
  */
+import { sharedDepths } from '../../lib/depths';
+import { groundAt } from '../../lib/ground';
 import { haversineKm, REGION, type Catalog, type Earthquake } from '../../lib/usgs';
 import type { TimeSeries } from '../../lib/ontology';
 import { num, ticks } from '../figures';
@@ -19,18 +21,8 @@ export interface Sample {
   events: Event[];              // oldest first
   left_out: number;             // inside the circle but with no magnitude or time
   shared_depths: number[];      // exact depths too common to be measurements
+  ground_m: number | null;      // the ground's height above sea level at the place
   covered: boolean;             // the catalog holds the whole circle
-}
-
-/**
- * Depths that look set, not measured: USGS's usual 5, 10 and 33 km, and any exact depth held by at least 3% of the
- * whole catalog and 20 events. The 3% is our choice. In the copy of 28 December 2026 one depth, 6.0999 km, has 12%
- * and no other passes 1.3%; those smaller piles look like steps in the locating program's grid.
- */
-export function sharedDepths(all: ReadonlyArray<Pick<Earthquake, 'depth_km'>>): number[] {
-  const n = new Map<number, number>();
-  for (const { depth_km: d } of all) if (d !== null) n.set(d, (n.get(d) ?? 0) + 1);
-  return [...n].filter(([d, c]) => [5, 10, 33].includes(d) || c >= Math.max(20, all.length * 0.03)).map(([d]) => d).sort((a, b) => a - b);
 }
 
 export function around(catalog: Catalog, at: { place: string; latitude: number; longitude: number }, radius_km = RULE_9_KM): Sample {
@@ -39,7 +31,7 @@ export function around(catalog: Catalog, at: { place: string; latitude: number; 
   const events = inside.flatMap(({ q, km }): Event[] => (q.magnitude === null || !q.occurred_at ? [] : [{ ...q, km, t: Date.parse(q.occurred_at), magnitude: q.magnitude, depth: q.depth_km === null ? 'missing' : shared.includes(q.depth_km) ? 'shared' : 'located' }])).sort((a, b) => a.t - b.t);
   const dLat = radius_km / 111.2, dLon = dLat / Math.cos((at.latitude * Math.PI) / 180);
   const covered = at.latitude - dLat >= REGION.south && at.latitude + dLat <= REGION.north && at.longitude - dLon >= REGION.west && at.longitude + dLon <= REGION.east;
-  return { ...at, radius_km, from, to, min_magnitude: REGION.min_magnitude, as_of: catalog.as_of, events, left_out: inside.length - events.length, shared_depths: shared, covered };
+  return { ...at, radius_km, from, to, min_magnitude: REGION.min_magnitude, as_of: catalog.as_of, events, left_out: inside.length - events.length, shared_depths: shared, ground_m: groundAt(at.latitude, at.longitude), covered };
 }
 
 const date = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -169,12 +161,12 @@ export function depthSection(s: Sample, interval: { top_ft: number; bottom_ft: n
   const es = s.events.filter((e) => e.depth === 'located'), shared = s.events.filter((e) => e.depth === 'shared'), missing = s.events.length - es.length - shared.length;
   if (!es.length) return { kind: 'refused', title, why: `None of the ${plural(s.events.length, 'event')} has a depth that looks measured.`, needs: 'Relocated depths with their errors.', cites: at };
   if (!(interval.bottom_ft > interval.top_ft)) return { kind: 'refused', title, why: 'The injection interval has no usable top and bottom.', needs: 'The permitted interval.', cites: at };
-  const top = interval.top_ft / FT_PER_KM, bottom = interval.bottom_ft / FT_PER_KM, up = Math.min(0, Math.floor(Math.min(...es.map((e) => e.depth_km!)))), down = Math.ceil(Math.max(bottom, ...es.map((e) => e.depth_km!)) + 0.3);
+  const lift = (s.ground_m ?? 0) / 1000, top = interval.top_ft / FT_PER_KM - lift, bottom = interval.bottom_ft / FT_PER_KM - lift, up = Math.min(0, Math.floor(Math.min(-lift, ...es.map((e) => e.depth_km!)))), down = Math.ceil(Math.max(bottom, ...es.map((e) => e.depth_km!)) + 0.3);
   const x0 = 44, y0 = 48, k = Math.min(256 / s.radius_km, 400 / (down - up)), xs = x0 + s.radius_km * k, y1 = y0 + (down - up) * k, h0 = xs + 58, h1 = W - 10, X = (km: number) => x0 + km * k, Y = (d: number) => y0 + (d - up) * k, marks: Mark[] = [];
   for (const [a, b] of [[x0, xs], [h0, h1]]) marks.push({ kind: 'rect', x: a, y: Y(top), w: b - a, h: Math.max(1.5, Y(bottom) - Y(top)), fill: WASH });
   for (const d of ticks(up, down, 8)) marks.push(line(x0, Y(d), xs, Y(d)), line(h0, Y(d), h1, Y(d)), text(x0 - 6, Y(d) + 3, num(d), { anchor: 'end' }));
   for (const d of ticks(0, s.radius_km, 5)) marks.push(line(X(d), y0, X(d), y1), text(X(d), y1 + 13, num(d), { anchor: 'middle' }));
-  marks.push(line(x0, Y(top), x0, Y(bottom), BLUE, 5), line(x0, Y(Math.max(0, up)), x0, Y(top), INK, 1.5));
+  marks.push(line(x0, Y(top), x0, Y(bottom), BLUE, 5), line(x0, Y(-lift), x0, Y(top), INK, 1.5));
   for (const e of [...es].sort((a, b) => a.magnitude - b.magnitude)) { const r = 1.4 + 0.9 * Math.max(0, e.magnitude - 1.5); if (r > 2.6) marks.push(dot(X(e.km), Y(e.depth_km!), r + 1, WHITE)); marks.push(dot(X(e.km), Y(e.depth_km!), r, ORANGE, r > 2.6 ? `M${e.magnitude.toFixed(1)}, ${e.id}` : undefined)); }
   // How far a depth may be out, drawn at the figure's own scale beside the points it applies to.
   const mid = [...es].map((e) => e.depth_km!).sort((a, b) => a - b)[Math.floor(es.length / 2)], ux = xs + 29, a = Math.max(up, mid - PUBLISHED.depth_km), b = Math.min(down, mid + PUBLISHED.depth_km);
@@ -185,7 +177,7 @@ export function depthSection(s: Sample, interval: { top_ft: number; bottom_ft: n
   marks.push(line(h0, y0, h0, y1, SOFT), text(h1, y1 + 13, whole(most), { anchor: 'end' }), text(h0, y1 + 13, '0', { anchor: 'middle' }));
   marks.push({ kind: 'rect', x: 4, y: 4, w: 14, h: 9, fill: WASH }, line(4, 4, 4, 13, BLUE, 3), text(24, 12, `Injection interval, ${whole(interval.top_ft)} to ${whole(interval.bottom_ft)} ft`, { ink: INK, bold: true }));
   if (shared.length + missing) marks.push(text(24, 24, `Not drawn: ${plural(shared.length + missing, 'event')} with no measured depth`));
-  marks.push(text(4, 38, 'Depth (km)'), text(xs, 38, 'Events by distance from the well', { anchor: 'end' }), text(h1, 38, 'Events by depth', { anchor: 'end' }), text((x0 + xs) / 2, y1 + 27, 'Distance from the well (km)', { anchor: 'middle' }), text((h0 + h1) / 2, y1 + 27, 'Events per 0.5 km', { anchor: 'middle' }));
+  marks.push(text(4, 38, s.ground_m === null ? 'Depth (km)' : 'km below sea level'), text(xs, 38, 'Events by distance from the well', { anchor: 'end' }), text(h1, 38, 'Events by depth', { anchor: 'end' }), text((x0 + xs) / 2, y1 + 27, 'Distance from the well (km)', { anchor: 'middle' }), text((h0 + h1) / 2, y1 + 27, 'Events per 0.5 km', { anchor: 'middle' }));
   const below = (error: number) => es.filter((e) => e.depth_km! - error > bottom).length, deeper = below(PUBLISHED.depth_km);
   return {
     kind: 'figure', title, cites: at, drawing: { width: W, height: y1 + 36, marks },
@@ -193,7 +185,7 @@ export function depthSection(s: Sample, interval: { top_ft: number; bottom_ft: n
     alt: `Section of ${es.length} earthquakes by distance and depth, with the injection interval from ${interval.top_ft} to ${interval.bottom_ft} feet.`,
     method: `Straight-line distance over the ground from the well's surface location, whatever the direction, so this isn't a slice through the earth and can't show a fault. A flat row of events is more likely the locating program than the rock.${shared.length ? ` ${plural(shared.length, 'event')} ${shared.length === 1 ? 'has' : 'have'} a depth of exactly ${[...new Set(shared.map((e) => e.depth_km!))].sort((a, b) => a - b).join(' or ')} km. That is probably set by the locating program, not measured: it is one of USGS's usual set depths, or too many events in the catalog share it.` : ''}${missing ? ` ${plural(missing, 'event')} ${missing === 1 ? 'has' : 'have'} no depth.` : ''}`,
     units: 'Kilometres. The interval is converted from feet.',
-    uncertainty: `The depths aren't on one datum. The interval is measured down the hole from the surface; USGS says an event's depth may be from sea level, the geoid or the stations' average height, and doesn't say which. In the Delaware Basin the ground is roughly 0.8 to 1 km above sea level, so events may be that much deeper below ground than drawn. The ±${PUBLISHED.depth_km} km is from ${PUBLISHED.where}; Lomax and Savvaidis (2019) found up to ${PUBLISHED.worst_depth_km} km in part of the basin. These events' own errors aren't in the saved catalog.`,
+    uncertainty: `${s.ground_m === null ? 'The depths start from different levels. The interval is measured down the hole from the surface, and events, as far as we know, from sea level. In the Delaware Basin the ground is roughly 0.8 to 1 km above sea level, so events are about that much deeper below ground than drawn.' : `Everything is drawn from sea level. The interval is measured from the surface, so it is moved up by the ground's height there, ${whole(s.ground_m)} m; the drill floor may be a few metres higher.`} That events are measured from sea level is assumed: the Texas network's catalog is used that way, but USGS doesn't state it for each event. The ±${PUBLISHED.depth_km} km is from ${PUBLISHED.where}; Lomax and Savvaidis (2019) found up to ${PUBLISHED.worst_depth_km} km in part of the basin. These events' own errors aren't in the saved catalog.`,
   };
 }
 
@@ -224,7 +216,7 @@ export function catalogQuality(s: Sample, cites: number[]): TableExhibit {
     ['Complete from', typeof f === 'string' ? `Not established. ${f}` : `About M${f.mc.toFixed(1)}${f.peak_at_cut ? ', or lower: the copy stops at the magnitude where it is fullest' : ''}`],
     ['Reviewed by a person', `${whole(reviewed)} of ${whole(es.length)}`],
     ['Depths that look set, not measured', shared ? `${whole(shared)} of ${whole(es.length)}` : 'none found'],
-    ['Depth measured from', 'Not stated for these events (sea level, geoid or station height)'],
+    ['Depth measured from', 'Sea level, assumed: not stated for each event'],
     ['Each event\'s own location error', 'Not in the saved copy'],
     ['Aftershocks', 'Included, not separated'],
   ];

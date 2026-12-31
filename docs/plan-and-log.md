@@ -813,3 +813,14 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Checked against the old page** with the same live data, under a policy as strict as VS Code's: same map, legend, track and counts. Popups, playing, the dark theme, the subsurface map and loading through a stand-in chat host work. Not deployed, and not tried in Copilot.
 - **Fixed on the way:** the old page kept its first map token, which lasts 30 minutes, so a map left open would have stopped loading tiles. It now asks for a new one. Not yet seen happening live.
 - **Popups now update** as the window moves, and close when their earthquake leaves it.
+
+### Depths (2026-12-31)
+
+- **Merged first:** the Leaflet, Cesium, report map and geophysics work, and Mapbox's token code. Mapbox's renderer waits for its install.
+- **Two faults found by the geophysics research.** 1,161 of 9,707 earthquakes share one depth exactly, 6.0999 km, so it was probably set by the locating program; we showed it as measured. And wells are measured from the ground, earthquakes from sea level, about 1 km apart in West Texas.
+- **Set depths are marked once** (`src/lib/depths.ts`), against the whole catalog, for the map, the tools, reports and the geophysics figures. The tools tell the model not to compare them with a well's interval.
+- **One level for all depths,** worked out in the scene and not in an engine. See [plan-maps.md](plan-maps.md), Positions.
+- **Assumed:** Texas events are measured from sea level. The source is a search extract, not a document we read. TexNet could confirm it.
+- **Waiting:** ground heights. The grid is empty, so Cesium says its depths start at sea level.
+- **Seen in a browser** with the real catalog and no background map: both levels, tilting, hollow marks and the legend. The ground-level view used an invented height. Not deployed.
+- **Also fixed:** a quick flick in Cesium threw everything out of view, so its momentum is off.

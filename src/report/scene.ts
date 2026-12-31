@@ -52,7 +52,7 @@ export function reportScene(m: { view: MapView; subtitle: string; area: Area }):
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** Only the cited places, and of each only what a mark or its popup uses: the file gets forwarded. */
 export function reportView(places: Location[], series: MapView['series'], now: Date): { view: MapView; subtitle: string } {
-  const KEEP = ['status', 'rate_bbl_per_day', 'magnitude', 'depth_km', 'source_crs', 'accuracy_m', 'location_status', 'basis'];
+  const KEEP = ['status', 'rate_bbl_per_day', 'magnitude', 'depth_km', 'depth_set', 'ground_m', 'source_crs', 'accuracy_m', 'location_status', 'basis'];
   const size = (p: Location) => (p.kind === 'well' ? Infinity : Number(p.properties.magnitude ?? 0));
   const features = [...places].sort((a, b) => (size(a) === size(b) ? 0 : size(b) - size(a))).map((p) => ({ ...p, properties: Object.fromEntries(Object.entries(p.properties).filter(([k]) => KEEP.includes(k))) }));
   const wells = features.filter((f) => f.kind === 'well'), quakes = features.length - wells.length, below = wells.length === features.length && wells.every((w) => 'location_status' in w.properties);

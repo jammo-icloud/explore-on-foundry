@@ -2,13 +2,8 @@
  * Cesium: a globe you can see into. Earthquakes sit at their depth and wells go down from the surface, under ground
  * that is drawn translucent. It needs WebGL 2 and web workers; without them mount() rejects and Leaflet takes over.
  *
- * Heights. There is no terrain, so the ground drawn is the smooth ellipsoid, at height 0, and what a reader sees is
- * depth below it. So a height is drawn as metres from that ground, whatever it was measured from:
- *   ground     right.
- *   unstated   taken as from the ground. If it was from sea level, out by the ground's elevation.
- *   sea level, ellipsoid   out by the ground's height above them, about 1 km in West Texas. Reported once.
- *   null       at the surface.
- * Putting that right needs the ground's elevation, which is the core's to provide (docs/plan-maps.md, Positions).
+ * Heights. There is no terrain, so the ground drawn is the smooth ellipsoid, at height 0. The core gives each place
+ * its height above that ground (Position.z), whatever its source measured from, so nothing is converted here.
  */
 import { BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
 import { changes, type Mark } from '../../../../src/map/frame';
@@ -22,7 +17,7 @@ const PITCH = CMath.toRadians(-40), LOWEST = CMath.toRadians(86), GROUND = 0.4, 
 // Cesium's typings give these as values only, and leave out two members its own widget uses.
 type Point = InstanceType<typeof Cartesian3>;
 type View = Scene & { pixelRatio: number; initializeFrame(): void };
-const at = (p: Position) => Cartesian3.fromDegrees(p.lon, p.lat, p.height?.m ?? 0);
+const at = (p: Position) => Cartesian3.fromDegrees(p.lon, p.lat, p.z);
 const css = (hex: string, alpha = 1) => Color.fromCssColorString(hex).withAlpha(alpha);
 
 /** The core's tiles as Cesium wants them: a copy with the bottom row first. The original is shared, so it isn't touched. */
@@ -41,6 +36,7 @@ function picture(m: Mark, theme: Theme): HTMLCanvasElement {
   const c = document.createElement('canvas'), g = c.getContext('2d')!, r = IMAGE / 2, edge = m.focus ? EDGE[theme].focus : EDGE[theme].plain;
   c.width = c.height = IMAGE; g.fillStyle = TONES[theme][m.tone]; g.strokeStyle = edge; g.lineWidth = m.focus ? 10 : 4;
   g.beginPath(); g.arc(r, r, r - g.lineWidth / 2, 0, 7);
+  if (m.kind === 'earthquake' && m.guess) { g.lineWidth = m.focus ? 22 : 14; g.strokeStyle = TONES[theme][m.tone]; g.beginPath(); g.arc(r, r, r - g.lineWidth / 2 - 2, 0, 7); g.globalAlpha = 0.12; g.fill(); g.globalAlpha = 1; g.stroke(); return c; }
   if (m.kind === 'earthquake') {
     g.globalAlpha = OPACITY[m.tone]; g.fill();
     const light = g.createRadialGradient(r * 0.7, r * 0.6, 0, r, r, r); light.addColorStop(0, 'rgba(255,255,255,.75)'); light.addColorStop(0.45, 'rgba(255,255,255,0)'); light.addColorStop(1, 'rgba(0,0,0,.45)');
@@ -52,7 +48,7 @@ function picture(m: Mark, theme: Theme): HTMLCanvasElement {
 
 const cesium: MakeRenderer = (): Renderer => {
   let stage: Stage, theme: Theme, scene: View | null = null, canvas: HTMLCanvasElement, tiles: ImageryLayer | null = null, spots: BillboardCollection, lines: PolylineCollection;
-  let before = new Map<string, Mark>(), frame = 0, seen = new Matrix4(), refit: { box: Box4; padding: number } | null = null, told = false;
+  let before = new Map<string, Mark>(), frame = 0, seen = new Matrix4(), refit: { box: Box4; padding: number } | null = null;
   const drawn = new Map<string, { spot: Billboard; lines: Polyline[]; at: Point }>(), off: Array<() => void> = [];
   const frustum = () => scene!.camera.frustum as InstanceType<typeof PerspectiveFrustum>;
 
@@ -68,17 +64,16 @@ const cesium: MakeRenderer = (): Renderer => {
     try { scene!.initializeFrame(); scene!.render(NOW); moved(); } catch (err) { cancelAnimationFrame(frame); stage.onProblem(`it stopped drawing: ${(err as Error).message}`); }
   };
   const line = (positions: Point[], m: Mark, width: number, alpha: number) => lines.add({ positions, width, id: m.key, material: Material.fromType('Color', { color: css(TONES[theme][m.tone], alpha) }) });
-  const look = (m: Mark, spot: Billboard) => { spot.setImage(`${m.kind}/${m.tone}/${m.focus}/${theme}`, picture(m, theme)); spot.width = spot.height = m.size * 2; };
+  const look = (m: Mark, spot: Billboard) => { spot.setImage(`${m.kind}/${m.guess}/${m.tone}/${m.focus}/${theme}`, picture(m, theme)); spot.width = spot.height = m.size * 2; };
   // A picture faces the camera, so at the surface its lower half would dip under the ground: those are drawn over it.
   const add = (m: Mark) => {
-    const p = at(m.at), spot = spots.add({ position: p, id: m.key, horizontalOrigin: HorizontalOrigin.CENTER, verticalOrigin: VerticalOrigin.CENTER, disableDepthTestDistance: (m.at.height?.m ?? 0) < 0 ? 0 : Infinity }), mine: Polyline[] = [];
+    const p = at(m.at), spot = spots.add({ position: p, id: m.key, horizontalOrigin: HorizontalOrigin.CENTER, verticalOrigin: VerticalOrigin.CENTER, disableDepthTestDistance: m.at.z < 0 ? 0 : Infinity }), mine: Polyline[] = [];
     look(m, spot);
     if (m.path && m.path.length > 1) mine.push(line(m.path.map(at), m, 3, 1));
     if (m.at.accuracy_m) {
       const east = Transforms.eastNorthUpToFixedFrame(p), r = m.at.accuracy_m;
       mine.push(line(Array.from({ length: 65 }, (_, i) => Matrix4.multiplyByPoint(east, new Cartesian3(r * Math.cos(i * Math.PI / 32), r * Math.sin(i * Math.PI / 32), 0), new Cartesian3())), m, 2, 0.8));
     }
-    if (!told && [m.at, ...(m.path ?? [])].some((q) => q.height?.ref === 'sea level' || q.height?.ref === 'ellipsoid')) { told = true; stage.onProblem('some depths are measured from sea level or the ellipsoid, and are drawn from the ground'); }
     drawn.set(m.key, { spot, lines: mine, at: p });
   };
   const drop = (k: string) => { const d = drawn.get(k)!; spots.remove(d.spot); for (const l of d.lines) lines.remove(l); drawn.delete(k); };
@@ -93,7 +88,7 @@ const cesium: MakeRenderer = (): Renderer => {
   /** Looks north and down at the box, as near as keeps it all in view with everything drawn below it. */
   const aim = (b: Box4, padding: number) => {
     if (!stage.el.clientWidth || !stage.el.clientHeight) return; // a host may show the frame late, and no size makes the camera NaN for good
-    const deepest = Math.min(0, ...[...before.values()].flatMap((m) => [m.at, ...(m.path ?? [])]).map((p) => p.height?.m ?? 0));
+    const deepest = Math.min(0, ...[...before.values()].flatMap((m) => [m.at, ...(m.path ?? [])]).map((p) => p.z));
     const corners = [0, deepest].flatMap((h) => [[b[0], b[1]], [b[0], b[3]], [b[2], b[1]], [b[2], b[3]]].map(([x, y]) => Cartesian3.fromDegrees(x, y, h)));
     const c = scene!.camera, h = stage.el.clientHeight, middle = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, deepest / 2));
     let north = 0, far = 2e7;
@@ -110,7 +105,7 @@ const cesium: MakeRenderer = (): Renderer => {
   };
 
   return {
-    engine: 'cesium', symbols: SYMBOLS,
+    engine: 'cesium', symbols: SYMBOLS, deep: true,
     async mount(s) {
       stage = s; theme = s.theme;
       const gl = document.createElement('canvas').getContext('webgl2');
@@ -129,6 +124,7 @@ const cesium: MakeRenderer = (): Renderer => {
       // Tilting goes down to nearly side on, which shows depth best. Past that Cesium loses its pivot and the marks leave the view.
       // Zooming in can still take the camera below ground.
       const hand = scene.screenSpaceCameraController; hand.enableCollisionDetection = false; hand.maximumTiltAngle = LOWEST;
+      hand.inertiaSpin = hand.inertiaTranslate = hand.inertiaZoom = 0; // a quick flick threw everything out of view
       lines = scene.primitives.add(new PolylineCollection()); spots = scene.primitives.add(new BillboardCollection({ blendOption: BlendOption.TRANSLUCENT }));
       let down: { x: number; y: number } | null = null;
       const spot = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }; // offsetX is wrong under some page zooms

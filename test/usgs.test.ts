@@ -6,7 +6,7 @@ import { catalogUrl, fetchCatalog, getEarthquake, haversineKm, InputError, mapFe
 
 const fixture = JSON.parse(readFileSync(join(__dirname, '../../test/fixtures/usgs-permian.json'), 'utf8'));
 const NOW = new Date('2026-11-18T00:00:00Z');
-const quake = (id: string, mag: number, at: string, lat = 31.9, lon = -103.5, depth = 5): Earthquake =>
+const quake = (id: string, mag: number, at: string, lat = 31.9, lon = -103.5, depth = 5.2): Earthquake =>
   mapFeature({ id, geometry: { type: 'Point', coordinates: [lon, lat, depth] }, properties: { mag, time: Date.parse(at) } })!;
 const copy = (...earthquakes: Earthquake[]) => async () => ({ as_of: '2026-11-17T20:00:00Z', earthquakes });
 
@@ -109,4 +109,13 @@ test('the catalog is read page by page until a short page, and a failed page sav
   assert.deepEqual((await fetchCatalog(ok.fn, NOW, page)).earthquakes.map((q) => q.id), ['tx1', 'tx2', 'tx3', 'tx4', 'tx5']);
   assert.deepEqual(ok.offsets, [1, 3, 5]);
   await assert.rejects(fetchCatalog(usgs(3).fn, NOW, page), /503/);
+});
+
+test('a depth too many events share is marked, wherever an event is read', async () => {
+  const now = new Date('2026-12-01T00:00:00Z'), one = (i: number, depth_km: number) => ({ id: `tx${1000 + i}`, place: '', magnitude: 3, magnitude_type: 'ml', depth_km, latitude: 31.7, longitude: -103.5, occurred_at: new Date(now.getTime() - (i + 1) * 60_000).toISOString(), review_status: null, felt_reports: null, alert_level: null, significance: null, tsunami: false, url: null });
+  const all = { as_of: now.toISOString(), earthquakes: Array.from({ length: 100 }, (_, i) => one(i, i < 25 ? 6.0999 : 4 + i / 100)) }, load = async () => all;
+  const r = await searchEarthquakes({ limit: 30 }, load, now);
+  assert.equal(r.earthquakes.filter((q) => q.depth_set).length, 25); assert.match(r.warning!, /25 of these 30 events have a depth that wasn't measured/); assert.match(r.depths_are, /below sea level/);
+  const a = await getEarthquake('tx1000', load), b = await getEarthquake('tx1050', load);
+  assert.deepEqual([a.earthquake!.depth_set, b.earthquake!.depth_set], [true, undefined]); assert.ok(!('depth_set' in all.earthquakes[0]), 'the saved copy is left alone');
 });
