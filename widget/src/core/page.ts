@@ -6,7 +6,7 @@ import { Frames, keyOf, popup, shown, windowStats } from '../../../src/map/frame
 import type { Scene } from '../../../src/map/scene';
 import { TONES, type Theme, type Tone } from '../../../src/map/style';
 import { Timeline } from '../../../src/map/timeline';
-import type { Basemap, MakeRenderer, Renderer } from '../renderers/contract';
+import type { Basemap, MakeRenderer, Renderer, Stage } from '../renderers/contract';
 import { overlay } from './overlay';
 import { scrubber } from './scrubber';
 
@@ -15,7 +15,7 @@ const $ = (id: string) => document.getElementById(id)!;
 /** `engines`: the one chosen, then what to use if it can't start. */
 export function page(engines: MakeRenderer[]) {
   const el = $('map');
-  let scene: Scene | null = null, frames: Frames | null = null, basemap: Basemap | null = null, renderer: Renderer | null = null, theme: Theme = 'light', picked: string | null = null, waiting = false, starting = 0;
+  let scene: Scene | null = null, frames: Frames | null = null, basemap: Basemap | null = null, token: Stage['token'] = null, renderer: Renderer | null = null, theme: Theme = 'light', picked: string | null = null, waiting = false, starting = 0;
   const time = new Timeline({ every: (fn, ms) => window.setInterval(fn, ms), stop: (h) => window.clearInterval(h) });
   const over = overlay($('over'), $('legend'), () => pick(null)), track = scrubber(time, () => ({ scene, theme }));
   const place = () => over.place((k) => renderer?.screen(k) ?? null);
@@ -40,7 +40,7 @@ export function page(engines: MakeRenderer[]) {
     const mine = ++starting; renderer?.destroy(); renderer = null; el.replaceChildren();
     for (const make of engines) {
       const r = make(); let on = true;
-      const stage = { el, theme, basemap, onPick: (k: string | null) => { if (on && renderer === r) pick(k); }, onMove: () => { if (renderer === r) place(); }, onProblem: (m: string) => console.warn(`${r.engine}: ${m}`) };
+      const stage: Stage = { el, theme, basemap, token, onPick: (k: string | null) => { if (on && renderer === r) pick(k); }, onMove: () => { if (renderer === r) place(); }, onProblem: (m: string) => console.warn(`${r.engine}: ${m}`) };
       try { await r.mount(stage); } catch (err) { on = false; console.warn(`${r.engine} can't draw here: ${(err as Error).message}`); try { r.destroy(); } catch { /* it never started */ } el.replaceChildren(); continue; }
       if (mine !== starting) { r.destroy(); return; }
       renderer = r; document.body.dataset.engine = r.engine; over.legend(scene!, r.symbols); waiting = true; fit(); draw(); return;
@@ -48,8 +48,8 @@ export function page(engines: MakeRenderer[]) {
     $('nomap').textContent = 'This browser can\'t draw the map.';
   }
   return {
-    async show(s: Scene, b: Basemap | null) {
-      scene = s; frames = new Frames(s); basemap = b; picked = null;
+    async show(s: Scene, b: Basemap | null, t: Stage['token'] = null) {
+      scene = s; frames = new Frames(s); basemap = b; token = t; picked = null;
       document.body.classList.toggle('subsurface', s.about === 'subsurface');
       $('title').textContent = s.title; $('subtitle').textContent = s.subtitle; $('sources').textContent = s.notes.join(' · ');
       $('nomap').textContent = b ? '' : 'This server has no Azure Maps access configured, so there is no background map.';

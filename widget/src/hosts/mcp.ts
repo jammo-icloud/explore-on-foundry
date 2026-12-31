@@ -2,7 +2,7 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import type { MapView } from '../../../src/lib/map';
 import { sceneOf } from '../../../src/map/scene';
-import { azureBasemap } from '../core/basemap';
+import { azureBasemap, renewing } from '../core/basemap';
 import type { Page } from '../core/page';
 
 export function mcpHost(page: Page) {
@@ -13,7 +13,9 @@ export function mcpHost(page: Page) {
     if (r?.isError || r?.structuredContent?.kind !== 'explore.map_view') throw new Error(r?.content?.[0]?.text ?? 'no map data');
     return r.structuredContent;
   };
-  const show = (v: MapView, args: Record<string, unknown> | null) => page.show(sceneOf(v), v.maps && azureBasemap(v.maps, async () => (args ? (await load(args)).maps : null)));
+  const show = (v: MapView, args: Record<string, unknown> | null) => page.show(sceneOf(v),
+    v.maps && azureBasemap(v.maps, async () => (args ? (await load(args)).maps : null)),
+    v.engine_access ? renewing(v.engine_access, async () => (args ? (await load(args)).engine_access ?? null : null)) : null);
   app.ontoolinput = (p: any) => { given = p?.arguments ?? null; };
   app.ontoolresult = async (r: any) => {
     if (r?.isError) return page.say(`Map not shown: ${r?.content?.[0]?.text ?? 'error'}`);
