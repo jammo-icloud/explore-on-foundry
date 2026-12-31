@@ -57,5 +57,5 @@ An install picks one with `MAP_ENGINE`. Each engine is its own page, because one
 
 ## Not done
 
-- `MAP_ENGINE` isn't in `infra/` yet, so every install uses Leaflet.
+- Mapbox can't be chosen yet: `MAP_ENGINE` in `demo.env` takes `leaflet` (the default) or `cesium`.
 - Nothing sends well paths yet, so no engine has drawn a real one.

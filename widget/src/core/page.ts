@@ -34,6 +34,7 @@ export function page(engines: MakeRenderer[]) {
 
   // A host may show the frame only after this runs. Fitting to no size breaks a map for good, so wait for one.
   const fit = () => { if (!renderer || !scene?.bounds || !waiting || !el.clientWidth || !el.clientHeight) return; waiting = false; renderer.fit(scene.bounds, 30); place(); };
+  $('home').addEventListener('click', () => { waiting = true; fit(); }); // the way back from a view with nothing in it
   new ResizeObserver(() => { renderer?.resize(); fit(); place(); }).observe(el);
 
   async function start() {
@@ -52,7 +53,7 @@ export function page(engines: MakeRenderer[]) {
       scene = s; frames = new Frames(s); basemap = b; token = t; picked = null;
       document.body.classList.toggle('subsurface', s.about === 'subsurface');
       $('title').textContent = s.title; $('subtitle').textContent = s.subtitle; $('sources').textContent = s.notes.join(' · ');
-      $('nomap').textContent = b ? '' : without;
+      $('nomap').textContent = b ? '' : without; $('home').hidden = !s.bounds;
       time.load(s.period, s.window); track.draw();
       await start();
     },

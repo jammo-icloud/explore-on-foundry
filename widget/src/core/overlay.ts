@@ -33,6 +33,7 @@ export function overlay(over: HTMLElement, legend: HTMLElement, close: () => voi
       legend.replaceChildren(...rows.map(([kind, tone, text]) => { const r = make('span', 'key'); r.append(swatch(book[kind], tone), text); return r; }));
       if (!deep || !scene.things.some((t) => t.at.height)) return;
       if (scene.things.some((t) => t.facts.depth_set === true)) { const r = make('span', 'key'), s = swatch({ shape: 'circle' }, 'quake'), c = s.firstElementChild!; c.setAttribute('r', '9'); c.setAttribute('fill', 'none'); c.setAttribute('stroke', 'var(--quake)'); c.setAttribute('stroke-width', '4'); r.append(s, 'depth not measured'); legend.append(r); }
+      legend.append(make('span', 'key', 'Tilt to see depth: right-drag, or Ctrl and drag'));
       if (scene.level === 'sea level') legend.append(make('div', '', 'Depths start at sea level. The ground is drawn there too, though it is higher.'));
     },
   };
