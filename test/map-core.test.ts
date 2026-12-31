@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { MapView } from '../src/lib/map';
+import { ENGINES, engineOf } from '../src/map/engines';
+import { changes, Frames, popup, windowStats } from '../src/map/frame';
+import { sceneOf } from '../src/map/scene';
+import { quakeSize, wellSize } from '../src/map/style';
+import { DAY, Timeline, WEEK } from '../src/map/timeline';
+
+const at = (s: string) => Date.parse(`${s}T00:00:00Z`);
+const view: MapView = {
+  kind: 'explore.map_view', version: 1, title: 'T', generated_at: '2026-12-31T00:00:00Z', bbox: [-104, 31, -103, 32], time_extent: ['2026-01-01T00:00:00Z', '2026-12-31T00:00:00Z'], window: ['2026-10-01T00:00:00Z', '2026-12-31T00:00:00Z'], focus: 'SWD-1', maps: null, sources: ['s'],
+  query: { months: 12, min_magnitude: 2, radius_km: 25, center: [-103.5, 31.5] }, summary: { wells: 2, injecting: 1, earthquakes: 2, earthquakes_matching: 2, drawn_from_magnitude: null, largest: null, focus_change_pct: null },
+  series: [{ id: 's', entity_id: 'SWD-1', variable: 'injection', unit: 'bbl/month', points: [{ t: '2026-03-01', v: 304_000 }, { t: '2026-11-01', v: 608_000 }] }],
+  features: [
+    { id: 'SWD-1', kind: 'well', label: 'SWD-1', geometry: { type: 'Point', coordinates: [-103.5, 31.5] }, properties: { status: 'injecting', rate_bbl_per_day: 100 } },
+    { id: 'SWD-2', kind: 'well', label: 'SWD-2', geometry: { type: 'Point', coordinates: [-103.6, 31.6] }, properties: { status: 'shut_in', rate_bbl_per_day: 0 } },
+    { id: 'q1', kind: 'earthquake', label: 'M3.0 near <b>x</b>', time: '2026-11-10T01:02:00Z', geometry: { type: 'Point', coordinates: [-103.4, 31.4] }, properties: { magnitude: 3, depth_km: 6 } },
+    { id: 'q2', kind: 'earthquake', label: 'M2.0 y', time: '2026-03-10T00:00:00Z', geometry: { type: 'Point', coordinates: [-103.3, 31.3] }, properties: { magnitude: 2, depth_km: null } },
+  ],
+};
+
+test('a frame holds only what is in the window, sized by what happened in it', () => {
+  const scene = sceneOf(view), f = new Frames(scene), late = f.at({ from: at('2026-10-01'), to: at('2026-12-31') });
+  assert.deepEqual(late.map((m) => m.key), ['well:SWD-1', 'well:SWD-2', 'earthquake:q1']);
+  assert.equal(late[0].size, wellSize(20_000)); assert.equal(late[2].size, quakeSize(3));
+  assert.deepEqual(late.map((m) => [m.tone, m.label]), [['well', 'SWD-1'], ['idle', null], ['quake', null]]);
+  assert.deepEqual(late[2].at.height, { m: -6000, ref: 'unstated' });
+  const early = f.at({ from: at('2026-03-01'), to: at('2026-03-31') }), c = changes(new Map(late.map((m) => [m.key, m])), early);
+  assert.deepEqual([c.add.map((m) => m.key), c.change.map((m) => m.key), c.remove], [['earthquake:q2'], ['well:SWD-1'], ['earthquake:q1']]);
+  assert.equal(early[1], late[1], 'an unchanged mark is the same object, so an engine can skip it');
+  assert.match(windowStats(scene, { from: at('2026-10-01'), to: at('2026-12-31') }), /^1 earthquake in window · largest M3\.0 on 2026-11-10$/);
+});
+
+test('a popup is text, never markup, and says how sure a place is', () => {
+  const scene = sceneOf(view), w = { from: at('2026-10-01'), to: at('2026-12-31') };
+  assert.deepEqual(popup(scene, scene.things[2], w), { title: 'M3.0 near <b>x</b>', lines: ['2026-11-10 01:02 UTC', 'depth 6 km'] });
+  const below = sceneOf({ ...view, about: 'subsurface', features: [{ ...view.features[0], properties: { source_crs: 'GDA94', accuracy_m: 2, location_status: 'stated', basis: 'the PDF' } }] });
+  assert.deepEqual(popup(below, below.things[0], w).lines, ['31.50000, -103.50000, within 2 m (from GDA94)', 'stated: the PDF']);
+});
+
+test('the time window stays inside the period, keeps its span, and plays to the end once', () => {
+  let tick: (() => void) | null = null; const t = new Timeline({ every: (fn) => { tick = fn; return 1; }, stop: () => { tick = null; } });
+  t.load([0, 100 * DAY], [80 * DAY, 100 * DAY]);
+  t.set(-5 * DAY, 15 * DAY); assert.deepEqual([t.from, t.to], [0, 20 * DAY]);
+  t.set(50 * DAY, 50 * DAY); assert.equal(t.to - t.from, WEEK);
+  t.set(90 * DAY, 110 * DAY); assert.deepEqual([t.from, t.to], [80 * DAY, 100 * DAY]);
+  t.play(); assert.deepEqual([t.from, t.playing], [0, true]);
+  for (let i = 0; i < 50 && tick; i++) (tick as () => void)();
+  assert.deepEqual([t.to, t.playing], [100 * DAY, false]);
+  t.play(); t.move(DAY); assert.equal(t.playing, false, 'a drag stops it');
+});
+
+test('an unknown engine is Leaflet, and every page may reach the background map', () => {
+  assert.equal(engineOf('nope'), 'leaflet'); assert.equal(engineOf(undefined), 'leaflet'); assert.equal(engineOf('cesium'), 'cesium');
+  for (const e of Object.values(ENGINES)) assert.ok(e.connect.every((u) => u.startsWith('https://')));
+});
+
+// The rule that keeps this one map and not three: engines are used only in their own folder, and a folder does only rendering.
+const ROOT = join(__dirname, '..', '..'), files = (d: string): string[] => readdirSync(join(ROOT, d)).flatMap((n) => { const p = `${d}/${n}`; return statSync(join(ROOT, p)).isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : []; });
+const imports = (p: string) => [...readFileSync(join(ROOT, p), 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+test('only a renderer imports a map engine, and a renderer does nothing but render', () => {
+  const engine = /^(leaflet|mapbox-gl|cesium|@cesium\/.*|maplibre-gl)(\/|$)/, used: string[] = [];
+  for (const p of [...files('src'), ...files('widget/src')]) {
+    const mine = /^widget\/src\/renderers\/([^/]+)\//.exec(p)?.[1];
+    for (const i of imports(p)) if (engine.test(i)) { assert.ok(mine, `${p} imports ${i}: engines belong in widget/src/renderers`); used.push(mine!); }
+    if (!mine || p.endsWith('/vite.ts')) continue;
+    for (const i of imports(p)) assert.ok(!i.startsWith('.') || /src\/map\/(frame|scene|style)$/.test(i) || i === '../contract' || !i.startsWith('../'), `${p} imports ${i}: a renderer may use the contract, src/map and its own folder`);
+    const code = readFileSync(join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    for (const [rule, why] of [[/bindPopup|bindTooltip|new\s+\w*\.?Popup|infoBox:\s*true/, 'popups and labels are core/overlay.ts'], [/setInterval|\bTimeline\b/, 'time is src/map/timeline.ts'], [/#[0-9a-f]{6}\b/i, 'colours are src/map/style.ts'], [/callServerTool|structuredContent/, 'data comes through a host']] as const) assert.ok(!rule.test(code), `${p}: ${why}`);
+  }
+  assert.ok(used.includes('leaflet'));
+});

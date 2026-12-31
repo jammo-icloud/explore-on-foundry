@@ -27,7 +27,7 @@ export interface MapsAccess {
   expires_at: string;
 }
 
-export interface PlacedWell { entity: string; name: string; wgs84: [number, number]; crs: string; status: string; basis: string }
+export interface PlacedWell { entity: string; name: string; wgs84: [number, number]; crs: string; status: string; basis: string; accuracy_m?: number }
 
 export interface MapView {
   kind: 'explore.map_view';
@@ -188,7 +188,7 @@ export async function buildMapView(
 /** The wells in the subsurface files. Only wells whose location is established reach this. */
 export function subsurfaceMap(placed: PlacedWell[], unplaced: number, title: unknown, maps: MapsAccess | null, now = new Date()): MapView {
   const features: Location[] = placed.map((w) => ({
-    id: w.entity, kind: 'well', label: w.name, geometry: { type: 'Point', coordinates: w.wgs84 }, properties: { source_crs: w.crs, location_status: w.status, basis: w.basis },
+    id: w.entity, kind: 'well', label: w.name, geometry: { type: 'Point', coordinates: w.wgs84 }, properties: { source_crs: w.crs, location_status: w.status, basis: w.basis, accuracy_m: w.accuracy_m ?? null },
   }));
   const extent: [string, string] = [monthStart(now, 1) + 'T00:00:00Z', now.toISOString()];
   return {

@@ -6,7 +6,7 @@
   "main": "dist/src/index.js",
   "scripts": {
     "build": "tsc && npm run build:widget",
-    "build:widget": "cd widget && ([ -d node_modules ] || npm ci --no-audit --no-fund --silent) && npx vite build --logLevel warn && mkdir -p ../dist/widget && cp dist/index.html ../dist/widget/map.html",
+    "build:widget": "cd widget && ([ -d node_modules ] || npm ci --no-audit --no-fund --silent) && npx tsc -p . && node build.mjs",
     "clean": "rm -rf dist",
     "prestart": "npm run clean && npm run build",
     "start": "func start",

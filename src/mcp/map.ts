@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { buildMapView, MAP_WIDGET_URI, subsurfaceMap, summarise, summariseSubsurface } from '../lib/map';
 import { mapsAccess } from '../lib/maps-token';
 import { InputError } from '../lib/usgs';
+import { ENGINES, engineOf } from '../map/engines';
 import { actionStore } from '../lib/well-store';
 import { READ, type ToolEnv } from './env';
 import { libraryOf } from './library';
@@ -15,17 +16,16 @@ import { libraryOf } from './library';
 // Copilot, Claude, VS Code) reads the resource, puts it in a sandboxed frame and hands it this
 // tool's result. The model reads only the short text; the widget fetches the full map with map_data.
 
-const WIDGET_FILE = join(__dirname, '..', '..', 'widget', 'map.html'); // dist/src/mcp -> dist/widget
+const engine = ENGINES[engineOf(process.env.MAP_ENGINE)];
+const WIDGET_FILE = join(__dirname, '..', '..', 'widget', engine.file); // dist/src/mcp -> dist/widget
 const MIME = 'text/html;profile=mcp-app';
 
-// Azure Maps' raster tiles, fetched by the widget (connect-src); nothing else may connect.
-// The widget loads no scripts, styles or images from anywhere (Leaflet is bundled in), and
-// starts no workers: MCP Apps hosts give widgets no worker-src, so a map that needs blob:
-// workers (the Azure Maps web SDK) stays black in them.
-const MAPS_DOMAINS = ['https://atlas.microsoft.com'];
+// Each engine's page may connect only to the addresses listed for it (src/map/engines.ts). The page loads no
+// scripts, styles or images from anywhere: its engine is bundled in. VS Code refuses workers, so an engine
+// that needs them can't start there, and the page falls back to Leaflet.
 // The widget's metadata, sent on resources/list AND on resources/read (where MCP Apps hosts,
 // Copilot included, read the CSP). The Functions MCP extension sent it on list only.
-export const WIDGET_META = { ui: { prefersBorder: true, csp: { connectDomains: MAPS_DOMAINS } } };
+export const WIDGET_META = { ui: { prefersBorder: true, csp: { connectDomains: engine.connect } } };
 
 const mapArgs = {
   title: z.string().describe('Map title, a few words.').optional(),
