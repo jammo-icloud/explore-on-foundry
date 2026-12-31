@@ -6,6 +6,7 @@ import { depthText } from '../src/lib/depths';
 import { groundAt, heightIn } from '../src/lib/ground';
 import type { MapView } from '../src/lib/map';
 import { ENGINES, engineOf } from '../src/map/engines';
+import { blockOf } from '../src/map/block';
 import { changes, Frames, popup, windowStats } from '../src/map/frame';
 import { sceneOf } from '../src/map/scene';
 import { quakeSize, wellSize } from '../src/map/style';
@@ -45,6 +46,15 @@ test('every depth is on one level, and a depth nobody measured says so', () => {
   assert.equal(depthText(6, undefined, 1000), 'depth 6 km below sea level, about 7.0 km below ground'); assert.equal(depthText(null, undefined), 'depth not known');
   const mixed = sceneOf({ ...view, features: [on(q1, { ground_m: 1000 }), { ...q1, id: 'q9' }] });
   assert.deepEqual([mixed.level, mixed.things.map((t) => t.at.z)], ['sea level', [-6000, -6000]], 'one unknown ground height, so one level for all');
+});
+
+test('the block of ground holds everything, in round numbers, and is not drawn where no depth is known', () => {
+  const [w1, , q1] = view.features, deep = (km: number | null, more = {}) => sceneOf({ ...view, features: [w1, { ...q1, properties: { ...q1.properties, depth_km: km, ...more } }] });
+  const b = blockOf(deep(6))!;
+  assert.deepEqual([b.top, b.depth_m, b.levels, b.box, b.grid.km], ['Sea level', 6000, [1000, 2000, 3000, 4000, 5000, 6000], [-104, 31, -103, 32], 20]);
+  const g = blockOf(deep(6.0999, { ground_m: 1000 }))!; assert.deepEqual([g.top, g.depth_m, g.levels], ['Ground', 8000, [2000, 4000, 6000, 8000]]);
+  assert.ok(g.grid.lons.every((x) => x >= -104 && x <= -103) && g.grid.lats.length === 5); assert.equal(blockOf(deep(null)), null);
+  const far = deep(6); far.things[0].at.lon = -105; assert.equal(blockOf(far)!.box[0], -105, 'it reaches a place outside the box asked for');
 });
 
 test('the ground grid is read between its points, and says nothing outside them', () => {
@@ -88,7 +98,7 @@ test('only a renderer imports a map engine, and a renderer does nothing but rend
     const mine = /^widget\/src\/renderers\/([^/]+)\//.exec(p)?.[1];
     for (const i of imports(p)) if (engine.test(i)) { assert.ok(mine, `${p} imports ${i}: engines belong in widget/src/renderers`); used.push(mine!); }
     if (!mine || p.endsWith('/vite.ts')) continue;
-    for (const i of imports(p)) assert.ok(!i.startsWith('.') || /src\/map\/(frame|scene|style)$/.test(i) || i === '../contract' || !i.startsWith('../'), `${p} imports ${i}: a renderer may use the contract, src/map and its own folder`);
+    for (const i of imports(p)) assert.ok(!i.startsWith('.') || /src\/map\/(block|frame|scene|style)$/.test(i) || i === '../contract' || !i.startsWith('../'), `${p} imports ${i}: a renderer may use the contract, src/map and its own folder`);
     const code = readFileSync(join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     for (const [rule, why] of [[/bindPopup|bindTooltip|new\s+\w*\.?Popup|infoBox:\s*true/, 'popups and labels are core/overlay.ts'], [/setInterval|\bTimeline\b/, 'time is src/map/timeline.ts'], [/#[0-9a-f]{6}\b/i, 'colours are src/map/style.ts'], [/callServerTool|structuredContent/, 'data comes through a host']] as const) assert.ok(!rule.test(code), `${p}: ${why}`);
   }

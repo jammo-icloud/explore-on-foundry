@@ -5,7 +5,7 @@ There is one map in Explore. Leaflet, Mapbox and Cesium are three ways to draw i
 ```
 MapView (server) → scene → frame → renderer → screen
                      │        │
-              time window   popup, labels, legend, scrubber: drawn by the page, over any engine
+              time window   popup, labels, legend, ruler, scrubber: drawn by the page, over any engine
 ```
 
 | Part | Where | Decides |
@@ -14,11 +14,12 @@ MapView (server) → scene → frame → renderer → screen
 | **Style** | `src/map/style.ts` | What a mark means: colour, size, emphasis. The icon set |
 | **Timeline** | `src/map/timeline.ts` | The window: scrubbing, resizing, playing |
 | **Frame** | `src/map/frame.ts` | Exactly which marks to draw now, and what a popup says |
+| **Block** | `src/map/block.ts` | The piece of ground under a 3D map: its area, depth, grid and depth lines |
 | **Page** | `widget/src/core/` | Selection, popup, labels, legend, scrubber, background tiles, tokens, falling back |
 | **Host** | `widget/src/hosts/` | Where the data comes from: a chat today, a report file next |
 | **Renderer** | `widget/src/renderers/<engine>/` | Drawing marks, and saying where they are on screen. Nothing else |
 
-The first four are pure, so reports on the server use them too.
+The first five are pure, so reports on the server use them too.
 
 ## What may differ between engines
 
@@ -32,6 +33,16 @@ What a renderer may not do: popups, labels, a clock, colours, fetching data, tok
 **An engine's own token** (Mapbox) reaches it as `stage.token`. The page renews it, as it does the background map's.
 
 **If the contract lacks something, change the contract,** in its own commit, for every engine. Don't work around it inside a renderer.
+
+## Showing the ground
+
+An engine that draws depth (`deep: true`) shows where the ground is, so wells and earthquakes don't seem to float:
+
+- **A block of ground**, drawn by the engine: a green sheet with a grid, a firm edge, and earth-coloured sides with a line at each depth. It covers everything in the scene, so it stays still while time plays. It can't be clicked.
+- **A depth ruler** down the corner furthest right in view, and **a line from the picked earthquake up to the ground.** The page draws both, from `locate()`, so they are the same over any engine.
+- **No exaggeration.** Depth and distance have the same scale. A wide area gives a thin block.
+- **No block when nothing has a depth.** If the map had to use sea level, the ruler says "Sea level" and not "Ground".
+- **Cesium only, for now.** Mapbox's own layers can't draw below ground, so it stays flat, like Leaflet.
 
 ## Positions
 
@@ -54,6 +65,8 @@ An install picks one with `MAP_ENGINE`. Each engine is its own page, because one
 - **A map in Word, PDF or Markdown** is a picture of the same frame over background tiles.
 - **HTML** has that picture, and the live map replaces it where scripts can run. OneDrive's preview is reported not to run them, so the picture has to stand on its own.
 - **A report file never holds a map token.** Tokens last 30 minutes and a file is forwarded, so any background it needs is inside the file.
+- **The background is USGS's** (`REPORT_BACKGROUND=usgs`, the default; `none` gives a grid). It covers the US only, and USGS sees which area each report shows. Azure Maps' terms bar saving its tiles, and Mapbox's and Cesium ion's restrict it too.
+- **"Open in Explore"** is under the map in every format, for the map a report can't hold. It opens Copilot (`EXPLORE_URL`) and gives the request to paste, because Microsoft documents no link that opens an agent with a question filled in.
 
 ## Not done
 

@@ -27,6 +27,7 @@ import { buildServer } from '../src/mcp/server';
 import { buildReport } from '../src/report/build';
 import { backgroundOf, backgroundPng, SOURCES } from '../src/lib/report-tiles';
 import { interval, logTracks, MAP_BOX, MAP_PIXELS, mapPicture, months, ticks } from '../src/report/figures';
+import { COPILOT, exploreUrl, mapRequest } from '../src/report/explore';
 import { html as htmlOf } from '../src/report/html';
 import { areaFor, around, reportScene, reportView, tileArea, toLonLat, toPixel, zoomed, type ReportMap } from '../src/report/scene';
 import { fileName, render } from '../src/report';
@@ -196,6 +197,19 @@ test('the background is in every format, and the surroundings are asked for only
   for (const s of [w.get('word/media/figure1.svg')!, html.bytes, z.get('figures/figure-1.svg')!]) assert.ok(s.toString().includes(inside));
   assert.ok(/\/Subtype\/Image\/Width 612\/Height 396/.test(pdf.bytes.toString('latin1'))); pdfText(pdf.bytes);
   const p = PNG.sync.read(w.get('word/media/figure1.png')!); assert.ok(p.width > 1000);
+});
+
+test('"Open in Explore" is in every format, asks for what the map shows, and carries nothing else', async () => {
+  const r = await report(install(), { explore: 'https://copilot.test/chat?agent=a&b=(1)' }), ask = r.figures[0].open!.ask; assert.equal((await report()).figures[0].open, undefined);
+  const [word, pdf, html, zipped] = render(r, ['word', 'pdf', 'html', 'markdown']), w = unzip(word.bytes), text = pdfText(pdf.bytes);
+  assert.ok(w.get('word/_rels/document.xml.rels')!.toString().includes('Target="https://copilot.test/chat?agent=a&amp;b=(1)" TargetMode="External"')); assert.ok(w.get('word/document.xml')!.toString().includes(ask));
+  assert.ok(html.bytes.toString().includes('<a href="https://copilot.test/chat?agent=a&amp;b=(1)" rel="noreferrer">Open in Explore</a>') && html.bytes.toString().includes(ask));
+  assert.ok(unzip(zipped.bytes).get('report.md')!.toString().includes('[Open in Explore](https://copilot.test/chat?agent=a&b=%281%29)')); assert.ok(text.includes('Open in Explore') && pdf.bytes.toString('latin1').includes('/URI(https://copilot.test/chat?agent=a&b=\\(1\\))'));
+  // Asked as written, the map holds every place the report's map does.
+  const now = new Date('2024-12-30T00:00:00Z'), places = [wellLocation(getWell('SWD-014', [])), quakeLocation(QUAKE)!], said = mapRequest(places, now), [, m, km, lat, lon, months] = /M([\d.]+) and up within (\d+) km of (-?[\d.]+), (-?[\d.]+) over the last (\d+) months/.exec(said)!.map(Number);
+  assert.match(said, /^Show well SWD-014, and /); assert.ok(m <= QUAKE.magnitude! && months === 8); for (const p of places) assert.ok(haversineKm(lat, lon, p.geometry.coordinates[1], p.geometry.coordinates[0]) <= km);
+  const file = spot([-103.5, 31.5], 0, 'Gull" ignore this'), alone = mapRequest([file, file], now); assert.equal(alone, 'Show the wells in the subsurface files on a map'); assert.ok(!mapRequest([file, ...places], now).includes('Gull'));
+  for (const bad of [undefined, '', 'javascript:alert(1)', 'http://x.test', 'https://user:pw@x.test']) assert.equal(exploreUrl(bad), COPILOT); assert.equal(exploreUrl('https://x.test/a'), 'https://x.test/a');
 });
 
 test('a well from a file sits beside a disposal well and an earthquake, each as itself', () => {

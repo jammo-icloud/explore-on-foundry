@@ -2,6 +2,7 @@
  * A report, before it is any particular file. It is built once (build.ts) and rendered four ways, so the
  * Markdown, Word, PDF and HTML can't disagree. Pure data.
  */
+import type { Open } from './explore';
 import type { ReportMap } from './scene';
 
 export type Ink = string; // #rrggbb
@@ -15,7 +16,7 @@ export type Mark =
 
 /** A figure as a few simple marks, so every format draws the same one. Units are points; y goes down. */
 export interface Drawing { width: number; height: number; marks: Mark[] }
-export interface Figure { n: number; title: string; caption: string; alt: string; cites: number[]; drawing: Drawing; map?: ReportMap }
+export interface Figure { n: number; title: string; caption: string; alt: string; cites: number[]; drawing: Drawing; map?: ReportMap; open?: Open }
 
 export interface Source {
   n: number;

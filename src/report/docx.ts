@@ -1,5 +1,6 @@
 /** The report as a Word file: real headings, a caption style, links that jump to sources, figures as SVG with a PNG behind each. */
 import { day, esc, type Report } from './model';
+import { OPEN, openText } from './explore';
 import { png } from './raster';
 import { svg } from './svg';
 import { zip } from './zip';
@@ -39,7 +40,7 @@ export function docx(r: Report): Buffer {
     ...r.notices.map((x) => p('Notice', run(x))),
     ...r.sections.flatMap((s) => [p('Heading1', run(s.heading)), ...s.findings.flatMap((f) => [p('', run(f.text) + cite(f.cites), f.flags.length ? '<w:keepNext/><w:spacing w:after="0"/>' : ''), ...f.flags.map((x) => p('Flag', run(x)))])]),
     ...(r.figures.length ? [p('Heading1', run('Figures'))] : []),
-    ...r.figures.flatMap((f) => [p('', picture(f), '<w:keepNext/><w:spacing w:after="80"/>'), p('Caption', run(`Figure ${f.n}. ${f.title}.`, '<w:b/>') + run(` ${f.caption}`) + cite(f.cites))]),
+    ...r.figures.flatMap((f) => [p('', picture(f), '<w:keepNext/><w:spacing w:after="80"/>'), p('Caption', run(`Figure ${f.n}. ${f.title}.`, '<w:b/>') + run(` ${f.caption}`) + cite(f.cites), f.open ? '<w:keepNext/><w:spacing w:after="60"/>' : ''), ...(f.open ? [p('Caption', `<w:hyperlink r:id="${rel('hyperlink', f.open.url, true)}" w:history="1">${run(OPEN, '<w:rStyle w:val="Hyperlink"/>')}</w:hyperlink>${run(openText(f.open))}`)] : [])]),
     ...(r.sources.length ? [p('Heading1', run('Sources'))] : []),
     ...r.sources.flatMap((s) => [
       p('', `<w:bookmarkStart w:id="${s.n}" w:name="source_${s.n}"/>${run(`[${s.n}] `, '<w:b/>')}<w:bookmarkEnd w:id="${s.n}"/>${s.url ? `<w:hyperlink r:id="${rel('hyperlink', s.url, true)}" w:history="1">${run(s.name, '<w:rStyle w:val="Hyperlink"/>')}</w:hyperlink>` : run(s.name, '<w:b/>')}${run(`, ${s.where}${s.private ? ' (private to the author)' : ''}`)}`, '<w:keepNext/><w:spacing w:after="60"/>'),

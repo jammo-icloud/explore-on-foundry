@@ -80,7 +80,10 @@ param mapEngine string = 'leaflet'
 
 @description('Background map in saved reports. usgs covers the US only, and USGS then sees which area each report shows. Azure Maps can\'t be used: its terms forbid saving tiles.')
 @allowed([ 'none', 'usgs' ])
-param reportBackground string = 'none'
+param reportBackground string = 'usgs'
+
+@description('Where "Open in Explore" in a saved report goes: Copilot, or this install\'s own agent there.')
+param exploreUrl string = 'https://m365.cloud.microsoft/chat'
 
 @description('Make a Key Vault for the secrets in infra/secrets.json. Only an install that uses one of them needs it (Mapbox).')
 param keyVault bool = false
@@ -254,6 +257,7 @@ var sharedSettings = [
   { name: 'MAPS_REGION', value: mapsLocation }
   { name: 'MAP_ENGINE', value: mapEngine }
   { name: 'REPORT_BACKGROUND', value: reportBackground }
+  { name: 'EXPLORE_URL', value: exploreUrl }
   // Document search (src/lib/azure-ai.ts): embeddings and the index. Entra only.
   { name: 'AOAI_ENDPOINT', value: 'https://${foundryName}.openai.azure.com/' }
   { name: 'EMBED_DEPLOYMENT', value: embedModel }

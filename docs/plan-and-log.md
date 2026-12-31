@@ -843,3 +843,13 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Kept from coming back:** a test asks the map and the search the same six questions and fails if they differ, and two live questions are in `evals/advisor.json`.
 - **Checked live:** the advisor's question sets pass (6 of 6, seismic 9 of 9), and Copilot's own wording passed 8 times in 8. In Copilot, the map and the advisor both said 1,154 and M5.0.
 - **Sideload 1.0.3** is installed, with the `store-secrets` skill. Asked where a Mapbox token goes, Copilot gave the vault, the name and the steps, and said not to paste it.
+
+### Showing where the ground is (2026-12-31)
+
+- **Asked for by the user:** tilting works in Copilot, but nothing showed where ground level was. Five ideas were sketched with SWD-087's real earthquakes. The user chose the ground sheet, the cut block and the depth ruler.
+- **Built once, in the core.** The engine draws only the block. See [plan-maps.md](plan-maps.md), Showing the ground.
+- **Also:** picking an earthquake draws a line up to the ground, with the popup beside it. The 3D map opens at a lower angle (26 degrees, was 40), and its legend is under the map, where it hides nothing.
+- **Found on the way:** Cesium sorts see-through things by distance, so some map tiles were drawn before the block and some after, which left patches. The block now goes first and its edge last.
+- **An engine can say it brings its own background map** (`background: 'own'`), which Mapbox needs: Azure Maps' tiles may not be drawn on it.
+- **Checked live in Copilot,** over the Azure map: the block, the ruler, and the line and popup for a picked earthquake. 34 live checks and 122 tests pass. Both engines pass `/check.html`.
+- **Agreed with the Mapbox session:** Mapbox stays flat. It is ready except for a real token.
