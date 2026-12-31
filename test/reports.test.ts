@@ -1,7 +1,7 @@
 // Findings and reports: sources are looked up as the person asking, wrong ones are refused, doubtful claims
 // are marked, and the four files say the same thing.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { crc32, inflateRawSync, inflateSync } from 'node:zlib';
 import { TableClient } from '@azure/data-tables';
@@ -22,7 +22,10 @@ import { haversineKm, type Earthquake } from '../src/lib/usgs';
 import { getWell } from '../src/lib/wells';
 import { buildServer } from '../src/mcp/server';
 import { buildReport } from '../src/report/build';
-import { interval, logTracks, months, places, ticks } from '../src/report/figures';
+import { backgroundOf, backgroundPng, SOURCES } from '../src/lib/report-tiles';
+import { interval, logTracks, MAP_BOX, MAP_PIXELS, mapPicture, months, ticks } from '../src/report/figures';
+import { html as htmlOf } from '../src/report/html';
+import { areaFor, around, reportView, tileArea, toLonLat, toPixel, zoomed, type ReportMap } from '../src/report/scene';
 import { fileName, render } from '../src/report';
 import { markdown } from '../src/report/markdown';
 import type { File, Report } from '../src/report/model';
@@ -85,7 +88,7 @@ test('a distance is checked against the two positions, and a wrong one is still 
   assert.deepEqual(f[0].flags, [`Checked: ${km} km, worked out from the positions.`]); assert.match(f[1].flags.join(), /Not in the cited text: 99\.9/);
 });
 
-async function report(core = install()) {
+async function report(core = install(), opts: Parameters<typeof buildReport>[4] = {}) {
   await ingest(core, { name: 'g.las', bytes: las('Gull-1'), access: inStore(), collection: 'Otway' });
   return buildReport('Limits & "risks" of SWD-067 – Ελ', [
     { heading: 'Permit limits', text: 'Injection is allowed from 4,800 to 5,850 ft.', sources: ['permit, 14721.pdf, page 1'] },
@@ -94,7 +97,7 @@ async function report(core = install()) {
     { heading: 'Logs', text: 'Gamma ray in Gull-1 runs from 50 to 70.25.', sources: ['g.las, curve GR'] },
     { heading: 'Logs', text: 'Nobody said this.', sources: [] },
     { heading: 'Logs', text: 'This one is lost.', sources: ['deleted.pdf, page 2'] },
-  ], sourcesFor(core, ANN), new Date('2026-12-30T12:00:00Z'));
+  ], sourcesFor(core, ANN), new Date('2026-12-30T12:00:00Z'), opts);
 }
 test('a report marks what is unsupported, and says when it quotes a private file', async () => {
   const r = await report(), all = r.sections.flatMap((s) => s.findings);
@@ -118,7 +121,7 @@ test('all four files say the same thing, and a source\'s text can\'t act', async
   for (const [name, s] of Object.entries({ word: strip(doc), html: strip(page), md: strip(md), pdf: text.replace(/\s+/g, ' ') })) {
     for (const f of [...r.sections.flatMap((x) => x.findings.map((y) => y.text)), 'Not in the cited text: 9,999', 'No source was given', 'private to its author', 'Permitted injection interval', 'Maximum surface injection pressure']) assert.ok(s.includes(f) || name === 'pdf' && f.split(' ').every((x) => s.includes(x)), `${name}: ${f}`);
   }
-  assert.ok(!/<script/i.test(page) && page.includes('&lt;script&gt;')); assert.ok(!/<script/i.test(md) && !/(?<!\\)\]\(javascript/.test(md)); assert.ok(page.includes("default-src 'none'"));
+  assert.ok(page.includes('&lt;script&gt;')); onlyOurs(page); assert.ok(!/<script/i.test(md) && !/(?<!\\)\]\(javascript/.test(md)); assert.ok(page.includes("default-src 'none'"));
   // Every link inside each file has somewhere to go.
   for (const n of [1, 2, 3, 4]) { assert.ok(page.includes(`id="source-${n}"`) && page.includes(`href="#source-${n}"`)); assert.ok(md.includes(`<a id="source-${n}">`)); assert.ok(doc.includes(`w:name="source_${n}"`) && doc.includes(`w:anchor="source_${n}"`)); }
   const rels = w.get('word/_rels/document.xml.rels')!.toString(); for (const m of doc.matchAll(/r:(?:id|embed)="(rId\d+)"/g)) assert.ok(rels.includes(`Id="${m[1]}"`), m[1]);
@@ -132,11 +135,77 @@ test('the small parts: ticks, widths, letters, names, pictures', () => {
   assert.equal(width('Hello', 10), 22.78); assert.equal(width('é', 10), width('e', 10));
   const lost = { n: 0 }; assert.equal(latin('≥ “5” ő Ω\u0000', lost), '>= “5” o ?'); assert.equal(lost.n, 1);
   assert.equal(fileName('a/b: "c"? '), 'a b c'); assert.equal(fileName('...'), 'Report');
-  for (const d of [interval(4800, 5850, [{ name: 'Bell Canyon', md_ft: 4900 }]), places([{ kind: 'well', label: 'A', lon: 1, lat: 2 }, { kind: 'well', label: 'B', lon: 1, lat: 2 }]), logTracks([1, 2, 3], 'm', [{ name: 'GR', unit: '', values: [5, null, 5] }]), months([{ t: '2026-01-01', v: 0 }])]) {
+  for (const d of [interval(4800, 5850, [{ name: 'Bell Canyon', md_ft: 4900 }]), mapPicture(mapOf([[1, 2], [1, 2]]), null), logTracks([1, 2, 3], 'm', [{ name: 'GR', unit: '', values: [5, null, 5] }]), months([{ t: '2026-01-01', v: 0 }])]) {
     assert.ok(!/NaN|Infinity/.test(svg(d, 'x'))); const p = PNG.sync.read(png(d, 1)); assert.deepEqual([p.width, p.height], [d.width, d.height]);
   }
   const spike = logTracks(Array.from({ length: 9000 }, (_, i) => i), 'm', [{ name: 'GR', unit: '', values: Array.from({ length: 9000 }, (_, i) => (i === 4321 ? 500 : 10)) }]);
   assert.ok(spike.marks.some((m) => m.kind === 'poly' && m.points.length < 1000 && m.points.some(([x]) => x > 450)), 'one odd reading in nine thousand is still drawn');
+});
+
+const NOW = new Date('2026-12-30T12:00:00Z');
+const spot = ([lon, lat]: number[], i: number, label = `W${i}`) => ({ id: `W${i}`, kind: 'well' as const, label, geometry: { type: 'Point' as const, coordinates: [lon, lat] as [number, number] }, properties: { location_status: 'stated', basis: 'b', secret: 'no' } });
+const mapOf = (at: number[][]): ReportMap => ({ ...reportView(at.map((p, i) => spot(p, i)), [], NOW), area: areaFor(at as Array<[number, number]>, MAP_PIXELS.w, MAP_PIXELS.h, 45), credit: null, around: [] });
+/** Every script in the page is data, or is the one the page's policy names. */
+function onlyOurs(page: string) {
+  const policy = /Content-Security-Policy" content="([^"]+)"/.exec(page)![1], scripts = [...page.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)], run = scripts.filter((m) => !m[1].includes('application/json'));
+  assert.equal(page.match(/<script/gi)?.length ?? 0, scripts.length); assert.ok(run.length <= 1); assert.match(policy, /^default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'(; script-src 'sha256-[^']+')?$/);
+  for (const m of run) assert.ok(policy.includes(createHash('sha256').update(m[2]).digest('base64')));
+  assert.equal(policy.includes('script-src'), run.length === 1);
+}
+/** A stand-in for the map service: white, with one red pixel where `at` is by the box it was asked for. */
+const service = (at: [number, number], seen: string[] = []) => (async (u: string) => {
+  seen.push(u); const q = new URL(u).searchParams, [w, s, e, n] = q.get('bbox')!.split(',').map(Number), [W, H] = q.get('size')!.split(',').map(Number), p = new PNG({ width: W, height: H }); p.data.fill(255);
+  const R = 6378137, x = (R * at[0] * Math.PI) / 180, y = R * Math.log(Math.tan(Math.PI / 4 + (at[1] * Math.PI) / 360)), i = (Math.floor(((n - y) / (n - s)) * H) * W + Math.floor(((x - w) / (e - w)) * W)) * 4;
+  p.data[i + 1] = p.data[i + 2] = 0; return new Response(new Uint8Array(PNG.sync.write(p)), { headers: { 'content-type': 'image/png' } });
+}) as unknown as typeof fetch;
+
+test('a mark on the picture is within a pixel of the same place on the background', async () => {
+  // Tile numbers for a known place, by the published formula: Pecos, Texas, at zoom 12.
+  const [px, py] = toPixel(-103.4932, 31.4229, 12); assert.deepEqual([Math.floor(px / 256), Math.floor(py / 256)], [870, 1671]);
+  const back = toLonLat(px, py, 12); assert.ok(Math.abs(back[0] + 103.4932) < 1e-9 && Math.abs(back[1] - 31.4229) < 1e-9);
+  assert.deepEqual(zoomed(tileArea(3, 2, 1), 4), { z: 4, x: 1024, y: 512, w: 512, h: 512 });
+  for (const pair of [[[-103.4932, 31.4229], [-103.9, 31.8]], [[-150.1, 61.2], [-149.2, 61.9]]]) {
+    const m = mapOf(pair), here = pair[0] as [number, number], b = (await backgroundPng(SOURCES.usgs, m.area, service(here)))!, p = PNG.sync.read(b), i = p.data.findIndex((v, k) => k % 4 === 1 && v === 0) >> 2;
+    const c = mapPicture(m, b).marks.find((k) => k.kind === 'circle' && k.title === 'W0') as { x: number; y: number };
+    const seen = [MAP_BOX.x + ((i % p.width) + 0.5) * (MAP_BOX.w / p.width), MAP_BOX.y + (Math.floor(i / p.width) + 0.5) * (MAP_BOX.h / p.height)];
+    assert.ok(Math.abs(seen[0] - c.x) * (p.width / MAP_BOX.w) <= 1 && Math.abs(seen[1] - c.y) * (p.height / MAP_BOX.h) <= 1, `${seen} ${c.x},${c.y}`);
+  }
+  const a = mapOf([[-103.5, 31.4], [-103.9, 31.8]]).area, [o, near] = around(a), mid = (q: typeof a) => toLonLat(q.x + q.w / 2, q.y + q.h / 2, q.z); assert.deepEqual([o.z, near.z, near.w], [a.z - 2, a.z, a.w * 2]); for (const q of [o, near]) assert.ok(Math.abs(mid(a)[0] - mid(q)[0]) < 0.001);
+});
+
+test('a background is chosen, bounded, and never the reason a report fails', async () => {
+  assert.equal(backgroundOf(undefined), null); assert.equal(backgroundOf('azure'), null); assert.equal(backgroundOf('constructor'), null); assert.equal(backgroundOf('usgs'), SOURCES.usgs);
+  const a = mapOf([[-103.5, 31.4], [-103.9, 31.8]]).area, get = (r: () => Response | Promise<Response>) => backgroundPng(SOURCES.usgs, a, (async () => r()) as unknown as typeof fetch), type = { headers: { 'content-type': 'image/png' } };
+  const small = PNG.sync.write(new PNG({ width: 9, height: 9 })), torn = Buffer.from(small); torn.writeUInt32BE(a.w, 16); torn.writeUInt32BE(a.h, 20);
+  for (const r of [() => new Response('no', { status: 500 }), () => new Response('<html>'), () => new Response(new Uint8Array(small), type), () => new Response(new Uint8Array(torn), type), () => new Response(new Uint8Array(3_000_000), type), () => Promise.reject(new Error('down'))]) assert.equal(await get(r), null);
+  assert.equal(SOURCES.usgs.covers(mapOf([[141.7, -38.5], [142, -38]]).area), false);
+  const caption = async (o: Parameters<typeof buildReport>[4]) => (await report(install(), o)).figures[0].caption;
+  assert.match(await caption({}), /No background map is set up/);
+  assert.match(await caption({ background: SOURCES.usgs, fetchFn: (async () => { throw new Error('down'); }) as unknown as typeof fetch }), /couldn't be fetched, so a grid is shown/);
+  assert.match(await caption({ background: SOURCES.usgs, fetchFn: service([-103.8, 31.7]) }), /U\.S\. Geological Survey, National Geospatial Program/);
+});
+
+test('the background is in every format, and the surroundings are asked for only for the live map', async () => {
+  const seen: string[] = []; await report(install(), { background: SOURCES.usgs, live: false, fetchFn: service([-103.8, 31.7], seen) }); assert.equal(seen.length, 1);
+  const r = await report(install(), { background: SOURCES.usgs, live: true, fetchFn: service([-103.8, 31.7], seen) }); assert.equal(seen.length, 4);
+  const [word, pdf, html, zipped] = render(r, ['word', 'pdf', 'html', 'markdown']), w = unzip(word.bytes), z = unzip(zipped.bytes);
+  const mark = r.figures[0].drawing.marks.find((m) => m.kind === 'image')!; assert.ok(mark.kind === 'image'); const inside = mark.png.toString('base64');
+  for (const s of [w.get('word/media/figure1.svg')!, html.bytes, z.get('figures/figure-1.svg')!]) assert.ok(s.toString().includes(inside));
+  assert.ok(/\/Subtype\/Image\/Width 612\/Height 396/.test(pdf.bytes.toString('latin1'))); pdfText(pdf.bytes);
+  const p = PNG.sync.read(w.get('word/media/figure1.png')!); assert.ok(p.width > 1000);
+});
+
+test('hostile names stay text in the live map\'s data, and nothing secret or extra is in the file', async () => {
+  const evil = '</script><script>alert(1)</script><!--<img src=x onerror=alert(2)>\u2028"\'';
+  const r = await report(), fig = r.figures[0], m = fig.map!;
+  assert.ok(!JSON.stringify(m.view).includes('permitted_bbl_per_day')); assert.equal(m.view.maps, null); assert.deepEqual(m.view.features.map((f) => f.id).sort(), ['SWD-014', 'tx2024abcd'], 'only what is cited');
+  const view = reportView([spot([-103.5, 31.5], 0, evil), spot([-103.6, 31.6], 1)], [], NOW); assert.ok(!JSON.stringify(view).includes('secret'));
+  const map = { ...mapOf([[-103.5, 31.5], [-103.6, 31.6]]), ...view }; r.figures[0] = { ...fig, title: evil, caption: evil, alt: evil, map, drawing: mapPicture(map, null) };
+  const page = htmlOf(r, { app: '<div id="app"></div>', css: '', js: 'void 0' }).toString(); onlyOurs(page);
+  const data = /id="report-map">([\s\S]*?)<\/script>/.exec(page)![1]; assert.ok(!data.includes('<')); assert.equal(JSON.parse(data).view.features[0].label, evil);
+  assert.ok(!/<img|<!--/.test(page.slice(20))); const plain = htmlOf(r, null).toString(); assert.ok(!/<script/i.test(plain)); onlyOurs(plain);
+  // A token in the environment, or a service's address, reaches no file.
+  for (const f of render(r, ['html', 'pdf', 'markdown', 'word'])) for (const s of ['jwt-sas', 'atlas.microsoft.com', 'basemap.nationalmap.gov', 'accountSasToken']) assert.ok(!Buffer.concat([f.bytes, ...(/zip|docx/.test(f.name) ? [...unzip(f.bytes).values()] : [])]).includes(s), `${f.name} ${s}`);
 });
 
 async function keeping(f: Findings) {

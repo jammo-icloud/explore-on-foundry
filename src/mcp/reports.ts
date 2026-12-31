@@ -5,6 +5,7 @@ import { Refused } from '../core/ingest';
 import { getReading } from '../lib/doc-store';
 import { table } from '../lib/live';
 import { listPermits } from '../lib/permits';
+import { backgroundOf } from '../lib/report-tiles';
 import { saveToOneDrive } from '../lib/sharepoint';
 import { getEarthquake, InputError } from '../lib/usgs';
 import { getWell } from '../lib/wells';
@@ -20,6 +21,7 @@ import { libraryOf } from './library';
 
 let live: Findings | null = null;
 const findingsOf = (env: ToolEnv): Findings => env.findings ?? (live ??= new TableFindings(table('corefindings')));
+const sizeOf = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`);
 const signedIn = (env: ToolEnv) => { if (!env.who) throw new Refused('this needs a signed-in person'); return env.who; };
 const orNull = async <T>(f: () => Promise<T> | T): Promise<T | null> => { try { return await f(); } catch (e) { if (e instanceof InputError) return null; throw e; } };
 
@@ -112,11 +114,11 @@ export function registerReports(server: McpServer, env: ToolEnv): void {
     const kept = await findingsOf(env).list(who.id, a.topic), saved: NewFinding[] = given && !a.include_saved ? given : kept;
     const left = kept.length - new Set(saved.map((f) => f.text)).size;
     if (!saved.length) throw new InputError('nothing is saved under that topic. Give the findings, or see list_findings for the topics');
-    const now = new Date(), report = await buildReport(title, saved, sourcesOf(env), now), files = render(report, formats);
+    const now = new Date(), report = await buildReport(title, saved, sourcesOf(env), now, { background: backgroundOf(), live: formats.includes('html') }), files = render(report, formats);
     const at = await keep(`${fileName(title)} ${now.toISOString().slice(0, 10)}`, files);
     env.log(`REPORT ${report.sections.length} sections, ${report.sources.length} sources, ${report.figures.length} figures, ${files.map((f) => `${f.name.split('.').pop()} ${f.bytes.length}`).join(', ')}`);
     return {
-      done: true, folder: at.folder, files: at.files, findings: saved.length, ...(left ? { not_used: `${left} earlier ${left === 1 ? 'finding' : 'findings'} saved under this topic ${left === 1 ? 'was' : 'were'} not used, because this request gave its own. The user can ask to include them.` } : {}), sources: report.sources.length, figures: report.figures.map((f) => f.title),
+      done: true, folder: at.folder, files: at.files.map((f, i) => ({ ...f, size: sizeOf(files[i].bytes.length) })), findings: saved.length, ...(left ? { not_used: `${left} earlier ${left === 1 ? 'finding' : 'findings'} saved under this topic ${left === 1 ? 'was' : 'were'} not used, because this request gave its own. The user can ask to include them.` } : {}), sources: report.sources.length, figures: report.figures.map((f) => f.title),
       tell_the_user: report.notices.length ? report.notices : ['Every statement has a source, and every number is in its cited text.'],
       private_files_quoted: [...new Set(report.sources.filter((s) => s.private).map((s) => s.name))], visible_to: 'only you, until you share the folder',
     };
