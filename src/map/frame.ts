@@ -22,6 +22,8 @@ export function rateIn(s: Series | undefined, w: Span): number | null {
   const p = s.points.filter((x) => x.t + 31 * DAY > w.from && x.t < w.to);
   return p.length ? p.reduce((sum, x) => sum + x.v, 0) / p.length / 30.4 : 0;
 }
+/** A well known only from the company's files: it has a place and a basis, but no rate or status. One scene can hold both kinds. */
+const fromFiles = (scene: Scene, t: Thing) => t.kind === 'well' && (scene.about === 'subsurface' || t.facts.location_status !== undefined);
 export const wellRate = (scene: Scene, t: Thing, w: Span) => rateIn(scene.series.get(t.id), w) ?? Number(t.facts.rate_bbl_per_day ?? 0);
 export const shown = (t: Thing, w: Span) => t.time === null || (t.time >= w.from && t.time <= w.to);
 
@@ -33,10 +35,10 @@ export class Frames {
     const { scene } = this, out: Mark[] = [];
     for (const t of scene.things) {
       if (!shown(t, w)) continue;
-      const key = keyOf(t), size = t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : scene.about === 'subsurface' ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
+      const key = keyOf(t), size = t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
       if (old && old.size === size) { out.push(old); continue; }
       const focus = t.id === scene.focus;
-      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, size, focus, label: focus ? t.label : null, tone: t.kind === 'earthquake' ? 'quake' : scene.about === 'subsurface' || t.facts.status === 'injecting' ? 'well' : 'idle' };
+      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, size, focus, label: focus ? t.label : null, tone: t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
       this.kept.set(key, m); out.push(m);
     }
     return out;
@@ -59,7 +61,7 @@ export function windowStats(scene: Scene, w: Span): string {
 /** What a popup says, as text. The page builds the elements, so a name from a file can never become markup. */
 export function popup(scene: Scene, t: Thing, w: Span): { title: string; lines: string[] } {
   const f = t.facts, near = t.at.accuracy_m ? `, within ${t.at.accuracy_m} m` : '';
-  if (scene.about === 'subsurface') return { title: t.label, lines: [`${t.at.lat.toFixed(5)}, ${t.at.lon.toFixed(5)}${near} (from ${t.at.given_in})`, `${f.location_status}: ${f.basis}`] };
+  if (fromFiles(scene, t)) return { title: t.label, lines: [`${t.at.lat.toFixed(5)}, ${t.at.lon.toFixed(5)}${near} (from ${t.at.given_in})`, `${f.location_status}: ${f.basis}`] };
   if (t.kind === 'well') return { title: t.id, lines: [`${f.status}, ${f.rate_bbl_per_day} bbl/day now`, `${Math.round(wellRate(scene, t, w))} bbl/day in window`] };
   return { title: t.label, lines: [`${new Date(t.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC`, `depth ${f.depth_km ?? '?'} km`] };
 }

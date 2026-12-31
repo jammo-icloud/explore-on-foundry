@@ -48,11 +48,11 @@ export function page(engines: MakeRenderer[]) {
     $('nomap').textContent = 'This browser can\'t draw the map.';
   }
   return {
-    async show(s: Scene, b: Basemap | null, t: Stage['token'] = null) {
+    async show(s: Scene, b: Basemap | null, t: Stage['token'] = null, without = 'This server has no Azure Maps access configured, so there is no background map.') {
       scene = s; frames = new Frames(s); basemap = b; token = t; picked = null;
       document.body.classList.toggle('subsurface', s.about === 'subsurface');
       $('title').textContent = s.title; $('subtitle').textContent = s.subtitle; $('sources').textContent = s.notes.join(' · ');
-      $('nomap').textContent = b ? '' : 'This server has no Azure Maps access configured, so there is no background map.';
+      $('nomap').textContent = b ? '' : without;
       time.load(s.period, s.window); track.draw();
       await start();
     },
