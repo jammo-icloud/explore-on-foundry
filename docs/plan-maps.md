@@ -29,6 +29,8 @@ What a renderer may not do: popups, labels, a clock, colours, fetching data, tok
 
 **A renderer is finished** when `ENGINE=<name> npx vite` in `widget/` and `/check.html` say `passed`. It is the same check for every engine.
 
+**An engine's own token** (Mapbox) reaches it as `stage.token`. The page renews it, as it does the background map's.
+
 **If the contract lacks something, change the contract,** in its own commit, for every engine. Don't work around it inside a renderer.
 
 ## Positions

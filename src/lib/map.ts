@@ -59,6 +59,8 @@ export interface MapView {
   };
   /** How the widget authenticates to Azure Maps. Null when the server has no Maps account. */
   maps: MapsAccess | null;
+  /** The chosen engine's own short-lived token, when it needs one (Mapbox). Set by map_data only. */
+  engine_access?: { token: string; expires_at: string } | null;
   sources: string[];
 }
 

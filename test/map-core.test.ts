@@ -39,6 +39,8 @@ test('a popup is text, never markup, and says how sure a place is', () => {
   assert.deepEqual(popup(scene, scene.things[2], w), { title: 'M3.0 near <b>x</b>', lines: ['2026-11-10 01:02 UTC', 'depth 6 km'] });
   const below = sceneOf({ ...view, about: 'subsurface', features: [{ ...view.features[0], properties: { source_crs: 'GDA94', accuracy_m: 2, location_status: 'stated', basis: 'the PDF' } }] });
   assert.deepEqual(popup(below, below.things[0], w).lines, ['31.50000, -103.50000, within 2 m (from GDA94)', 'stated: the PDF']);
+  const both = sceneOf({ ...view, features: [...view.features, { ...view.features[1], id: 'C4', label: 'Casino 4', properties: { source_crs: 'GDA94', location_status: 'stated', basis: 'the PDF' } }] }), c4 = both.things.at(-1)!, mark = new Frames(both).at(w).find((m) => m.key === 'well:C4')!;
+  assert.deepEqual([mark.tone, mark.size, popup(both, c4, w).lines[1]], ['well', 6, 'stated: the PDF'], 'a well from the files keeps its own look beside disposal wells');
 });
 
 test('the time window stays inside the period, keeps its span, and plays to the end once', () => {
