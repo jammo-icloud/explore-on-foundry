@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { TableClient } from '@azure/data-tables';
 import { BlobServiceClient } from '@azure/storage-blob';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -27,6 +26,7 @@ import { ruleFor } from '../src/mcp/library';
 import { buildServer } from '../src/mcp/server';
 import { LOOKED, putPermit } from './permit';
 import otway from '../profiles/otway.json';
+import { DEV, devTable, skip } from './azurite';
 
 const ANN = { id: 'ann', groups: [] }, BOB = { id: 'bob', groups: [] }, SUE = { id: 'sue', groups: [] };
 const las = (name: string, note = '') => Buffer.from(`~Version\nVERS . 2.0 :\nWRAP . NO :\n~Well\nNULL . -9999 :\nWELL . ${name} :\nLATI . 38.5 S :\nLONG . 141.7 E :\nEREF . 29 m :\nDREF . MSL :\n~Curve\nDEPT .m : Depth\nGR .gAPI : Gamma Ray ${note}\nQQ7 .v/v : Mystery\n~A\n100 50 1\n101 70 2\n`);
@@ -67,8 +67,7 @@ test('tickets: one person, one question, a few minutes', async () => {
   await ticketRules(t, () => { now += TICKET_MINUTES * 60_000 + 1; });
   const x = await t.issue(ANN); assert.ok(!JSON.stringify([...t.rows]).includes(x), 'only a hash is kept');
 });
-const DEV = 'UseDevelopmentStorage=true', skip = !process.env.AZURITE && 'AZURITE is not set';
-const tableFor = (n: string) => TableClient.fromConnectionString(DEV, `${n}${randomUUID().replace(/-/g, '').slice(0, 12)}`);
+const tableFor = (n: string) => devTable(`${n}${randomUUID().replace(/-/g, '').slice(0, 12)}`);
 test('tickets in Azure Tables (Azurite)', { skip }, async () => {
   let now = Date.now(); await ticketRules(new TableTickets(tableFor('tick'), () => now), () => { now += TICKET_MINUTES * 60_000 + 1; });
 });

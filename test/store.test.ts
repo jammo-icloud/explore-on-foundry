@@ -1,17 +1,16 @@
-// Both stores must behave the same. The Azure one runs against Azurite, Microsoft's local storage emulator:
-//   npx azurite --silent --skipApiVersionCheck --inMemoryPersistence &   then   AZURITE=1 npm test
+// Both stores must behave the same. The Azure one runs against Azurite, Microsoft's local storage emulator,
+// which npm test starts and stops (scripts/test.mjs).
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { BlobServiceClient } from '@azure/storage-blob';
-import { TableClient } from '@azure/data-tables';
 import { inStore } from '../src/core/access';
 import { MemoryStore, type CoreStore } from '../src/core/store';
 import { AzureStore } from '../src/core/store-azure';
 import { BlobGate } from '../src/lib/looking';
 import type { DocRecord } from '../src/core/types';
+import { DEV, devTable, skip } from './azurite';
 
-const DEV = 'UseDevelopmentStorage=true';
 const doc = (id: string): DocRecord => ({ doc_id: id, sha256: 'x', source_name: 'a.las', source_url: null, collection: 's', kind: 'k', type: 't', access: inStore(['g'], 'AU'), reader: 'r 1', entities: [], evidence: 0, claims: 0, notes: ['n'] });
 const A = 'a'.repeat(20), B = 'b'.repeat(20);
 
@@ -42,11 +41,11 @@ async function contract(s: CoreStore) {
   await s.log({ at: new Date().toISOString(), by: 'sue', what: 'x' });
 }
 test('store contract: memory', () => contract(new MemoryStore()));
-test('store contract: Azure storage (Azurite)', { skip: !process.env.AZURITE && 'AZURITE is not set' }, async () => {
+test('store contract: Azure storage (Azurite)', { skip }, async () => {
   const run = randomUUID().replace(/-/g, '').slice(0, 12);
-  await contract(new AzureStore(BlobServiceClient.fromConnectionString(DEV).getContainerClient(`t${run}`), (n) => TableClient.fromConnectionString(DEV, `${n}${run}`)));
+  await contract(new AzureStore(BlobServiceClient.fromConnectionString(DEV).getContainerClient(`t${run}`), (n) => devTable(`${n}${run}`)));
 });
-test('only one job passes the gate (Azurite)', { skip: !process.env.AZURITE && 'AZURITE is not set' }, async () => {
+test('only one job passes the gate (Azurite)', { skip }, async () => {
   const c = BlobServiceClient.fromConnectionString(DEV).getContainerClient(`g${randomUUID().slice(0, 8)}`), a = new BlobGate(c), b = new BlobGate(c), held = await a.enter();
   assert.ok(held && !held.lost()); assert.equal(await b.enter(), null); await held.leave(); const next = await b.enter(); assert.ok(next); await next.leave();
 });

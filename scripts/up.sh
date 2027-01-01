@@ -88,7 +88,9 @@ ok "foundry:      $(output foundryAccountName) / project $(output foundryProject
 step "Building and testing the MCP server"
 cd "$PROJECT_DIR"
 npm ci --no-audit --no-fund --silent
-npm test --silent >/dev/null 2>&1 || { npm test; die "unit tests failed"; }
+# The storage tests need Azurite. npm test starts it, and fails when it can't, so nothing is published without them.
+npm test --silent > "$STATE_DIR/tests.log" 2>&1 || { cat "$STATE_DIR/tests.log"; die "unit tests failed"; }
+sed -n '/^NOT RUN:/,$p' "$STATE_DIR/tests.log" | while IFS= read -r line; do warn "tests $line"; done
 # npm test compiles the server only; a fresh clone has no map widget yet.
 npm run build:widget --silent > "$STATE_DIR/widget.log" 2>&1 || { cat "$STATE_DIR/widget.log"; die "the map widget didn't build"; }
 [[ -f dist/widget/map.html ]] || die "the map widget is missing (dist/widget/map.html)"

@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { crc32, inflateRawSync, inflateSync } from 'node:zlib';
-import { TableClient } from '@azure/data-tables';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { PNG } from 'pngjs';
@@ -40,6 +39,7 @@ import { png } from '../src/report/raster';
 import { parseRef, Sources, strangers } from '../src/report/sources';
 import { svg } from '../src/report/svg';
 import { LOOKED, putPermit } from './permit';
+import { devTable, skip } from './azurite';
 
 const ANN = { id: 'ann', groups: [] }, BOB = { id: 'bob', groups: [] };
 const las = (name: string) => Buffer.from(`~Version\nVERS . 2.0 :\nWRAP . NO :\n~Well\nNULL . -9999 :\nWELL . ${name} :\nLATI . 38.5 S :\nLONG . 141.7 E :\nEREF . 29 m :\nDREF . MSL :\n~Curve\nDEPT .m : Depth\nGR .gAPI : Gamma Ray\nQQ7 .v/v : Mystery\n~A\n100 50 1\n101 70.25 2\n102 -9999 3\n103 61 4\n`);
@@ -268,7 +268,7 @@ async function keeping(f: Findings) {
   assert.equal(await f.drop('ann', [mine[0].id, 'nope']), 1); assert.deepEqual((await f.list('ann')).map((x) => x.text).sort(), ['three', 'two']);
 }
 test('findings are kept by person and topic', () => keeping(new MemoryFindings()));
-test('findings in Azure Tables (Azurite)', { skip: !process.env.AZURITE && 'AZURITE is not set' }, () => keeping(new TableFindings(TableClient.fromConnectionString('UseDevelopmentStorage=true', `find${randomUUID().replace(/-/g, '').slice(0, 12)}`))));
+test('findings in Azure Tables (Azurite)', { skip }, () => keeping(new TableFindings(devTable(`find${randomUUID().replace(/-/g, '').slice(0, 12)}`))));
 
 test('from the tools: save, report, and nobody else\'s files or findings', async () => {
   const core = install(), findings = new MemoryFindings(), put: Array<{ folder: string; files: File[] }> = [];
