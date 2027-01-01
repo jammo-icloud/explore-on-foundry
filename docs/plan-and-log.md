@@ -853,3 +853,14 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **An engine can say it brings its own background map** (`background: 'own'`), which Mapbox needs: Azure Maps' tiles may not be drawn on it.
 - **Checked live in Copilot,** over the Azure map: the block, the ruler, and the line and popup for a picked earthquake. 34 live checks and 122 tests pass. Both engines pass `/check.html`.
 - **Agreed with the Mapbox session:** Mapbox stays flat. It is ready except for a real token.
+
+### Cleaning up, and trying a report's link (2026-12-31)
+
+- **Cleaned up:** four finished map and report worktrees, after checking their work was in `main`. Mapbox's stays: its renderer isn't merged. What the sessions had only in notes is now in [map-providers.md](map-providers.md) and [plan-maps.md](plan-maps.md).
+- **Deployed `main`** with USGS report backgrounds and the "Open in Explore" link. 34 live checks pass.
+- **Tried in Copilot:** a report on SWD-087 in Word and HTML. The Word one opens with the USGS map and the link. The link's address opens Copilot's home page, not Explore. The printed request then drew the right map: 17 earthquakes, including the report's three.
+- **Found, not fixed:**
+  - **The map opens looking empty.** It starts on the latest two months, and the last of those 17 was before November. Pressing "All" shows them. It should open on the whole period when the latest months have none.
+  - **Reports question correct times.** The source keeps fractions of a second, so "07:11:26" is marked as not in the cited text. Felt reports are marked too, because the source text leaves them out.
+  - **"12 months" differs:** the map starts at the first of a month (1 February here), so it can miss up to a month that the report covers.
+- **Not checked:** the HTML report, and clicking the link inside Word (its address was opened directly).
