@@ -3,6 +3,7 @@
  * An install has one. It changes only by an approved rule, which makes a new version and keeps the old.
  */
 import { z } from 'zod';
+import { readStyle, type MapStyle } from '../map/look';
 
 const Regex = z.string().refine((s) => { try { new RegExp(s, 'i'); return true; } catch { return false; } }, 'not a valid pattern');
 
@@ -28,6 +29,8 @@ export const ProfileSchema = z.object({
   entities: z.array(z.object({ type: z.string(), pattern: Regex, name: z.string(), pad: z.number().int().optional() })).default([]),
   /** What depths in 3D model files are measured from, since those files don't say. A steward's decision, so it is marked as inferred. */
   surface_depths_from: z.enum(['sea level']).nullable().default(null),
+  /** How this company's maps look, as a map style (src/map/look.ts). A person's own style and what they ask for go on top. */
+  map_style: z.unknown().transform((v, ctx): MapStyle | null => { if (v == null) return null; try { return readStyle(v); } catch (e) { ctx.addIssue({ code: 'custom', message: (e as Error).message }); return z.NEVER; } }).default(null),
   documents: z.array(z.object({
     type: z.string(), match: Regex,
     /** Places the well's name is printed. Two must agree (the file name counts as one), since a page can be misread. */

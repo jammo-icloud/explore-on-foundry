@@ -1,0 +1,14 @@
+{
+  "map_style": 1,
+  "name": "seismic-review",
+  "well": { "color": "#1d232b", "shut_in_color": "#8a8f98", "icon": "square-dashed-plus", "size": 9 },
+  "earthquake": {
+    "icon": "dot",
+    "color": { "by": "magnitude", "stops": [[2, "#9ecae1"], [3, "#4292c6"], [4, "#08519c"], [5, "#08306b"]] },
+    "size": { "by": "depth_km", "stops": [[0, 4], [12, 16]] },
+    "opacity": 0.85
+  },
+  "survey_line": { "color": "#ff0000" },
+  "section": { "color": "#ff0000" },
+  "map": { "background": "auto", "legend": "auto" }
+}

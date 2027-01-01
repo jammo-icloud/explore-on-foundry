@@ -13,6 +13,7 @@ import { registerLibrary } from './library';
 import { registerMap } from './map';
 import { registerReports } from './reports';
 import { registerSeismic } from './seismic';
+import { registerStyles } from './styles';
 import { registerWells } from './wells';
 
 export const SERVER_NAME = 'explore-mcp';
@@ -30,11 +31,11 @@ export const PROFILES: Record<string, readonly string[]> = {
   copilot: [
     'ask_advisor', 'show_map', 'map_data', 'map_picture', 'map_mesh', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
     'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store',
-    'save_findings', 'list_findings', 'delete_findings', 'create_report',
+    'save_findings', 'list_findings', 'delete_findings', 'create_report', 'save_map_style', 'list_map_styles', 'delete_map_style',
   ],
 };
 /** Never on the tools app: asking the advisor from inside itself, and anything done in a person's own name. */
-const COPILOT_ONLY = ['ask_advisor', 'import_documents', 'share_document', 'delete_document', 'remove_shared_document', 'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store', 'save_findings', 'list_findings', 'delete_findings', 'create_report'];
+const COPILOT_ONLY = ['ask_advisor', 'import_documents', 'share_document', 'delete_document', 'remove_shared_document', 'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store', 'save_findings', 'list_findings', 'delete_findings', 'create_report', 'save_map_style', 'list_map_styles', 'delete_map_style'];
 
 // The deployed app's role (APP_ROLE, infra/function-app.bicep). It outranks the URL, so neither app can
 // be asked for the other's tools: the Copilot app offers only Copilot's, and the tools app none of
@@ -60,6 +61,7 @@ export function buildServer(env: ToolEnv, profile?: string | null, role?: string
   registerDocuments(server, env);
   registerLibrary(server, env);
   registerReports(server, env);
+  registerStyles(server, env);
   registerAdvisor(server, env);
   return server;
 }
