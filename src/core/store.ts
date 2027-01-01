@@ -50,7 +50,7 @@ export interface SearchIndex {
   put(doc: DocRecord, evidence: Evidence[]): Promise<void>;
   remove(docId: string): Promise<void>;
   /** Ids of the best matches this person may see. The access filter runs inside the search. */
-  search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string }): Promise<Array<{ id: string; doc_id: string }>>;
+  search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string; docs?: string[] }): Promise<Array<{ id: string; doc_id: string }>>;
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -91,11 +91,11 @@ export class MemoryIndex implements SearchIndex {
   rows = new Map<string, { doc: DocRecord; e: Evidence }>();
   async put(doc: DocRecord, evidence: Evidence[]) { await this.remove(doc.doc_id); for (const e of evidence) this.rows.set(e.id, { doc: copy(doc), e: copy(e) }); }
   async remove(docId: string) { for (const [k, v] of this.rows) if (v.doc.doc_id === docId) this.rows.delete(k); }
-  async search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string }) {
+  async search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string; docs?: string[] }) {
     const words = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9]+/g) ?? []);
     const q = words(query);
     return [...this.rows.values()]
-      .filter(({ doc, e }) => canSee(who, doc.access) && (!opts.type || e.type === opts.type) && (!opts.entity || e.entities.some((x) => `${x.type}:${x.key}` === opts.entity)))
+      .filter(({ doc, e }) => canSee(who, doc.access) && (!opts.docs || opts.docs.includes(doc.doc_id)) && (!opts.type || e.type === opts.type) && (!opts.entity || e.entities.some((x) => `${x.type}:${x.key}` === opts.entity)))
       .map(({ e }) => { const w = words(`${e.section} ${e.text}`); return { e, score: [...q].filter((x) => w.has(x)).length }; })
       .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.e.id.localeCompare(b.e.id)).slice(0, opts.top).map(({ e }) => ({ id: e.id, doc_id: e.doc_id }));
   }

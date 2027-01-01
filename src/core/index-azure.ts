@@ -41,9 +41,9 @@ export class AzureIndex implements SearchIndex {
   async remove(docId: string) {
     for (;;) { const ids = await this.ids(docId); await this.send(ids.map((id) => ({ '@search.action': 'delete', id }))); if (ids.length < 1000) return; }
   }
-  async search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string }) {
+  async search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string; docs?: string[] }) {
     const [vector] = await this.embed([query]);
-    const filter = [searchFilter(who), opts.entity && `entities/any(e: e eq ${q(opts.entity)})`, opts.type && `type eq ${q(opts.type)}`].filter(Boolean).join(' and ');
+    const filter = [searchFilter(who), opts.entity && `entities/any(e: e eq ${q(opts.entity)})`, opts.type && `type eq ${q(opts.type)}`, opts.docs && `search.in(doc_id, ${q(opts.docs.join(','))})`].filter(Boolean).join(' and ');
     const r = await this.call('POST', `/indexes/${this.name}/docs/search`, {
       search: query, top: opts.top, queryType: 'simple', searchFields: 'text,section', select: 'id,doc_id', filter, vectorQueries: [{ kind: 'vector', vector, fields: 'embedding', k: 50 }], vectorFilterMode: 'preFilter',
     }) as { value: Array<{ id: string; doc_id: string }> };

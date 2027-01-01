@@ -45,8 +45,8 @@ export class Library {
 
   async claims(id: string): Promise<Claim[]> { return (await this.get(id)) ? (await this.core.store.getParts(id))?.claims ?? [] : []; }
 
-  async search(query: string, opts: { top?: number; entity?: string; type?: string } = {}): Promise<Resolved[]> {
-    const hits = await this.core.index.search(this.who, query, { top: opts.top ?? 8, entity: opts.entity, type: opts.type });
+  async search(query: string, opts: { top?: number; entity?: string; type?: string; docs?: string[] } = {}): Promise<Resolved[]> {
+    const hits = await this.core.index.search(this.who, query, { top: opts.top ?? 8, entity: opts.entity, type: opts.type, docs: opts.docs });
     const parts = new Map(await Promise.all([...new Set(hits.map((h) => h.doc_id))].map(async (id) => [id, (await this.get(id)) ? await this.core.store.getParts(id) : null] as const)));
     return this.resolve(hits.flatMap((h) => parts.get(h.doc_id)?.evidence.find((e) => e.id === h.id) ?? []));
   }

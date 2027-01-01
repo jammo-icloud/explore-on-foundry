@@ -9,12 +9,22 @@ const Regex = z.string().refine((s) => { try { new RegExp(s, 'i'); return true; 
 
 const Facts = z.array(z.object({ property: z.string(), pattern: Regex, unit: z.string().nullable() }));
 
+/** Questions to suggest to someone new. Each was asked and its answer checked, and is offered only while this install still holds what it needs. */
+const Questions = z.array(z.object({
+  ask: z.string(), shows: z.enum(['answer', 'map']),
+  needs: z.object({ files: z.array(z.string()).default([]), permit_for: z.string().nullable().default(null), fleet: z.boolean().default(false), wells_on_map: z.number().int().default(0) }).default({ files: [], permit_for: null, fleet: false, wells_on_map: 0 }),
+}));
+
 export const ProfileSchema = z.object({
+  /** The file's own name, which COMPANY_PROFILE and starter sets use. */
+  id: z.string().default(''),
   name: z.string().min(1),
   country: z.string().nullable(),
   /** People who may approve rules, by their Entra object id. */
   stewards: z.array(z.string()),
   date_order: z.enum(['dmy', 'mdy']).nullable(),
+  /** What the research agent is told about this install, after its general instructions: what the files cover, and which extra subjects it knows (agents/packs/). */
+  assistant: z.object({ about: z.string().max(2000), packs: z.array(z.string().regex(/^[a-z-]+$/)).default([]), questions: Questions.default([]) }).default({ about: '', packs: [], questions: [] }),
   /** How a well is told apart. `pattern` pulls the id out of whatever surrounds it. */
   identifiers: z.array(z.object({ property: z.string(), pattern: Regex })),
   /** Log header mnemonics to properties. */

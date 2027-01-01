@@ -1,7 +1,7 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.29/MicrosoftTeams.schema.json",
   "manifestVersion": "1.29",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "id": "${{TEAMS_APP_ID}}",
   "developer": {
     "name": "${{DEVELOPER_NAME}}",
@@ -10,10 +10,10 @@
     "termsOfUseUrl": "${{DEVELOPER_URL}}"
   },
   "icons": { "color": "color.png", "outline": "outline.png" },
-  "name": { "short": "Explore", "full": "Explore: wells, earthquakes and permits" },
+  "name": { "short": "Explore", "full": "Explore: answers from your subsurface files" },
   "description": {
-    "short": "Research disposal wells, nearby earthquakes and permits, with a live map.",
-    "full": "Explore answers operations questions about a saltwater disposal operator's wells, nearby earthquakes and imported permits. A Microsoft Foundry agent does the research and cites its sources; Copilot shows an interactive Azure Maps map with a time scrubber, and imports permit PDFs from SharePoint, checking their facts against the regulator's data. The operator is fictional; the well locations, earthquakes and permits are public data."
+    "short": "Answers from your reports and well logs, with the evidence on a live map.",
+    "full": "Explore answers questions from a company's own subsurface reports, well logs and 3D surfaces, and shows the page, curve or map behind each answer. A Microsoft Foundry agent does the research and cites its sources; Copilot shows the interactive map and imports files from SharePoint. Files stay in the company's own Azure. It also holds a demonstration fleet of disposal wells: the operator is fictional; the well locations, earthquakes and permits are public data."
   },
   "accentColor": "#0F6E56",
   "copilotAgents": {

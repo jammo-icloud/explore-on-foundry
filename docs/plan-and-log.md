@@ -913,5 +913,19 @@ The first Copilot-ready tenant has a policy that turns off public network access
   - Any account that can sign in to the tenant can use the tools, because no app assignment is asked for.
   - Foundry was chosen partly for its stored conversations, which are now off for Copilot's questions. What holds a session needs deciding again.
 - **Corrected:** sentences in five plans that described an earlier state. `architecture.svg` still shows the build before Copilot.
+- **Deployed 2027-01-01** to both apps, with explore-advisor version 9. All 34 live checks pass. `copilot-up.sh` ran in full and built package 1.0.4. The user installed it in Copilot, and the map works.
 - **Not done:** nobody has followed the new steps, and no reviewer has read the strategy.
 - **First baseline, 58 questions, run twice: about 34% each time.** The table and its limits are in [strategy.md](strategy.md). The causes are one search per question, arithmetic done by the model, Texas instructions, and false premises left uncorrected. The questions, answers and scores stay in `local/`.
+
+### Map styles, a first run, and better answers (2027-01-01)
+
+- **Asked for by the user:** maps whose look can be set in plain language and saved as a file; a first run that gives someone new a useful answer; and step 5 of [plan-capel-faust.md](plan-capel-faust.md).
+- **Map styles:** in [plan-maps.md](plan-maps.md).
+- **Get started:** the package opened with questions the live install couldn't answer (a permit it doesn't hold, and a map with 1 of 28 wells). `get_started` now offers only what this install holds and this person can see. Each company profile carries its questions, and what each one needs.
+- **Starter sets:** a fixed list in `profiles/starter-sets.json`. A data steward approves one after seeing its source, licence, size and cost. Each file must match the size and hash we checked. The first set is Geoscience Australia Records 2011/13 and 2011/42. Its two questions for the advisor were asked with the new agent, and the answers checked against the reports. The map question's outline comes from coordinates the report states.
+- **The company profile is now a setting** (`COMPANY_PROFILE`), so an install for other data needs no code change.
+- **The agent** has no operator in its general instructions. A profile adds what its files cover, and extra subjects such as the disposal wells. It can search several wordings at once, read whole pages and calculate.
+- **Found and fixed:** search results were cut at 700 characters, though passages run to 1,400, so the agent saw about half of the longer ones.
+- **Checked:** 185 tests pass, none skipped. On 29 questions kept aside, the new agent scored 67%, the old one 37% and 38% ([strategy.md](strategy.md)).
+- **Tried and dropped:** telling the agent in every search result to look again (55% on the practice questions, against 61% without), and 'medium' reasoning (too slow).
+- **Not done:** nothing here is deployed or seen in Copilot, and no starter set has been added in Azure.

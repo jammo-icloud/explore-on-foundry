@@ -21,6 +21,7 @@ function worker(files: Record<string, string> = {}, over: Partial<Jobs> = {}) {
   const jobs: Jobs = {
     describe: async (id, force) => { said.push(`describe ${id} ${force}`); return { described: 1, skipped: 0, tokens: 1 }; },
     look: async () => ({ more: false }), load: async () => ({ more: false, figures: [], later: false }),
+    starters: () => { throw new Error('not in this test'); },
     imports: () => ({
       take: async (owner, id) => (owner === 'ann' && files[id] !== undefined ? { name: id, bytes: Buffer.from(files[id]), source_url: null } : null),
       done: async (owner, id) => { said.push(`done ${owner} ${id}`); delete files[id]; }, fail: async (owner, id, why) => { said.push(`fail ${owner} ${id}: ${why}`); },

@@ -1,8 +1,16 @@
 {
+  "id": "otway",
   "name": "Otway Basin (Geoscience Australia folio)",
   "country": "AU",
   "stewards": [],
   "date_order": "dmy",
+  "assistant": {"about": "The company's files cover the Otway Basin, offshore and onshore south-east Australia: well logs, and well reports. Separately, this install demonstrates a disposal-well fleet in west Texas. A question that names neither is about the Otway files.", "packs": ["disposal-wells"], "questions": [
+      {"ask": "Where is the Casino 4 well, and how do we know?", "shows": "answer", "needs": {"files": ["Casino 4.las", "Casino 4.pdf"]}},
+      {"ask": "Which curves were logged in Thylacine 1, and over what depths?", "shows": "answer", "needs": {"files": ["Thylacine 1.las"]}},
+      {"ask": "Show SWD-087 on a map with M2+ earthquakes within 15 km over the last 24 months.", "shows": "map", "needs": {"fleet": true}},
+      {"ask": "What do SWD-067's permit limits say about injection pressure, daily volume and depth, and is each verified?", "shows": "answer", "needs": {"permit_for": "SWD-067"}},
+      {"ask": "Show the wells from our subsurface files on a map.", "shows": "map", "needs": {"wells_on_map": 5}}
+    ]},
   "identifiers": [
     {
       "property": "uwi",

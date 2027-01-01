@@ -66,8 +66,8 @@ check('a GET (event stream) is refused at once, not left hanging', stream === 40
 
 const list = await rpc('tools/list', {}, keys.mcp, session);
 const names = (list.body?.result?.tools ?? []).map((t) => t.name).sort();
-const expected = copilot ? ['approve_rule', 'ask_advisor', 'create_report', 'delete_document', 'delete_findings', 'delete_map_style', 'import_documents', 'list_documents', 'list_findings', 'list_map_styles', 'load_status', 'load_store', 'map_data', 'map_mesh', 'map_picture', 'remove_shared_document', 'review_data', 'save_findings', 'save_map_style', 'share_document', 'show_map', 'undo_rule'] : ['get_document', 'get_earthquake', 'get_well', 'increase_injection_rate', 'list_documents', 'map_data', 'map_mesh', 'map_picture', 'publish_well_record', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'search_subsurface', 'show_map', 'shut_in_well', 'subsurface_wells', 'wells_near'];
-check(copilot ? "only Copilot's twenty-two tools" : 'the sixteen tools for agents, and nothing done in a person\'s name', expected.join() === names.join(), names.join(', '));
+const expected = copilot ? ['add_starter_set', 'approve_rule', 'ask_advisor', 'create_report', 'delete_document', 'delete_findings', 'delete_map_style', 'get_started', 'import_documents', 'list_documents', 'list_findings', 'list_map_styles', 'load_status', 'load_store', 'map_data', 'map_mesh', 'map_picture', 'remove_shared_document', 'review_data', 'save_findings', 'save_map_style', 'share_document', 'show_map', 'undo_rule'] : ['calculate', 'get_document', 'get_earthquake', 'get_well', 'increase_injection_rate', 'list_documents', 'map_data', 'map_mesh', 'map_picture', 'publish_well_record', 'read_pages', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'search_subsurface', 'show_map', 'shut_in_well', 'subsurface_wells', 'wells_near'];
+check(copilot ? "only Copilot's tools" : 'only the tools for agents, and nothing done in a person\'s name', expected.join() === names.join(), names.join(', '));
 const tools = list.body?.result?.tools ?? [];
 const unlabelled = tools.filter((t) => typeof t.annotations?.readOnlyHint !== 'boolean').map((t) => t.name);
 check('every tool says whether it is read-only (Copilot asks only before actions)', unlabelled.length === 0, unlabelled.join(', ') || 'all labelled');
@@ -106,6 +106,13 @@ check('map_data returns the full map (box, period, series) for the widget',
   view ? `${view.summary.wells} wells, ${view.summary.earthquakes} quakes, ${JSON.stringify(view).length} bytes` : JSON.stringify(full.body).slice(0, 300));
 check('map_data carries an Azure Maps SAS token for the widget', view?.maps?.auth === 'sas' && view.maps.token?.length > 50,
   view?.maps ? `expires ${view.maps.expires_at}` : 'no token (MAPS_* settings or the listSas role missing)');
+
+// The first thing someone new asks. Everything it suggests must be about something that is there.
+if (copilot) {
+  const r = await rpc('tools/call', { name: 'get_started', arguments: {} }, keys.mcp, session); let g = null;
+  try { g = JSON.parse(r.body?.result?.content?.[0]?.text ?? 'null'); } catch { /* below */ }
+  check('get_started says what is here and what to ask', Array.isArray(g?.try_these) && Array.isArray(g?.starter_sets) && (g.try_these.length > 0 || g.starter_sets.length > 0), g?.try_these ? `${g.try_these.length} questions, ${g.you_can_see.subsurface_files} subsurface files` : JSON.stringify(r.body).slice(0, 300));
+}
 
 // Documents: permits and subsurface files (both may be empty on a new build).
 const docs = await rpc('tools/call', { name: 'list_documents', arguments: {} }, keys.mcp, session);

@@ -26,6 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { advisor } from './advisor.mjs';
 import { gateway } from './gateway-hook.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +39,8 @@ const API = 'api-version=v1';
 // The agents, as code. seismic-advisor is kept in step with docs/phase1-portal.md.
 const ACTIONS = ['reduce_injection_rate', 'increase_injection_rate', 'shut_in_well', 'publish_well_record'];
 const READS = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near', 'show_map', 'list_documents', 'search_documents', 'get_document'];
-const SUBSURFACE = ['search_subsurface', 'subsurface_wells'];
+// The company profile this install runs (infra/main.bicep, companyProfile).
+const EXPLORE = advisor(process.env.COMPANY_PROFILE || 'otway');
 const mcp = (label, allowed, require_approval) => ({
   type: 'mcp',
   server_label: label,
@@ -68,12 +70,14 @@ export const AGENTS = {
   // harness, hands it questions. Read tools only, so no approvals; no show_map, because only a
   // widget the harness calls itself can be shown.
   'explore-advisor': {
-    description: 'Explore research advisor: answers questions about the disposal wells, nearby earthquakes and imported documents, with citations. Read-only; called by ask_advisor.',
+    description: 'Explore research advisor: answers questions from the company\'s subsurface files, and any other subject its profile names, with citations. Read-only; called by ask_advisor.',
     definition: {
-      kind: 'prompt', model: out('modelDeploymentName'), instructions: instructions('explore-advisor'),
+      kind: 'prompt', model: out('modelDeploymentName'), instructions: EXPLORE.instructions,
+      // A little thinking finds more, and still answers in time. 'medium' took over a minute an answer and passed ask_advisor's 100-second limit.
+      reasoning: { effort: 'low' },
       // The ticket says who is asking (src/core/tickets.ts). The server sets it for each question, outside
       // the conversation; without one, the tools return shared documents only.
-      tools: [{ ...mcp('explore', [...READS.filter((t) => t !== 'show_map'), ...SUBSURFACE], 'never'), headers: { 'X-Explore-Ticket': '{{ticket}}' } }],
+      tools: [{ ...mcp('explore', EXPLORE.tools, 'never'), headers: { 'X-Explore-Ticket': '{{ticket}}' } }],
       structured_inputs: { ticket: { description: 'Set by the server for each question.', default_value: 'none', required: false, schema: { type: 'string' } } },
     },
   },

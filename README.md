@@ -296,6 +296,8 @@ With Claude Code, the skill `explore-test` walks a tester through it. To install
 | `create_report` | Writes a cited report from saved findings into the user's own OneDrive: Word, PDF, HTML, and a zip of Markdown with SVG figures |
 | `save_findings`, `list_findings`, `delete_findings` | The user's own findings with their sources, kept by topic between chats |
 | `review_data`, `approve_rule`, `undo_rule`, `load_status`, `load_store` | The data steward's work |
+| `get_started` | For someone new: what this install holds, questions it can answer now, and public starter sets |
+| `add_starter_set` | A data steward adds a public set from a fixed, checked list ([profiles/starter-sets.json](profiles/starter-sets.json)) |
 | `ask_advisor` | Hands a research question to the Foundry `explore-advisor` agent and returns its cited answer |
 | `publish_well_record` | Writes a curated record of a well's verified facts (an action) |
 

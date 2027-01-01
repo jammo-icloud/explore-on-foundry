@@ -1,3 +1,4 @@
+import { calculate, CalcError } from '../core/calc';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { entityId, nameKey } from '../core/component';
@@ -29,12 +30,14 @@ async function checkName(env: ToolEnv, id: string, name: string): Promise<void> 
   if (d && !sameName(d.source_name, name)) throw new InputError(`that doc_id is "${d.source_name}", not "${name}". Check with the user which file they mean`);
 }
 
+/** A passage is at most 1,400 characters (lib/documents.ts). Cutting them at 700, as this once did, hid half of what was found. */
+const MOST = 1500;
 /** What the model needs from an item, with what could not be established said plainly. */
 export const brief = (r: Resolved) => ({
   cite: { doc_id: r.doc_id, source_name: r.source_name, at: r.locator }, type: r.type, wells: r.entities.filter((e) => e.type === 'well').map((e) => e.name),
   ...(r.entities.some((e) => e.type !== 'well') ? { also_names: r.entities.filter((e) => e.type !== 'well').slice(0, 12).map((e) => e.name) } : {}),
   ...(r.figure ? { evidence_id: r.id, figure: { label: r.figure.label, kind: r.figure.kind ?? 'not described', doubts: r.figure.doubts, ...(r.figure.section ? { section_of: r.figure.section.line.name } : {}) } } : {}), private_to_you: r.access.scope === 'private',
-  section: r.section, text: r.text.length > 700 ? `${r.text.slice(0, 700)}…` : r.text,
+  section: r.section, text: r.text.length > MOST ? `${r.text.slice(0, MOST)}…` : r.text,
   place: r.spatial && { latitude: r.spatial.wgs84[1], longitude: r.spatial.wgs84[0], source_crs: r.spatial.crs, status: r.spatial.status, ...(r.spatial.length_km !== undefined ? { ends: r.spatial.shape.type === 'LineString' ? r.spatial.shape.coordinates : undefined, length_km: r.spatial.length_km, shots: r.spatial.shots, within_km: r.spatial.within_km } : {}) },
   depth: r.vertical, time: r.temporal, measured: r.measured, not_established: r.gaps.map((g) => `${g.interface}: ${g.reason}`),
 });
@@ -56,19 +59,52 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     title: 'Search subsurface documents',
     description: 'Search the company\'s subsurface files: well logs, curve by curve, and reports with their figures (seismic sections, maps, charts). What a figure shows is described by AI and marked so: cite the figure, not the description as the author\'s words. To show seismic sections on a map, pass their evidence_id to show_map. Returns the best matches with where each was found, its place, depth reference, time and meaning, and what could not be established. Never fill in what is listed as not established. Read-only.',
     inputSchema: {
-      query: z.string().describe('What to look for, in plain words, e.g. "gamma ray in the Thylacine wells".'),
-      well: z.string().describe('Only this well, by name, e.g. "Casino 4".').optional(),
+      query: z.string().describe('What to look for, in plain words, e.g. "gamma ray in the Thylacine wells".').optional(),
+      queries: z.array(z.string()).max(4).describe('Instead of query: two to four different wordings or aspects of it, e.g. ["total sediment thickness map", "isopach metres", "maximum thickness depocentre"]. Finds more than one wording does.').optional(),
+      file: z.string().describe('Only this file, by its source_name or part of it. Use it to check a file that had no match.').optional(),
+      well: z.string().describe('Only this well, by a name from the question or a result. Leave it out otherwise.').optional(),
       line: z.string().describe('Only this survey line, by name, e.g. "GA-302-10". Not together with well. Search ranks by wording, not by depth or size: for sections across the deepest or thickest part, first search for where that is and which lines cross it, then search once per line.').optional(),
     },
     annotations: READ,
   }, (a) => run(env, 'search_subsurface', async () => {
-    const query = a.query.trim();
-    if (query.length < 3) throw new InputError('query is required');
+    const asked = [...new Set([a.query ?? '', ...(a.queries ?? [])].map((s) => s.trim()).filter((s) => s.length >= 3))].slice(0, 4);
+    if (!asked.length) throw new InputError('query or queries is required');
     if (a.well && a.line) throw new InputError('give a well or a line, not both');
-    const lib = libraryOf(env), hits = await lib.search(query, { top: 8, entity: a.well ? entityId({ type: 'well', key: nameKey(a.well), name: a.well }) : a.line ? entityId({ type: 'survey-line', key: nameKey(a.line), name: a.line }) : undefined });
-    const looking = (await lib.list()).filter((d) => d.later).map((d) => d.source_name);
-    return { query, results: hits.map(brief), ...(looking.length ? { figures_not_all_looked_at_yet: looking.slice(0, 10) } : {}) };
+    const lib = libraryOf(env), all = await lib.list(), name = a.file?.trim().toLowerCase(), files = name ? all.filter((d) => d.doc_id === a.file!.trim() || d.source_name.toLowerCase().includes(name)) : all;
+    if (name && !files.length) throw new InputError(`no file called "${a.file}". See list_documents`);
+    const opts = { top: 8, docs: name ? files.slice(0, 50).map((d) => d.doc_id) : undefined, entity: a.well ? entityId({ type: 'well', key: nameKey(a.well), name: a.well }) : a.line ? entityId({ type: 'survey-line', key: nameKey(a.line), name: a.line }) : undefined };
+    // Each wording is searched by itself. What several of them find comes first.
+    const score = new Map<string, { r: Resolved; s: number }>();
+    for (const hits of await Promise.all(asked.map((q) => lib.search(q, opts)))) hits.forEach((r, i) => { const had = score.get(r.id); if (had) had.s += 1 / (10 + i); else score.set(r.id, { r, s: 1 / (10 + i) }); });
+    const results = [...score.values()].sort((x, y) => y.s - x.s).slice(0, asked.length > 1 ? 14 : 8).map((x) => x.r), got = new Set(results.map((r) => r.doc_id)), none = files.filter((d) => !got.has(d.doc_id)).map((d) => d.source_name).sort(), looking = all.filter((d) => d.later).map((d) => d.source_name);
+    return {
+      searched: asked, results: results.map(brief),
+      // So that "no source says" is never concluded from files nobody looked in.
+      files_with_no_match_here: none.slice(0, 15), ...(none.length > 15 ? { and_more_files: none.length - 15 } : {}), ...(looking.length ? { figures_not_all_looked_at_yet: looking.slice(0, 10) } : {}),
+    };
   }, 'failed'));
+
+  server.registerTool('read_pages', {
+    title: 'Read pages of a file',
+    description: 'The full text of up to four pages of one of the company\'s subsurface reports, in order, with its tables and figure captions. Use it after a search, to read around a passage, check a number or definition, or look where a search found nothing. Read-only.',
+    inputSchema: { file: z.string().describe('The file, by source_name or doc_id from a search result.'), from_page: z.number().int().min(1).describe('First page, as in a result\'s "at".'), to_page: z.number().int().min(1).describe('Last page, at most three after the first. Default: the same page.').optional() },
+    annotations: READ,
+  }, (a) => run(env, 'read_pages', async () => {
+    const lib = libraryOf(env), want = a.file.trim(), docs = await lib.list(), exact = docs.filter((d) => d.doc_id === want || sameName(d.source_name, want)), found = exact.length ? exact : docs.filter((d) => d.source_name.toLowerCase().includes(want.toLowerCase()));
+    if (found.length !== 1) throw new InputError(found.length ? `"${want}" could be ${found.slice(0, 5).map((d) => d.source_name).join(', ')}` : `no file called "${want}". See list_documents`);
+    const to = a.to_page ?? a.from_page; if (to < a.from_page || to > a.from_page + 3) throw new InputError('at most four pages at a time, first to last');
+    const page = (r: Resolved) => ('page' in r.locator ? r.locator.page : 0), items = (await lib.evidence(found[0].doc_id)).filter((r) => page(r)), last = Math.max(0, ...items.map(page));
+    if (!last) throw new InputError('this file has no pages; search it instead');
+    if (a.from_page > last) throw new InputError(`the last page with text is ${last}`);
+    return { source_name: found[0].source_name, last_page: last, private_to_you: found[0].access.scope === 'private', pages: Array.from({ length: Math.min(to, last) - a.from_page + 1 }, (_, i) => a.from_page + i).map((n) => ({ page: n, text: items.filter((r) => page(r) === n).map((r) => (r.figure ? `[${r.figure.label || 'Figure'}] ${r.text}` : r.text)) })) };
+  }, 'failed'));
+
+  server.registerTool('calculate', {
+    title: 'Calculate',
+    description: 'Exact arithmetic. Use it for every sum, conversion, ratio or comparison in an answer. Steps run in order and can use names set before: ["t = 1.5", "250*t^2 + 869*t"]. It can solve too: "solve 250*t^2 + 869*t = 2000 for t from 0 to 6". It knows + - * / ^, brackets, sqrt, exp, ln, log10, sin, cos, tan (degrees), abs, min, max, mean and pi. No units. Read-only.',
+    inputSchema: { steps: z.array(z.string().max(300)).min(1).max(20) },
+    annotations: READ,
+  }, (a) => run(env, 'calculate', async () => { try { return { results: calculate(a.steps) }; } catch (e) { throw e instanceof CalcError ? new InputError(e.message) : e; } }));
 
   server.registerTool('subsurface_wells', {
     title: 'List subsurface wells',

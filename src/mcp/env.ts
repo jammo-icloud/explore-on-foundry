@@ -5,6 +5,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { Refused, type Core } from '../core/ingest';
 import type { Principal } from '../core/types';
 import type { Findings } from '../core/findings';
+import type { StarterPlace } from '../core/starters';
 import type { Styles } from '../core/styles';
 import { liveImports, type Imports } from '../lib/imports';
 import { livePermits, type PermitStore } from '../lib/permit-store';
@@ -32,6 +33,8 @@ export interface ToolEnv {
   /** Likewise where findings are kept, and where a report is put. */
   findings?: Findings;
   styles?: Styles;
+  /** Likewise where starter sets go. */
+  starters?: StarterPlace;
   save?: (folder: string, files: File[]) => Promise<{ folder: Kept; files: Kept[] }>;
 }
 

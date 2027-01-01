@@ -101,7 +101,7 @@ test('no tool lets anyone else reach a private file, an anonymous agent and a st
   for (const who of [BOB, SUE, null]) {
     const x = await as(core, who, undefined, more), seen: string[] = [];
     for (const [tool, args] of [
-      ['list_documents', {}], ['list_documents', { well_id: 'Petrel 9' }], ['search_subsurface', { query: 'gamma ray petrel' }], ['search_subsurface', { query: 'gamma ray', well: 'Petrel 9' }],
+      ['list_documents', {}], ['list_documents', { well_id: 'Petrel 9' }], ['search_subsurface', { query: 'gamma ray petrel' }], ['search_subsurface', { query: 'gamma ray', well: 'Petrel 9' }], ['search_subsurface', { queries: ['gamma ray', 'mystery curve'] }], ['search_subsurface', { query: 'gamma ray', file: doc.doc_id }], ['read_pages', { file: doc.doc_id, from_page: 1 }],
       ['subsurface_wells', {}], ['get_document', { doc_id: doc.doc_id }], ['share_document', { file_name: 'x', doc_id: doc.doc_id, collection: 'Otway' }], ['delete_document', { file_name: 'x', doc_id: doc.doc_id }], ['remove_shared_document', { file_name: 'x', doc_id: doc.doc_id, reason: 'testing' }],
       ['share_document', { file_name: doc.source_name, doc_id: doc.doc_id, collection: 'Otway' }], ['delete_document', { file_name: doc.source_name, doc_id: doc.doc_id }], ['review_data', {}],
       ['show_map', { subsurface: true }], ['map_data', { subsurface: true }], ['map_picture', { doc_id: doc.doc_id, figure: '1.1' }],
@@ -123,6 +123,22 @@ test('no tool lets anyone else reach a private file, an anonymous agent and a st
   assert.equal((await (await as(core, BOB)).call('list_documents', { well_id: 'Petrel 9' })).subsurface.count, 1);
   assert.equal(await core.store.getDoc(doc.doc_id), null, 'the private copy is gone');
   assert.equal((await ann.call('delete_document', { file_name: 'secret.las', doc_id: (await ann.call('list_documents', { well_id: 'Petrel 9' })).subsurface.files[0].doc_id })).error, 'refused');
+});
+
+test('searching several ways at once, reading pages, and sums', async () => {
+  const para = (content: string, pageNumber: number) => ({ content, boundingRegions: [{ pageNumber, polygon: [1, 1, 7, 1, 7, 2, 1, 2] }], spans: [] }), long = `The basement is deepest in the north. ${'Reflections are weak here. '.repeat(40)}It reaches 5900 m.`;
+  const pdfs: Record<string, unknown[]> = { a: [para(long, 1), para('The velocity function is from sonobuoys.', 2), para('No wells have been drilled.', 5)], b: [para('Gravity stations were spaced 11 km apart.', 1)] };
+  const core = { ...install(), components: components({ read: async (b: Buffer) => ({ content: '', pages: [1, 2, 3, 4, 5].map((pageNumber) => ({ pageNumber, width: 8.5, height: 11, unit: 'inch', words: [], lines: [] })), paragraphs: pdfs[b.toString()], tables: [], figures: [] }) as any }) };
+  for (const n of ['a', 'b']) await ingest(core, { name: `report-${n}.pdf`, bytes: Buffer.from(n), access: inStore(), collection: 'x' });
+  const x = await as(core, ANN), two = await x.call('search_subsurface', { queries: ['basement deepest', 'velocity function', 'basement deepest'] });
+  assert.deepEqual(two.searched, ['basement deepest', 'velocity function']); assert.deepEqual(new Set(two.results.map((r: any) => r.cite.at.page)), new Set([1, 2])); assert.deepEqual(two.files_with_no_match_here, ['report-b.pdf']);
+  assert.match(two.results.find((r: any) => r.cite.at.page === 1).text, /5900 m/, 'the whole passage, to its end');
+  assert.deepEqual((await x.call('search_subsurface', { query: 'gravity basement velocity', file: 'report-b' })).results.map((r: any) => r.cite.source_name), ['report-b.pdf']);
+  for (const bad of [{}, { query: 'x' }, { query: 'basement', file: 'nothing' }]) assert.equal((await x.call('search_subsurface', bad)).error, 'invalid_input');
+  const read = await x.call('read_pages', { file: 'report-a.pdf', from_page: 1, to_page: 2 }); assert.deepEqual([read.last_page, read.pages.map((p: any) => p.page)], [5, [1, 2]]); assert.match(read.pages[1].text.join(' '), /sonobuoys/);
+  for (const [bad, why] of [[{ file: 'report', from_page: 1 }, /could be/], [{ file: 'zzz', from_page: 1 }, /no file/], [{ file: 'report-a', from_page: 9 }, /last page with text is 5/], [{ file: 'report-a', from_page: 1, to_page: 5 }, /four pages/], [{ file: 'report-a', from_page: 2, to_page: 1 }, /four pages/]] as const) assert.match((await x.call('read_pages', bad)).message, why);
+  assert.equal((await x.call('calculate', { steps: ['t = 1.5', '250*t^2 + 869*t'] })).results[1].result, 1866); assert.match((await x.call('calculate', { steps: ['3 km'] })).message, /write \*/);
+  assert.deepEqual(x.errors, []);
 });
 
 test('a shared file comes back out: by whoever shared it or a steward, for everyone, with a reason', async () => {

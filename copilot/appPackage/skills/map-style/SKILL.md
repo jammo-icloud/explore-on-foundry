@@ -17,6 +17,7 @@ A map style is a small piece of JSON. Turn what the user asks for into one and p
 | "Make the earthquakes blue" | `{"earthquake":{"color":"#1f6feb"}}` |
 | "Color them by magnitude, light to dark" | `{"earthquake":{"color":{"by":"magnitude"}}}` |
 | "Yellow at M2, red at M5" | `{"earthquake":{"color":{"by":"magnitude","stops":[[2,"#ffe066"],[5,"#d00000"]]}}}` |
+| "Gradient from #440000 to #AA0040 for magnitude" | `{"earthquake":{"color":{"by":"magnitude","stops":[[2,"#440000"],[5,"#AA0040"]]}}}` |
 | "Use radius for depth" | `{"earthquake":{"size":{"by":"depth_km"}}}` |
 | "Shallow ones bigger" | `{"earthquake":{"size":{"by":"depth_km","stops":[[0,16],[12,4]]}}}` |
 | "Use the square-dashed-plus icon for wells" | `{"well":{"icon":"square-dashed-plus"}}` |
