@@ -112,6 +112,21 @@ An example is the Capel and Faust basement. Seismic, gravity and magnetics each 
 - **It doesn't correct a false premise,** such as a well that was never drilled. It rarely invents a result for one either.
 - **How far to trust this:** an AI wrote the expected answers and other AIs did the scoring. The run used the live agent's model and instructions, with our tools and a copy of the search method on a laptop, not the deployed install. Some questions also expect facts nobody asked for, so short answers score low.
 
+**With the new agent (step 5, 2027-01-01): 67%, on 29 questions it was never tuned on.** The old agent's two runs scored 37% and 38% on the same 29. Graders saw all three answers mixed, without labels. The new agent did better on 24 questions, worse on 4. The gain is probably between 19 and 41 points.
+
+| Kind of question | Questions | Old agent, two runs | New agent |
+|---|---|---|---|
+| Stated in a report | 16 | 38%, 41% | 73% |
+| Derived | 6 | 42%, 35% | 49% |
+| Interpretation | 3 | 33%, 42% | 62% |
+| Can't be answered from the reports | 4 | 27%, 25% | 73% |
+
+- **What changed:** neutral instructions, several wordings in one search, whole passages instead of halves, reading full pages, a calculator, and a little more thinking by the model. They were tested together, so we can't say how much each one gave.
+- **Still weak:** derived values, and bringing several sources together. One answer gave a water depth of up to 6,000 m, which is wrong.
+- **What it costs:** about 29,000 tokens a question, and typically 18 seconds, 51 at most.
+- **How far to trust it:** one run, small groups, and the same AI-written questions and AI graders as above. Some of the gain is from no longer answering about Texas.
+- **Not done:** the text-only comparison, and the Texas question sets with the new agent.
+
 ## Where it stands
 
 **Built and deployed** (last deployed 2027-01-01, with the Otway profile):
@@ -131,7 +146,7 @@ The merged code passes 163 tests, with none skipped when both real data sets are
 
 ## What comes next, in order
 
-1. **Answers** (step 5 of [plan-capel-faust.md](plan-capel-faust.md)): a neutral research agent with no Texas operator in its instructions. It should say what was measured, derived or interpreted, and show conflicts and ranges. It should search more than once, calculate with a tool and correct false premises. It must beat the 34% above, and a text-only baseline.
+1. **Answers** (step 5 of [plan-capel-faust.md](plan-capel-faust.md)): a neutral research agent with no Texas operator in its instructions. It should say what was measured, derived or interpreted, and show conflicts and ranges. It should search more than once, calculate with a tool and correct false premises. Built, and it beats the old agent (above); the comparison with a text-only baseline is still to do.
 2. **A second install** (step 6): the same build with another profile and no change to the core. This is the test of "general purpose".
 3. **Tuning as a repeatable run:** propose a profile, have an expert review it, measure, and publish only if it wins ([plan-ingestion.md](plan-ingestion.md)).
 4. **Seismic and core encoders** (step 7 and after): each ships only if it beats a simple baseline.

@@ -1,10 +1,11 @@
 /** Texas permits and records, limited to what one person may see. Tools read permits only through this. */
 import { canSee, inStore } from '../core/access';
+import { settle } from '../core/erase';
 import { Refused, docId, type Core } from '../core/ingest';
 import { allowSharing, noteShared, removeShared } from '../core/removal';
 import type { Access, Principal } from '../core/types';
 import type { DocumentRecord } from './documents';
-import { erasePermit, importPermit } from './ingest';
+import { erasePermit, importPermit, permitFiles } from './ingest';
 import type { PermitStore } from './permit-store';
 
 export const accessOf = (d: DocumentRecord): Access => d.access ?? inStore();
@@ -23,6 +24,7 @@ export async function sharePermit(core: Core, permits: PermitStore, who: Princip
   if (!d) return null;
   const storeId = docId(d.sha256, inStore());
   await allowSharing(core, who, storeId);
+  await settle(permitFiles(permits), storeId);
   const there = await permits.get(storeId);
   const [bytes, reading] = await Promise.all([permits.original(id), permits.reading(id)]);
   if (!reading) throw new Refused('its reading is missing; import it again, then share it');

@@ -71,6 +71,7 @@ cp demo.env.example demo.env
 Fill in at least these:
 - **`TENANT_ID`:** every script refuses to run when you're signed in to a different tenant.
 - **`SUBSCRIPTION`, `RG`, `LOCATION`.**
+- **`COMPANY_PROFILE`:** whose files these are. Use `capel-faust` to start with a public set of two reports, which Explore offers on its first run.
 - **`DEVELOPER_URL`:** an https page about the app; the package needs one.
 
 The comments in `demo.env.example` explain every setting. `DEMO_ENV=/path/to/file` lets you keep more than one build.

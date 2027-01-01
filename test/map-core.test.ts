@@ -120,7 +120,7 @@ test('only a renderer imports a map engine, and a renderer does nothing but rend
     const mine = /^widget\/src\/renderers\/([^/]+)\//.exec(p)?.[1];
     for (const i of imports(p)) if (engine.test(i)) { assert.ok(mine, `${p} imports ${i}: engines belong in widget/src/renderers`); used.push(mine!); }
     if (!mine || p.endsWith('/vite.ts')) continue;
-    for (const i of imports(p)) assert.ok(!i.startsWith('.') || /src\/map\/(block|frame|scene|skin|style)$/.test(i) || i === '../contract' || !i.startsWith('../'), `${p} imports ${i}: a renderer may use the contract, src/map and its own folder`);
+    for (const i of imports(p)) assert.ok(!i.startsWith('.') || /src\/map\/(block|frame|scene|skin|stamp|style)$/.test(i) || i === '../contract' || !i.startsWith('../'), `${p} imports ${i}: a renderer may use the contract, src/map and its own folder`);
     const code = readFileSync(join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     for (const [rule, why] of [[/bindPopup|bindTooltip|new\s+\w*\.?Popup|infoBox:\s*true/, 'popups and labels are core/overlay.ts'], [/setInterval|\bTimeline\b/, 'time is src/map/timeline.ts'], [/#[0-9a-f]{6}\b/i, 'colours are src/map/style.ts'], [/callServerTool|structuredContent/, 'data comes through a host']] as const) assert.ok(!rule.test(code), `${p}: ${why}`);
   }

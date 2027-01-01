@@ -31,7 +31,14 @@
   .legend { pointer-events:none; max-width:calc(100% - 20px); position:absolute; left:10px; bottom:24px; /* clear of the map credit, which must stay readable */ background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:11px; color:var(--muted); z-index:1000; }
   #map.leaflet-container { background:var(--panel); font:inherit; }
   #stage + .legend { position:static; max-width:none; border-width:1px 0 0; border-radius:0; padding:5px 12px; }
-  .legend:empty { display:none; }
+  .legend:empty, .legend[hidden] { display:none; }
+  .legend[data-at="bottom-right"], .legend[data-at="top-right"] { left:auto; right:10px; } .legend[data-at="top-left"], .legend[data-at="top-right"] { bottom:auto; top:70px; /* clear of the zoom and view buttons */ }
+  .legend[data-at="top-left"], .legend[data-at="top-right"], .legend[data-at="bottom-right"] { max-width:min(300px, calc(100% - 20px)); }
+  #stage:has(+ .legend[data-scales]) { min-height:360px; }
+  #keys { position:absolute; right:10px; top:40px; z-index:1000; font-size:12px; } #real:not([hidden]) + #keys { right:110px; }
+  .key button { font-size:11px; padding:1px 6px; color:var(--muted); pointer-events:auto; } .key button[aria-pressed="false"] { opacity:.55; text-decoration:line-through; }
+  .scale { display:flex; align-items:center; flex-wrap:wrap; gap:2px 10px; margin:3px 0 5px; } .scale .wide { display:block; width:200px; margin:0 28px 0 24px; } .scale .bar { display:block; height:8px; border-radius:2px; border:1px solid var(--line); }
+  .scale .says { display:block; position:relative; height:14px; } .scale .says span { position:absolute; transform:translateX(-50%); white-space:nowrap; } .scale .step { display:inline-flex; align-items:center; gap:4px; } .scale .ball { display:block; border-radius:50%; border:1.5px solid var(--muted); }
   #home { position:absolute; right:10px; top:10px; z-index:1000; font-size:12px; }
   #real { position:absolute; right:10px; top:40px; z-index:1000; font-size:12px; }
   .layers { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-bottom:4px; pointer-events:auto; }
@@ -40,6 +47,7 @@
   .layers svg { width:10px; height:10px; margin-right:4px; vertical-align:-1px; }
   .key { margin-right:8px; white-space:nowrap; }
   .key svg { width:10px; height:10px; margin-right:4px; vertical-align:-1px; }
+  .key svg.icon { width:13px; height:13px; vertical-align:-2px; } .key button svg.icon { width:15px; height:15px; vertical-align:-3px; }
   .leaflet-control-attribution { font-size:10px; }
   footer { border-top:1px solid var(--line); background:var(--panel); padding:8px 12px 10px; }
   .row { display:flex; align-items:center; gap:6px 8px; flex-wrap:wrap; }
@@ -68,6 +76,7 @@
 </head>
 <body>
 <div id="app">
+  <!-- Some icons are from Lucide (ISC License, Copyright (c) Lucide Icons and Contributors) and Feather (MIT License, Copyright (c) Cole Bemis). Full notices: THIRD-PARTY-NOTICES.md in the Explore repository. -->
   <header>
     <h1 id="title">Waiting for show_map…</h1>
     <div class="sub" id="subtitle"></div>

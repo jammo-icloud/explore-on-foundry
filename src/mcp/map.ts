@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { type Below, buildMapView, MAP_WIDGET_URI, subsurfaceMap, summarise, summariseSubsurface } from '../lib/map';
+import { type Below, buildMapView, type MapView, MAP_WIDGET_URI, subsurfaceMap, summarise, summariseSubsurface } from '../lib/map';
 import { mapboxAccess } from '../lib/mapbox-token';
 import { mapsAccess } from '../lib/maps-token';
 import { InputError } from '../lib/usgs';
@@ -12,6 +12,10 @@ import { actionStore } from '../lib/well-store';
 import { READ, type ToolEnv } from './env';
 import { libraryOf } from './library';
 import { nameKey } from '../core/component';
+import { remarks } from '../map/legend';
+import type { MapStyle } from '../map/look';
+import { sceneOf } from '../map/scene';
+import { styleArgs, styleFor } from './styles';
 
 // show_map and the widget that draws it (MCP Apps: a tool whose _meta.ui.resourceUri names a
 // ui:// resource of type text/html;profile=mcp-app). A host that supports MCP Apps (Microsoft 365
@@ -42,6 +46,7 @@ const mapArgs = {
   focus_well: z.string().describe('One well to highlight; its injection history is charted. Centres the map if no point is given.').optional(),
   months: z.number().int().describe('How far back, 1–24 months. Default 12.').optional(),
   min_magnitude: z.number().describe('Smallest earthquake magnitude to show. Default 2.').optional(),
+  ...styleArgs,
 };
 
 const list = (s?: string) => (s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -57,6 +62,15 @@ async function below(env: ToolEnv, a: { names?: string; sections?: string; surfa
   return {
     placed: p.placed.filter(is), sections, surfaces,
     unplaced: [...p.unplaced.filter(is), ...names.filter((n) => !known.has(nameKey(n))).map((name) => ({ name, reason: 'no file the user can see names it' })), ...(all ? [] : ids.filter((x) => !found.has(x)).map((name) => ({ name, reason: 'it is not a seismic section the user can see' }))), ...(every ? [] : wanted.filter((w) => !layers.some((r) => called(r, w))).map((name) => ({ name, reason: 'no 3D model file the user can see has a surface of that name' })))],
+  };
+}
+
+/** What the reply adds about the look, and the arguments the page gets: the style written out, not its name. */
+function looked(a: Record<string, unknown>, view: MapView, asked: MapStyle | null) {
+  const said = remarks(sceneOf(view), engine), { style: _, style_changes: __, ...rest } = a;
+  return {
+    text: [...(said.length ? [`About its look, to pass on in a line: ${said.join(' ')}`] : []), ...(asked ? [`Style shown, to change or save: ${JSON.stringify(asked)}`] : [])].map((l) => `\n${l}`).join(''),
+    args: asked ? { ...rest, style_changes: JSON.stringify(asked) } : a,
   };
 }
 
@@ -92,22 +106,26 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
       'Show the user an interactive map of wells and earthquakes, with a time scrubber. Use it whenever an answer is about where or when: ' +
       'wells near a place, earthquakes around a well, how injection changed over time. Give a point and radius, or well ids, or a focus well. ' +
       'For wells, survey lines and areas in the subsurface files (well logs and reports), set subsurface to true; add sections to show where seismic sections from reports run, and surfaces for horizons and faults from a 3D model. ' +
+      'style and style_changes set how it looks (colors, gradients, sizes, icons, background, layers, legend), only when the user asks. ' +
       'Returns a short summary for you; the user sees the map. Read-only.',
     inputSchema: mapArgs,
     annotations: READ,
     _meta: { ui: { resourceUri: MAP_WIDGET_URI }, 'openai/outputTemplate': MAP_WIDGET_URI },
   }, async (a) => {
     try {
+      const { style, asked } = await styleFor(env, a); // first: a wrong value should be said before any work is done
       if (a.subsurface) {
         const { view, left } = subsurfaceMap(await below(env, a), a.title, null);
         if (!view.bbox) return { content: [{ type: 'text', text: `No map: none of the ${left.length} ${a.names || a.sections || a.surfaces ? 'places' : 'wells'} has an established location. ${left[0]?.reason ?? ''}` }], isError: true };
-        return { content: [{ type: 'text', text: summariseSubsurface(view, left) }], structuredContent: { kind: 'explore.map_ref', arguments: a, title: view.title, summary: view.summary } };
+        if (style) view.style = style; const look = looked(a, view, asked);
+        return { content: [{ type: 'text', text: summariseSubsurface(view, left) + look.text }], structuredContent: { kind: 'explore.map_ref', arguments: look.args, title: view.title, summary: view.summary } };
       }
       const view = await buildMapView(a, await actionStore().list(), { maps: null });
       env.log(`show_map ok: ${view.summary.wells} wells, ${view.summary.earthquakes} of ${view.summary.earthquakes_matching} quakes, ${JSON.stringify(view.bbox)}`);
+      if (style) view.style = style; const look = looked(a, view, asked);
       return {
-        content: [{ type: 'text', text: summarise(view) }],
-        structuredContent: { kind: 'explore.map_ref', arguments: a, title: view.title, summary: view.summary },
+        content: [{ type: 'text', text: summarise(view) + look.text }],
+        structuredContent: { kind: 'explore.map_ref', arguments: look.args, title: view.title, summary: view.summary },
       };
     } catch (err) {
       return failed('show_map', err);
@@ -138,6 +156,7 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
         env.warn('no Mapbox token, so Leaflet draws the map', (err as Error).message);
       }
       const view = a.subsurface ? subsurfaceMap(await below(env, a), a.title, maps).view : await buildMapView(a, await actionStore().list(), { maps });
+      const { style } = await styleFor(env, a); if (style) view.style = style;
       return { content: [{ type: 'text', text: `Map data: ${view.summary.wells} wells, ${view.summary.earthquakes} earthquakes.` }], structuredContent: { ...view, engine_access } as unknown as Record<string, unknown> };
     } catch (err) {
       return failed('map_data', err);

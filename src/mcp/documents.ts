@@ -25,7 +25,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
   server.registerTool('list_documents', {
     title: 'List documents',
     description: 'List the documents this person can see: their own private ones and the company\'s shared ones, permits and subsurface files both, plus files still being read and any that failed. Read-only.',
-    inputSchema: { well_id: z.string().describe('Only documents about this well, e.g. SWD-034 or "Casino 4".').optional() },
+    inputSchema: { well_id: z.string().describe('Only documents about this well, by the name the user gave. Leave it out to list everything.').optional() },
     annotations: READ,
   }, (a) => run(env, 'list_documents', async () => {
     const well = a.well_id?.trim() || null, swd = well && /^\s*(swd)?[\s-]*\d+\s*$/i.test(well) ? normaliseWellId(well) : null;

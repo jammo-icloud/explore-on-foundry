@@ -12,7 +12,7 @@ STATE_DIR="$PROJECT_DIR/.deploy"
 OUTPUTS="$STATE_DIR/outputs.json"
 SETTINGS="$STATE_DIR/settings.env"   # written by up.sh on its first run, so every later script targets the same build
 DEMO_ENV="${DEMO_ENV:-$PROJECT_DIR/demo.env}"
-SETTING_KEYS='TENANT_ID|SUBSCRIPTION|RG|LOCATION|SEARCH_LOCATION|SEARCH_SKU|MAPS_LOCATION|PRIVATE_STORAGE|MAP_ENGINE|REPORT_BACKGROUND|EXPLORE_URL|KEY_VAULT|MODEL_NAME|MODEL_VERSION|MODEL_SKU|MODEL_CAPACITY|BUDGET|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|SHAREPOINT_URL'
+SETTING_KEYS='TENANT_ID|SUBSCRIPTION|RG|LOCATION|SEARCH_LOCATION|SEARCH_SKU|MAPS_LOCATION|PRIVATE_STORAGE|COMPANY_PROFILE|MAP_ENGINE|REPORT_BACKGROUND|EXPLORE_URL|KEY_VAULT|MODEL_NAME|MODEL_VERSION|MODEL_SKU|MODEL_CAPACITY|BUDGET|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|SHAREPOINT_URL'
 
 # Read KEY=value lines from a file into unset variables. Parsed, never executed: only the keys
 # above, quotes stripped, a " #" comment dropped.
@@ -45,10 +45,13 @@ param_default() { sed -n "s/^param $1 = '\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "$PROJE
 : "${SEARCH_SKU:=free}"
 : "${MAPS_LOCATION:=eastus}"
 : "${PRIVATE_STORAGE:=true}"
+: "${COMPANY_PROFILE:=otway}"
 : "${MAP_ENGINE:=leaflet}"
 : "${REPORT_BACKGROUND:=usgs}"
 : "${EXPLORE_URL:=https://m365.cloud.microsoft/chat}"
 : "${KEY_VAULT:=false}"
+[[ -f "$PROJECT_DIR/profiles/$COMPANY_PROFILE.json" ]] || { echo "COMPANY_PROFILE must name a file in profiles/, not '$COMPANY_PROFILE'" >&2; exit 1; }
+export COMPANY_PROFILE
 [[ "$KEY_VAULT" == true || "$KEY_VAULT" == false ]] || { echo "KEY_VAULT must be true or false, not '$KEY_VAULT'" >&2; exit 1; }
 [[ "$MAP_ENGINE" == leaflet || "$MAP_ENGINE" == cesium ]] || { echo "MAP_ENGINE must be leaflet or cesium, not '$MAP_ENGINE'" >&2; exit 1; }
 [[ "$REPORT_BACKGROUND" == none || "$REPORT_BACKGROUND" == usgs ]] || { echo "REPORT_BACKGROUND must be none or usgs, not '$REPORT_BACKGROUND'" >&2; exit 1; }

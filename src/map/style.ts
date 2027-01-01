@@ -4,6 +4,7 @@
  * - what SHAPE an engine gives each kind (circle, icon, column) is that engine's SymbolBook. The legend is
  *   drawn from the same book, so it can't disagree with the map. Pure.
  */
+import { LUCIDE } from './icons';
 import type { Kind } from './scene';
 
 export type Theme = 'light' | 'dark';
@@ -33,9 +34,11 @@ export const ICONS = {
   'disposal-well': 'M12 2v13M7 10l5 6 5-6M4 21h16',
   derrick: 'M12 2 5 22M12 2l7 20M8.5 12h7M7 17h10M10 7h4',
   burst: 'M12 2l2.2 6.4L21 7l-4.6 5L21 17l-6.8-1.4L12 22l-2.2-6.4L3 17l4.6-5L3 7l6.8 1.4z',
+  ...LUCIDE,
 } as const;
 export type IconName = keyof typeof ICONS;
-export type Shape = { shape: 'circle' } | { shape: 'icon'; icon: IconName } | { shape: 'column' } | { shape: 'sphere' } | { shape: 'line' } | { shape: 'band' } | { shape: 'area' } | { shape: 'sheet' };
+/** 'ring': dashed, for a mark whose value was guessed (`faint`: a little fill) or isn't known. */
+export type Shape = { shape: 'circle' } | { shape: 'ring'; faint: boolean } | { shape: 'icon'; icon: IconName } | { shape: 'column' } | { shape: 'sphere' } | { shape: 'line' } | { shape: 'band' } | { shape: 'area' } | { shape: 'sheet' };
 export type SymbolBook = Record<Kind, Shape>;
 /** The same in every engine: they are where they are, and have no symbol to choose. */
 export const PLANS: Pick<SymbolBook, 'line' | 'section' | 'area' | 'surface' | 'fault'> = { line: { shape: 'line' }, section: { shape: 'band' }, area: { shape: 'area' }, surface: { shape: 'sheet' }, fault: { shape: 'sheet' } };
@@ -48,8 +51,9 @@ export function ramp(x: number, stops: Array<[number, number]>): number {
   return stops[stops.length - 1][1];
 }
 /** Radii in screen pixels. An engine that draws in metres scales from these, so sizes always mean the same. */
-export const wellSize = (bblPerDay: number) => ramp(bblPerDay, [[0, 3], [5000, 7], [20000, 13], [40000, 18]]);
-export const quakeSize = (magnitude: number) => ramp(magnitude, [[1, 3], [3, 8], [5, 18]]);
+export const RATE_SIZES: Array<[number, number]> = [[0, 3], [5000, 7], [20000, 13], [40000, 18]], MAGNITUDE_SIZES: Array<[number, number]> = [[1, 3], [3, 8], [5, 18]];
+export const wellSize = (bblPerDay: number) => ramp(bblPerDay, RATE_SIZES);
+export const quakeSize = (magnitude: number) => ramp(magnitude, MAGNITUDE_SIZES);
 export const PLAIN_WELL = 6;
 /** The dot at a survey line's first shot. */
 export const LINE_START = 3.5;

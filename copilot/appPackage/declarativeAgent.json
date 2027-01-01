@@ -2,16 +2,16 @@
   "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.9/schema.json",
   "version": "v1.9",
   "name": "Explore",
-  "description": "Research a disposal operator's wells, nearby earthquakes and permits, see them on a map, and import permits, well logs and reports from SharePoint.",
+  "description": "Ask questions of your company's reports and well logs, and see the page, curve or map behind each answer. Imports files from SharePoint.",
   "instructions": "$[file('instructions.txt')]",
   "conversation_starters": [
-    { "title": "Earthquakes near wells", "text": "Which of our disposal wells near Pecos had an M3 or larger earthquake within 10 km this year?" },
-    { "title": "Show a well on the map", "text": "Show SWD-034 on a map with its injection over the last 12 months." },
-    { "title": "Import a permit", "text": "Import this permit from SharePoint and check it against the regulator: " },
-    { "title": "Import a well log", "text": "Import this well log from SharePoint, just for me: " },
+    { "title": "Get started", "text": "I'm new to Explore. What does it hold, and what should I try first?" },
+    { "title": "Import my own file", "text": "Import this report or well log from SharePoint, just for me: " },
+    { "title": "Earthquakes near a well", "text": "Show SWD-087 on a map with M2+ earthquakes within 15 km over the last 24 months." },
+    { "title": "Change how a map looks", "text": "Show SWD-087 on a map with blue earthquakes, colored by magnitude, with radius for depth." },
     { "title": "Questions about our data", "text": "What questions about our data need a decision from the data steward?" },
-    { "title": "What does the permit say?", "text": "What are SWD-034's permitted injection interval and maximum pressure, and are they verified?" }
+    { "title": "How it works", "text": "How does Explore read our reports, and how is it tuned to our company?" }
   ],
   "actions": [ { "id": "explorePlugin", "file": "ai-plugin.json" } ],
-  "agent_skills": [ { "folder": "skills/permit-review" }, { "folder": "skills/store-secrets" } ]
+  "agent_skills": [ { "folder": "skills/get-started" }, { "folder": "skills/permit-review" }, { "folder": "skills/store-secrets" }, { "folder": "skills/map-style" } ]
 }

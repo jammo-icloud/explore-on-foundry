@@ -38,7 +38,7 @@ You don't need Azure access, this repo or a command line.
 
 1. In Teams: Apps > Manage your apps > Upload an app > **Upload a custom app**. Choose the zip. If you are only offered a way to submit it to your organization, stop: that is the catalog, where the tools don't load.
 2. Open https://m365.cloud.microsoft/chat and pick **Explore sideload**.
-3. Ask a question. The first time, Copilot asks to connect to "Explore tools". Choose Allow.
+3. Choose **Get started**. It says what this install holds, and suggests questions it can answer now. The first time, Copilot asks to connect to "Explore tools". Choose Allow.
 4. Before an import, a share or a report, Copilot asks you to confirm.
 
 **Not verified:** these steps for a second person. Only one account has used Explore inside Copilot. A second person has used the tools directly, and saw the shared files and none of the first person's private ones.
@@ -48,7 +48,8 @@ You don't need Azure access, this repo or a command line.
 - **The zip is for your tenant only.** `copilot-up.sh` writes this install's address, app ID and Copilot sign-in registration into it, and the app registration accepts accounts from its own tenant only. Sent to another tenant, it installs at best and then can't sign in.
 - **It holds no secret,** but it does hold those IDs. Send it privately and never commit it.
 - **The Developer Portal registration must allow the package's app ID.** "Any Teams app" does. If it is limited to one app, a package with another ID can't use it.
-- **Say what is in the install:** which files are shared, and who the data steward is. By default that is whoever ran `up.sh`.
+- **Look at Get started yourself first.** It tells testers what the install holds and what to ask. By default, the data steward is whoever ran `up.sh`. If wells are waiting for a coordinate system, approve or reject that before you invite people: until then, those wells stay off the map.
+- **An empty install** offers a public starter set, if the company profile matches one (`COMPANY_PROFILE=capel-faust` in `demo.env`). Only the data steward can add it. Explore shows its source, licence, size and cost first.
 - **To limit who can use it:** Entra's "Assignment required" setting looks like the way, but we haven't tried it. It may also block Foundry's own identity, so test the advisor afterwards.
 - **Send `explore-sideload.zip`.** `copilot-up.sh` builds two packages. This one finds its tools when it starts, and is the kind we have tested in Copilot. `explore-copilot.zip` has the tool list inside it, for the organization's catalog, where tools don't load yet.
 

@@ -6,7 +6,7 @@ import { livePermits } from '../lib/permit-store';
 import { QUEUE, queueOut } from '../lib/ingest-queue';
 import { liveCore, liveGate } from '../lib/live';
 import { lookNow } from '../lib/looking';
-import { loadChunk } from '../lib/store-load';
+import { loadChunk, starterPlace } from '../lib/store-load';
 import { wake, work, type Jobs } from '../lib/worker';
 
 // The queue worker. What each message means and what follows it is in src/lib/worker.ts.
@@ -14,6 +14,7 @@ const live: Jobs = {
   describe: (id, force, log) => describeFigures(livePermits, id, { force }, log),
   look: (log) => lookNow(liveCore(), liveGate(), log),
   load: (collection, log) => loadChunk(liveCore(), collection, log),
+  starters: () => starterPlace(liveCore()),
   imports: liveImports,
   read: (f, log) => importFile(liveCore(), f, log),
 };
@@ -29,5 +30,5 @@ app.storageQueue('ingestWorker', {
 app.timer('lookAgain', {
   schedule: '0 17 * * * *',
   extraOutputs: [queueOut],
-  handler: async (_t: unknown, c: InvocationContext) => queue(c, await wake(liveCore())),
+  handler: async (_t: unknown, c: InvocationContext) => queue(c, await wake(liveCore(), livePermits, (m) => c.log(m))),
 });

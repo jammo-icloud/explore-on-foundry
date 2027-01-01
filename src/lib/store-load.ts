@@ -4,6 +4,7 @@
  */
 import { planBulk, remaining, runBulk, summary, type BulkJob, type FileSource } from '../core/bulk';
 import { Refused, type Core } from '../core/ingest';
+import type { StarterPlace, StarterState } from '../core/starters';
 import type { Principal } from '../core/types';
 import { container } from './doc-store';
 import { importFile } from './importer';
@@ -88,3 +89,13 @@ export async function loadChunk(core: Core, collection: string, log: (m: string)
   if (more) await saveJob({ ...after, state: 'running' });
   return { more, figures, later };
 }
+
+const starterBlob = (id: string) => container('core').getBlockBlobClient(`jobs/starter-${id}.json`);
+/** Starter sets use the same store and the same load as the company's own files. */
+export const starterPlace = (core?: Core): StarterPlace => ({
+  async state(id) { try { return JSON.parse((await starterBlob(id).downloadToBuffer()).toString('utf8')) as StarterState; } catch (e) { if ((e as { statusCode?: number }).statusCode === 404) return null; throw e; } },
+  async note(id, s) { await container('core').createIfNotExists(); await starterBlob(id).uploadData(Buffer.from(JSON.stringify(s))); },
+  async has(collection, name, bytes) { try { return (await files().getBlobClient(`${collection}/${name}`).getProperties()).contentLength === bytes; } catch (e) { if ((e as { statusCode?: number }).statusCode === 404) return false; throw e; } },
+  put: putStoreFile,
+  async load(collection, by) { if (!core) throw new Error('only the worker loads'); if (!active(await readJob(collection))) await startLoad(core, collection, { id: by, groups: [] }); },
+});

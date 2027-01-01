@@ -209,7 +209,7 @@ export async function deleteDocumentPassages(docId: string, e = process.env) {
 
 /** Passages by their own ids. One that isn't there is no error. */
 export async function deletePassages(ids: string[], e = process.env) {
-  if (ids.length) await search('POST', `/indexes/${env('SEARCH_INDEX', e)}/docs/index`, { value: ids.map((id) => ({ '@search.action': 'delete', id })) }, e);
+  for (let i = 0; i < ids.length; i += 500) await search('POST', `/indexes/${env('SEARCH_INDEX', e)}/docs/index`, { value: ids.slice(i, i + 500).map((id) => ({ '@search.action': 'delete', id })) }, e);
 }
 
 export interface Hit { id: string; doc_id: string; well_id: string | null; wells: string[]; form: string; source_name: string; page: number; section: string; text: string; box: string; score: number }

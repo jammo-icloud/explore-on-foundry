@@ -10,8 +10,8 @@ import type { Claim, DocRecord, Evidence, Principal } from './types';
 export interface Parts { claims: Claim[]; evidence: Evidence[] }
 export interface Event { at: string; by: string; what: string; doc_id?: string; detail?: string }
 
-/** 'shared': who put a file in the store from a chat. 'removed': a steward took it out, and it stays out. */
-export type MarkKind = 'shared' | 'removed';
+/** 'shared': who put a file in the store from a chat. 'removed': a steward took it out, and it stays out. 'erasing': deleted in the last hour (erase.ts). */
+export type MarkKind = 'shared' | 'removed' | 'erasing';
 export interface Mark { by: string; at: string }
 
 export interface CoreStore {
@@ -44,13 +44,15 @@ export interface CoreStore {
   mark(kind: MarkKind, docId: string, m: Mark): Promise<void>;
   marked(kind: MarkKind, docId: string): Promise<Mark | null>;
   unmark(kind: MarkKind, docId: string): Promise<void>;
+  allMarked(kind: MarkKind): Promise<Array<{ id: string } & Mark>>;
 }
 
 export interface SearchIndex {
   put(doc: DocRecord, evidence: Evidence[]): Promise<void>;
-  remove(docId: string): Promise<void>;
+  /** Takes a file out. `also`: passages that may be too new for a search to list. */
+  remove(docId: string, also?: string[]): Promise<void>;
   /** Ids of the best matches this person may see. The access filter runs inside the search. */
-  search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string }): Promise<Array<{ id: string; doc_id: string }>>;
+  search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string; docs?: string[] }): Promise<Array<{ id: string; doc_id: string }>>;
 }
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -84,6 +86,7 @@ export class MemoryStore implements CoreStore {
   async mark(kind: MarkKind, id: string, m: Mark) { this.marks.set(`${kind}/${id}`, copy(m)); }
   async marked(kind: MarkKind, id: string) { const m = this.marks.get(`${kind}/${id}`); return m ? copy(m) : null; }
   async unmark(kind: MarkKind, id: string) { this.marks.delete(`${kind}/${id}`); }
+  async allMarked(kind: MarkKind) { const at = `${kind}/`; return [...this.marks].filter(([k]) => k.startsWith(at)).map(([k, m]) => ({ id: k.slice(at.length), ...copy(m) })); }
 }
 
 /** Word overlap, good enough to test access and plumbing. Real ranking is AI Search's. */
@@ -91,11 +94,11 @@ export class MemoryIndex implements SearchIndex {
   rows = new Map<string, { doc: DocRecord; e: Evidence }>();
   async put(doc: DocRecord, evidence: Evidence[]) { await this.remove(doc.doc_id); for (const e of evidence) this.rows.set(e.id, { doc: copy(doc), e: copy(e) }); }
   async remove(docId: string) { for (const [k, v] of this.rows) if (v.doc.doc_id === docId) this.rows.delete(k); }
-  async search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string }) {
+  async search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string; docs?: string[] }) {
     const words = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9]+/g) ?? []);
     const q = words(query);
     return [...this.rows.values()]
-      .filter(({ doc, e }) => canSee(who, doc.access) && (!opts.type || e.type === opts.type) && (!opts.entity || e.entities.some((x) => `${x.type}:${x.key}` === opts.entity)))
+      .filter(({ doc, e }) => canSee(who, doc.access) && (!opts.docs || opts.docs.includes(doc.doc_id)) && (!opts.type || e.type === opts.type) && (!opts.entity || e.entities.some((x) => `${x.type}:${x.key}` === opts.entity)))
       .map(({ e }) => { const w = words(`${e.section} ${e.text}`); return { e, score: [...q].filter((x) => w.has(x)).length }; })
       .filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.e.id.localeCompare(b.e.id)).slice(0, opts.top).map(({ e }) => ({ id: e.id, doc_id: e.doc_id }));
   }

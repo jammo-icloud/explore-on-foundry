@@ -1,8 +1,13 @@
 {
+  "id": "midland",
   "name": "Midland Basin field test",
   "country": "US",
   "stewards": [],
   "date_order": "mdy",
+  "assistant": {"about": "The company's files cover the Midland Basin, west Texas: well logs and well reports. This install also has a disposal-well fleet in the Delaware Basin.", "packs": ["disposal-wells"], "questions": [
+      {"ask": "Show SWD-087 on a map with M2+ earthquakes within 15 km over the last 24 months.", "shows": "map", "needs": {"fleet": true}},
+      {"ask": "Show the wells from our subsurface files on a map.", "shows": "map", "needs": {"wells_on_map": 5}}
+    ]},
   "identifiers": [
     {
       "property": "api",

@@ -100,7 +100,7 @@ Built once in the scene, then drawn by each engine. Leaflet and Mapbox draw the 
 | **2. Figures** | The five reports read, every figure found, named and searchable | "Show me sections across the deepest part" returns the right figures |
 | **3. Sections underground** | Pictures hung on their lines in Cesium | Sections 302-03 and 302-10 cross where the lines cross, and their seafloors meet |
 | **4. Surfaces and faults** | The 3D model's meshes | Basement matches the pictures at the crossings we check |
-| **5. Answers** | A neutral explorer agent, nature, conflicts, ranges | Passes the question set against a text-only baseline |
+| **5. Answers** | A neutral explorer agent, nature, conflicts, ranges | Passes the question set against a text-only baseline. **Built; 67% against the old agent's 37%. The text-only comparison is still to do** |
 | **6. Second install** | The same build with this profile | No core code changes |
 | **7. Seismic** | The line files opened; an encoder only if it beats a baseline | Similar sections found better than by caption |
 

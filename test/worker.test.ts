@@ -21,6 +21,7 @@ function worker(files: Record<string, string> = {}, over: Partial<Jobs> = {}) {
   const jobs: Jobs = {
     describe: async (id, force) => { said.push(`describe ${id} ${force}`); return { described: 1, skipped: 0, tokens: 1 }; },
     look: async () => ({ more: false }), load: async () => ({ more: false, figures: [], later: false }),
+    starters: () => { throw new Error('not in this test'); },
     imports: () => ({
       take: async (owner, id) => (owner === 'ann' && files[id] !== undefined ? { name: id, bytes: Buffer.from(files[id]), source_url: null } : null),
       done: async (owner, id) => { said.push(`done ${owner} ${id}`); delete files[id]; }, fail: async (owner, id, why) => { said.push(`fail ${owner} ${id}: ${why}`); },
@@ -63,8 +64,8 @@ test('a message nobody understands is reported and does nothing; a file without 
 });
 
 test('once an hour, files left waiting get a wake-up, and only then', async () => {
-  const w = worker({ 'r.pdf': 'a report' }); assert.deepEqual(await wake(w.core), []); await w.send({ import: 'r.pdf', owner: 'ann' }); assert.deepEqual(await wake(w.core), [{ look: true }]);
-  await lookNow(w.core, { enter: async () => ({ lost: () => false, leave: async () => {} }) }, () => {}); assert.deepEqual(await wake(w.core), []);
+  const w = worker({ 'r.pdf': 'a report' }); assert.deepEqual(await wake(w.core, w.permits, () => {}), []); await w.send({ import: 'r.pdf', owner: 'ann' }); assert.deepEqual(await wake(w.core, w.permits, () => {}), [{ look: true }]);
+  await lookNow(w.core, { enter: async () => ({ lost: () => false, leave: async () => {} }) }, () => {}); assert.deepEqual(await wake(w.core, w.permits, () => {}), []);
 });
 
 test('the lock is lost when it can\'t be renewed, and kept while it can', async (t) => {

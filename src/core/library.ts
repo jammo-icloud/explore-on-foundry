@@ -5,6 +5,7 @@
 import { canSee, inStore } from './access';
 import { entityId } from './component';
 import { fromGrid, round } from './geo';
+import { coreFiles, erase, settle } from './erase';
 import { Refused, docId, ingest, type Core } from './ingest';
 import { simplify, type Mesh } from './mesh';
 import { Rulebook, type Rule } from './profile';
@@ -45,8 +46,8 @@ export class Library {
 
   async claims(id: string): Promise<Claim[]> { return (await this.get(id)) ? (await this.core.store.getParts(id))?.claims ?? [] : []; }
 
-  async search(query: string, opts: { top?: number; entity?: string; type?: string } = {}): Promise<Resolved[]> {
-    const hits = await this.core.index.search(this.who, query, { top: opts.top ?? 8, entity: opts.entity, type: opts.type });
+  async search(query: string, opts: { top?: number; entity?: string; type?: string; docs?: string[] } = {}): Promise<Resolved[]> {
+    const hits = await this.core.index.search(this.who, query, { top: opts.top ?? 8, entity: opts.entity, type: opts.type, docs: opts.docs });
     const parts = new Map(await Promise.all([...new Set(hits.map((h) => h.doc_id))].map(async (id) => [id, (await this.get(id)) ? await this.core.store.getParts(id) : null] as const)));
     return this.resolve(hits.flatMap((h) => parts.get(h.doc_id)?.evidence.find((e) => e.id === h.id) ?? []));
   }
@@ -94,6 +95,7 @@ export class Library {
     // Already in the store: its access stands. Sharing must not widen or narrow who can see that copy.
     const storeId = docId(d.sha256, inStore());
     await allowSharing(this.core, who, storeId);
+    await settle(coreFiles(this.core), storeId);
     const there = await this.core.store.getDoc(storeId);
     if (there && !canSee(who, there.access)) throw new Refused('this file can\'t be shared; ask a data steward');
     // What came from looking at it goes along, done or not. Before the record: it says what is left to do.
@@ -101,9 +103,9 @@ export class Library {
       for (const [step, v] of Object.entries(await this.core.store.getLearned(id, d.reader))) await this.core.store.putLearned(storeId, d.reader, step, v);
       for (const e of (await this.core.store.getParts(id))?.evidence ?? []) { const png = e.figure && await this.core.store.getPicture(id, e.figure.id); if (png) await this.core.store.putPicture(storeId, e.figure!.id, png); }
     }
-    const doc = there ?? (await ingest(this.core, { name: d.source_name, bytes, access: inStore(to.groups, d.access.country), collection: to.collection, source_url: d.source_url }, { reading: reading ?? undefined, kept: true })).doc;
+    const doc = there ?? (await ingest(this.core, { name: d.source_name, bytes, access: inStore(to.groups, d.access.country), collection: to.collection, source_url: d.source_url }, { reading: reading ?? undefined, kept: true, settled: true })).doc;
     await noteShared(this.core, who, doc.doc_id, !there, to.collection);
-    await this.core.index.remove(id); await this.core.store.remove(id);
+    await erase(coreFiles(this.core), id);
     return doc;
   }
 
@@ -111,14 +113,14 @@ export class Library {
   async forget(id: string): Promise<void> {
     const d = await this.get(id); this.need();
     if (!d || d.access.scope !== 'private') throw new Refused('no private file of yours has that id');
-    await this.core.index.remove(id); await this.core.store.remove(id);
+    await erase(coreFiles(this.core), id);
   }
 
   /** Take a shared file back out of the store. The rules are in removal.ts. */
   async remove(id: string, reason: string): Promise<{ doc: DocRecord; as: string }> {
     const who = this.need(), doc = await this.get(id);
     if (!doc || doc.access.scope !== 'store') throw new Refused('no shared file has that id');
-    const as = await removeShared(this.core, who, doc, reason, async () => { await this.core.index.remove(id); await this.core.store.remove(id); });
+    const as = await removeShared(this.core, who, doc, reason, () => erase(coreFiles(this.core), id));
     return { doc, as };
   }
 

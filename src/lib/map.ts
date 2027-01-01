@@ -11,6 +11,7 @@
 
 import type { Placed } from '../core/library';
 import type { Resolved } from '../core/types';
+import type { MapStyle } from '../map/look';
 import { countsOf } from '../map/scene';
 import { BBox, bboxOf, injectionHistory, Location, monthStart, quakeLocation, TimeSeries, wellLocation } from './ontology';
 import { InputError, searchEarthquakes } from './usgs';
@@ -78,6 +79,8 @@ export interface MapView {
   /** The chosen engine's own short-lived token, when it needs one (Mapbox). Set by map_data only. */
   engine_access?: { token: string; expires_at: string } | null;
   sources: string[];
+  /** How things look, when a style is in force: the company's, a saved one and what was asked for, put together. */
+  style?: MapStyle;
 }
 
 type Search = typeof searchEarthquakes;

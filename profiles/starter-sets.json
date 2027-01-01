@@ -1,0 +1,19 @@
+[
+  {
+    "id": "capel-faust-basement",
+    "title": "Capel and Faust basins: depth to basement, two ways",
+    "about": "Two reports on a remote deep-water frontier in the Tasman Sea. One models basement from gravity, the other from magnetics, and they don't always agree.",
+    "profile": "capel-faust",
+    "collection": "Capel and Faust starter",
+    "publisher": "Geoscience Australia",
+    "licence": "CC BY 4.0, as listed in the publisher's catalogue",
+    "credit": "© Commonwealth of Australia (Geoscience Australia), Records 2011/13 and 2011/42",
+    "pages": 190,
+    "cost_usd": 2,
+    "minutes": { "text": 10, "figures": 15 },
+    "files": [
+      { "name": "Rec2011_013.pdf", "url": "https://d28rz98at9flks.cloudfront.net/70618/Rec2011_013.pdf", "page": "https://pid.geoscience.gov.au/dataset/ga/70618", "bytes": 7392806, "sha256": "ce4d344c87c0c3ede1e8502fa9d9688078959c571f338bed95408f6410409ad0" },
+      { "name": "Rec2011_042.pdf", "url": "https://d28rz98at9flks.cloudfront.net/71844/Rec2011_042.pdf", "page": "https://pid.geoscience.gov.au/dataset/ga/71844", "bytes": 5323954, "sha256": "25f78197bd721e84b674568c0db37451a8a3cd6023f145f06db98aa3deeffb8e" }
+    ]
+  }
+]

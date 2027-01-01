@@ -4,6 +4,7 @@
  * permits.ts, except in `search`, where the rule is part of the search.
  */
 import { canSee } from '../core/access';
+import type { Erasing } from '../core/erase';
 import type { Access, Principal } from '../core/types';
 import { deleteDocumentPassages, deletePassages, embed, hybridSearch, upsertPassages, type Hit } from './azure-ai';
 import * as store from './doc-store';
@@ -11,6 +12,7 @@ import { type AnalyzeResult, type DocumentRecord, embeddingText, type Passage } 
 import type { FigureRecord } from './figures';
 
 export interface PermitStore {
+  erasing: Erasing;
   get(id: string): Promise<DocumentRecord | null>;
   list(): Promise<DocumentRecord[]>;
   save(r: DocumentRecord): Promise<void>;
@@ -35,7 +37,7 @@ export interface PermitStore {
 }
 
 export const livePermits: PermitStore = {
-  get: store.getRecord, list: store.listRecords, save: store.saveRecord, change: store.changeRecord, remove: store.removeRecord,
+  erasing: store.erasing, get: store.getRecord, list: store.listRecords, save: store.saveRecord, change: store.changeRecord, remove: store.removeRecord,
   reading: store.getReading, saveReading: store.saveReading, figures: store.getFigures, saveFigures: store.saveFigures,
   saveImage: store.saveFigureImage, image: store.getBlob, file: store.fileDocument, original: (id) => store.getBlob(`${id}.pdf`),
   index: async (passages, access) => { if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)), access); },
@@ -44,11 +46,13 @@ export const livePermits: PermitStore = {
 };
 
 const copy = <T>(v: T): T => structuredClone(v);
-/** In memory, for tests. `during` runs while passages are being embedded, which takes a second or more in Azure. */
+/** In memory, for tests. `during` runs while passages are being embedded, which takes a second or more in Azure. With `slow`, a search for a permit's passages does not list them yet. */
 export class MemoryPermits implements PermitStore {
   records = new Map<string, DocumentRecord>(); readings = new Map<string, AnalyzeResult>(); figs = new Map<string, FigureRecord[]>(); blobs = new Map<string, Buffer>();
   rows = new Map<string, { p: Passage; access: Access }>();
-  during: (() => Promise<unknown>) | null = null;
+  during: (() => Promise<unknown>) | null = null; slow = false;
+  marks = new Map<string, string>();
+  erasing: Erasing = { set: async (id, at) => { this.marks.set(id, at); }, get: async (id) => this.marks.get(id) ?? null, clear: async (id) => { this.marks.delete(id); }, list: async () => [...this.marks].map(([id, at]) => ({ id, at })) };
   async get(id: string) { const r = this.records.get(id); return r ? copy(r) : null; }
   async list() { return [...this.records.values()].map(copy); }
   async save(r: DocumentRecord) { this.records.set(r.doc_id, copy(r)); }
@@ -63,7 +67,7 @@ export class MemoryPermits implements PermitStore {
   original(id: string) { return this.image(`${id}.pdf`); }
   async remove(id: string) { this.records.delete(id); this.readings.delete(id); this.figs.delete(id); for (const k of [...this.blobs.keys()]) if (k === `${id}.pdf` || k.startsWith(`figures/${id}/`)) this.blobs.delete(k); }
   async index(passages: Passage[], access: Access) { await this.during?.(); for (const p of passages) this.rows.set(p.id, { p: copy(p), access: copy(access) }); }
-  async unindex(id: string) { for (const [k, { p }] of this.rows) if (p.doc_id === id) this.rows.delete(k); }
+  async unindex(id: string, also: string[] = []) { for (const [k, { p }] of this.rows) if (also.includes(k) || (!this.slow && p.doc_id === id)) this.rows.delete(k); }
   async search(who: Principal | null, query: string, opts: { top: number; well_id?: string; form?: string }) {
     const words = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
     return [...this.rows.values()].filter(({ p, access }) => canSee(who, access) && (!opts.well_id || p.wells.includes(opts.well_id)) && (!opts.form || p.form === opts.form))

@@ -1,8 +1,14 @@
 {
+  "id": "capel-faust",
   "name": "Capel and Faust basins (Geoscience Australia Records)",
   "country": "AU",
   "stewards": [],
   "date_order": "dmy",
+  "assistant": {"about": "The company's files cover the Capel and Faust basins, a remote deep-water frontier area in the Tasman Sea, east of Australia. They are survey and interpretation reports (seismic, gravity, magnetics), and may include a 3D model.", "packs": [], "questions": [
+      {"ask": "Do the gravity and magnetic studies agree on how deep the basement is?", "shows": "answer", "needs": {"files": ["Rec2011_013.pdf", "Rec2011_042.pdf"]}},
+      {"ask": "Where does the gravity model's basement differ from the seismic, and what do the authors think causes it?", "shows": "answer", "needs": {"files": ["Rec2011_013.pdf"]}},
+      {"ask": "Show the gravity model's area from our subsurface files on a map.", "shows": "map", "needs": {"files": ["Rec2011_013.pdf"]}}
+    ]},
   "identifiers": [],
   "header": {},
   "curves": {},

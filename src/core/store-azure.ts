@@ -23,6 +23,18 @@ export async function changeRow<T>(t: TableClient, id: string, change: (v: T) =>
   } catch (e) { if (status(e) === 404) return null; if (status(e) !== 412 || i > 8) throw e; }
 }
 
+/** Marks on documents, in any table: one partition for each kind. */
+export const markRows = (t: TableClient) => ({
+  async set(kind: MarkKind, id: string, m: Mark) { await t.upsertEntity({ partitionKey: kind, rowKey: id, by: m.by, at: m.at }, 'Replace'); },
+  async get(kind: MarkKind, id: string): Promise<Mark | null> { try { const e = await t.getEntity<Mark>(kind, id); return { by: e.by, at: e.at }; } catch (e) { if (status(e) === 404) return null; throw e; } },
+  async clear(kind: MarkKind, id: string) { try { await t.deleteEntity(kind, id); } catch (e) { if (status(e) !== 404) throw e; } },
+  async list(kind: MarkKind) {
+    const out: Array<{ id: string } & Mark> = [];
+    for await (const e of t.listEntities<Mark>({ queryOptions: { filter: `PartitionKey eq '${kind}'` } })) out.push({ id: e.rowKey!, by: e.by, at: e.at });
+    return out;
+  },
+});
+
 export class AzureStore implements CoreStore {
   private ready: Promise<unknown> | null = null;
   private tables = new Map<string, TableClient>();
@@ -102,9 +114,9 @@ export class AzureStore implements CoreStore {
   }
   async log(e: Event) { await (await this.t('coreevents')).createEntity({ partitionKey: e.at.slice(0, 7), rowKey: `${e.at}_${randomUUID()}`, json: JSON.stringify(e) }); }
 
-  async mark(kind: MarkKind, id: string, m: Mark) { await (await this.t('coremarks')).upsertEntity({ partitionKey: kind, rowKey: id, by: m.by, at: m.at }, 'Replace'); }
-  async marked(kind: MarkKind, id: string): Promise<Mark | null> {
-    try { const e = await (await this.t('coremarks')).getEntity<Mark>(kind, id); return { by: e.by, at: e.at }; } catch (e) { if (status(e) === 404) return null; throw e; }
-  }
-  async unmark(kind: MarkKind, id: string) { try { await (await this.t('coremarks')).deleteEntity(kind, id); } catch (e) { if (status(e) !== 404) throw e; } }
+  private marks = async () => markRows(await this.t('coremarks'));
+  async mark(kind: MarkKind, id: string, m: Mark) { await (await this.marks()).set(kind, id, m); }
+  async marked(kind: MarkKind, id: string) { return (await this.marks()).get(kind, id); }
+  async unmark(kind: MarkKind, id: string) { await (await this.marks()).clear(kind, id); }
+  async allMarked(kind: MarkKind) { return (await this.marks()).list(kind); }
 }

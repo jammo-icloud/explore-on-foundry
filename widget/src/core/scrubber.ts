@@ -1,6 +1,5 @@
 /** The time track: draws it, and turns drags, keys and buttons into calls on the Timeline. No map code. */
 import type { Scene } from '../../../src/map/scene';
-import { TONES, type Theme } from '../../../src/map/style';
 import { DAY, MIN_WINDOW, WEEK, type Timeline } from '../../../src/map/timeline';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -8,7 +7,7 @@ const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
 const month = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-export function scrubber(time: Timeline, look: () => { scene: Scene | null; theme: Theme }) {
+export function scrubber(time: Timeline, look: () => { scene: Scene | null }) {
   const track = $('track'), win = $('win'), play = $('play');
   const width = () => track.getBoundingClientRect().width, perPx = () => (time.end - time.start) / width(), px = (ms: number) => ((ms - time.start) / (time.end - time.start)) * width();
 
@@ -20,13 +19,14 @@ export function scrubber(time: Timeline, look: () => { scene: Scene | null; them
   };
   /** Earthquakes a week as bars, and one well's monthly injection as a line. */
   const draw = () => {
-    const c = $('hist') as HTMLCanvasElement, r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = c.getContext('2d')!, { scene, theme } = look();
+    const c = $('hist') as HTMLCanvasElement, r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, g = c.getContext('2d')!, { scene } = look();
     c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); g.scale(dpr, dpr); g.clearRect(0, 0, r.width, r.height);
     if (!scene) return;
     const weeks = Math.max(1, Math.ceil((time.end - time.start) / WEEK)), counts = new Array(weeks).fill(0), bw = r.width / weeks;
     for (const t of scene.things) if (t.time !== null) counts[Math.max(0, Math.min(weeks - 1, Math.floor((t.time - time.start) / WEEK)))]++;
     const most = Math.max(1, ...counts);
-    g.fillStyle = TONES[theme].quake; g.globalAlpha = 0.75;
+    const ink = (tone: string) => getComputedStyle(document.documentElement).getPropertyValue(tone).trim(); // as the page set them, so a style reaches the chart too
+    g.fillStyle = ink('--quake'); g.globalAlpha = 0.75;
     counts.forEach((n, i) => { if (n) { const h = (n / most) * (r.height - 10); g.fillRect(i * bw + 1, r.height - h, Math.max(bw - 2, 1), h); } });
     g.globalAlpha = 1;
     const s = scene.charted;
@@ -35,7 +35,7 @@ export function scrubber(time: Timeline, look: () => { scene: Scene | null; them
     if (line) {
       $('charted').textContent = `${s.of} injection (${s.unit})`;
       const top = Math.max(1, ...s.points.map((p) => p.v));
-      g.strokeStyle = TONES[theme].well; g.lineWidth = 2; g.beginPath();
+      g.strokeStyle = ink('--well'); g.lineWidth = 2; g.beginPath();
       s.points.forEach((p, i) => { const x = px(p.t + 15 * DAY), y = r.height - 4 - (p.v / top) * (r.height - 14); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
       g.stroke();
     }
