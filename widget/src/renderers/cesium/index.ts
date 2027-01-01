@@ -5,15 +5,15 @@
  * Heights. There is no terrain, so the ground drawn is the smooth ellipsoid, at height 0. The core gives each place
  * its height above that ground (Position.z), whatever its source measured from, so nothing is converted here.
  */
-import { ArcType, BlendingState, CameraEventType, ColorGeometryInstanceAttribute, CullFace, GeometryInstance, PerInstanceColorAppearance, PolylineColorAppearance, PolylineGeometry, Primitive, PrimitiveCollection, Rectangle, RectangleGeometry, BoundingSphere, ComponentDatatype, Geometry, GeometryAttribute, PrimitiveType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
+import { MaterialAppearance, ArcType, BlendingState, CameraEventType, ColorGeometryInstanceAttribute, CullFace, GeometryInstance, PerInstanceColorAppearance, PolylineColorAppearance, PolylineGeometry, Primitive, PrimitiveCollection, Rectangle, RectangleGeometry, BoundingSphere, ComponentDatatype, Geometry, GeometryAttribute, PrimitiveType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
 import type { Block } from '../../../../src/map/block';
 import { changes, type Mark } from '../../../../src/map/frame';
 import type { Box4, Position } from '../../../../src/map/scene';
-import { EARTH, EDGE, ICONS, OPACITY, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
+import { EARTH, EDGE, ICONS, OPACITY, PLANS, STROKES, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
 import type { Basemap, MakeRenderer, Renderer, Stage } from '../contract';
 import { ready } from './workers';
 
-const SYMBOLS: SymbolBook = { well: { shape: 'icon', icon: 'disposal-well' }, earthquake: { shape: 'sphere' } };
+const SYMBOLS: SymbolBook = { well: { shape: 'icon', icon: 'disposal-well' }, earthquake: { shape: 'sphere' }, ...PLANS };
 const PITCH = CMath.toRadians(-26), LOWEST = CMath.toRadians(86), GROUND = 0.4, NOW = new JulianDate(), IMAGE = 96;
 // Cesium's typings give these as values only, and leave out two members its own widget uses.
 type Point = InstanceType<typeof Cartesian3>;
@@ -43,14 +43,15 @@ function picture(m: Mark, theme: Theme): HTMLCanvasElement {
     const light = g.createRadialGradient(r * 0.7, r * 0.6, 0, r, r, r); light.addColorStop(0, 'rgba(255,255,255,.75)'); light.addColorStop(0.45, 'rgba(255,255,255,0)'); light.addColorStop(1, 'rgba(0,0,0,.45)');
     g.fillStyle = light; g.fill(); if (m.focus) g.stroke(); return c;
   }
-  g.fill(); g.stroke(); g.translate(r * 0.45, r * 0.45); g.scale(r * 1.1 / 24, r * 1.1 / 24); g.strokeStyle = EDGE.light.plain; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(ICONS['disposal-well']));
+  g.fill(); g.stroke(); if (m.kind === 'line') return c; // where it starts
+  g.translate(r * 0.45, r * 0.45); g.scale(r * 1.1 / 24, r * 1.1 / 24); g.strokeStyle = EDGE.light.plain; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(ICONS['disposal-well']));
   return c;
 }
 
 const cesium: MakeRenderer = (): Renderer => {
-  let stage: Stage, theme: Theme, scene: View | null = null, canvas: HTMLCanvasElement, tiles: ImageryLayer | null = null, spots: BillboardCollection, lines: PolylineCollection, earth: PrimitiveCollection, block: Block | null = null;
+  let stage: Stage, theme: Theme, scene: View | null = null, canvas: HTMLCanvasElement, tiles: ImageryLayer | null = null, spots: BillboardCollection, lines: PolylineCollection, earth: PrimitiveCollection, walls: PrimitiveCollection, block: Block | null = null;
   let before = new Map<string, Mark>(), frame = 0, seen = new Matrix4(), refit: { box: Box4; padding: number } | null = null;
-  const drawn = new Map<string, { spot: Billboard; lines: Polyline[]; at: Point }>(), off: Array<() => void> = [];
+  const drawn = new Map<string, { spot: Billboard | null; lines: Polyline[]; walls: unknown[]; at: Point }>(), off: Array<() => void> = [];
   const frustum = () => scene!.camera.frustum as InstanceType<typeof PerspectiveFrustum>;
 
   /** Where a point falls in the view, in pixels, whether or not anything is in front of it. Null behind the camera. */
@@ -66,18 +67,39 @@ const cesium: MakeRenderer = (): Renderer => {
   };
   const line = (positions: Point[], m: Mark, width: number, alpha: number) => lines.add({ positions, width, id: m.key, material: Material.fromType('Color', { color: css(TONES[theme][m.tone], alpha) }) });
   const look = (m: Mark, spot: Billboard) => { spot.setImage(`${m.kind}/${m.guess}/${m.tone}/${m.focus}/${theme}`, picture(m, theme)); spot.width = spot.height = m.size * 2; };
+  /** Hangs a section's picture from its path. Solid, so sections that cross cut each other where they meet. Until it comes, and if it can't, its outline shows. */
+  const hang = (m: Mark, d: { lines: Polyline[]; walls: unknown[] }) => {
+    const w = m.wall!, row = (z: number) => m.path!.map((p) => Cartesian3.fromDegrees(p.lon, p.lat, z)), top = row(w.top), foot = row(w.bottom), n = top.length;
+    d.lines.push(line([...top, ...[...foot].reverse(), top[0]], m, 2, 1));
+    void stage.picture(w.picture).then((image) => {
+      if (!scene || drawn.get(m.key) !== d) return;
+      const all = [...top, ...foot], values = new Float64Array(all.flatMap((p) => [p.x, p.y, p.z])), ups = new Float32Array(all.flatMap((p) => { const u = Cartesian3.normalize(p, new Cartesian3()); return [u.x, u.y, u.z]; }));
+      const st = new Float32Array(all.flatMap((_, i) => [(i % n) / (n - 1), i < n ? 1 : 0])), indices = new Uint16Array(top.slice(1).flatMap((_, i) => [i, i + n, i + 1, i + 1, i + n, i + n + 1]));
+      const float = (componentsPerAttribute: number, v: Float32Array) => new GeometryAttribute({ componentDatatype: ComponentDatatype.FLOAT, componentsPerAttribute, values: v });
+      const geometry = new Geometry({ attributes: { position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values }), normal: float(3, ups), st: float(2, st) } as never, indices, primitiveType: PrimitiveType.TRIANGLES, boundingSphere: BoundingSphere.fromPoints(all) });
+      const appearance = new MaterialAppearance({ flat: true, translucent: false, closed: false, materialSupport: MaterialAppearance.MaterialSupport.TEXTURED, material: Material.fromType('Image', { image }), renderState: { depthTest: { enabled: true }, depthMask: true, cull: { enabled: false } } });
+      d.walls.push(walls.add(new Primitive({ geometryInstances: new GeometryInstance({ geometry, id: m.key }), appearance: appearance as never, asynchronous: false }))); scene.requestRender();
+    }, (err) => stage.onProblem(`a section's picture: ${(err as Error).message}`));
+  };
   // A picture faces the camera, so at the surface its lower half would dip under the ground: those are drawn over it.
   const add = (m: Mark) => {
-    const p = at(m.at), spot = spots.add({ position: p, id: m.key, horizontalOrigin: HorizontalOrigin.CENTER, verticalOrigin: VerticalOrigin.CENTER, disableDepthTestDistance: m.at.z < 0 ? 0 : Infinity }), mine: Polyline[] = [];
+    const p = at(m.at), plan = m.kind === 'line' || m.kind === 'section' || m.kind === 'area', mine: Polyline[] = [], pen = STROKES[m.kind];
+    if (plan) {
+      // A section whose depth is known hangs below its line; one without is the stretch of the line it covers.
+      if (!m.wall) mine.push(line(m.path!.map(at), m, pen.width, pen.alpha));
+      const dot = m.size ? spots.add({ position: p, id: m.key, disableDepthTestDistance: Infinity }) : null; if (dot) look(m, dot);
+      const d = { spot: dot, lines: mine, walls: [], at: p }; drawn.set(m.key, d); if (m.wall) hang(m, d); return;
+    }
+    const spot = spots.add({ position: p, id: m.key, horizontalOrigin: HorizontalOrigin.CENTER, verticalOrigin: VerticalOrigin.CENTER, disableDepthTestDistance: m.at.z < 0 ? 0 : Infinity });
     look(m, spot);
     if (m.path && m.path.length > 1) mine.push(line(m.path.map(at), m, 3, 1));
     if (m.at.accuracy_m) {
       const east = Transforms.eastNorthUpToFixedFrame(p), r = m.at.accuracy_m;
       mine.push(line(Array.from({ length: 65 }, (_, i) => Matrix4.multiplyByPoint(east, new Cartesian3(r * Math.cos(i * Math.PI / 32), r * Math.sin(i * Math.PI / 32), 0), new Cartesian3())), m, 2, 0.8));
     }
-    drawn.set(m.key, { spot, lines: mine, at: p });
+    drawn.set(m.key, { spot, lines: mine, walls: [], at: p });
   };
-  const drop = (k: string) => { const d = drawn.get(k)!; spots.remove(d.spot); for (const l of d.lines) lines.remove(l); drawn.delete(k); };
+  const drop = (k: string) => { const d = drawn.get(k)!; if (d.spot) spots.remove(d.spot); for (const l of d.lines) lines.remove(l); for (const w of d.walls) walls.remove(w); drawn.delete(k); };
   const dress = () => {
     // The page's own colour behind the globe and under the ground, whichever theme it is in.
     const has = getComputedStyle(stage.el).backgroundColor, back = /^rgba\(.*, 0\)$|^transparent$/.test(has) ? css(EDGE.light.plain) : Color.fromCssColorString(has), g = scene!.globe;
@@ -116,21 +138,21 @@ const cesium: MakeRenderer = (): Renderer => {
     edge.boundingSphere = new BoundingSphere(edge.boundingSphere!.center, 2e6);
     put(new GeometryInstance({ geometry: edge, attributes: { color: colour(look.line, 1) } }), new PolylineColorAppearance({ translucent: true }));
   };
-  /** Looks north and down at the box, as near as keeps it all in view with everything drawn below it. */
+  /** Looks north, or the way the block says, and down at the box, as near as keeps it all in view with everything drawn below it. */
   const aim = (b: Box4, padding: number) => {
     if (!stage.el.clientWidth || !stage.el.clientHeight) return; // a host may show the frame late, and no size makes the camera NaN for good
     const deepest = block ? -block.depth_m : Math.min(0, ...[...before.values()].flatMap((m) => [m.at, ...(m.path ?? [])]).map((p) => p.z));
     const corners = [0, deepest].flatMap((h) => [[b[0], b[1]], [b[0], b[3]], [b[2], b[1]], [b[2], b[3]]].map(([x, y]) => Cartesian3.fromDegrees(x, y, h)));
     const c = scene!.camera, h = stage.el.clientHeight, middle = Transforms.eastNorthUpToFixedFrame(Cartesian3.fromDegrees((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, deepest / 2));
-    let north = 0, far = 2e7;
-    const from = (range: number) => { c.lookAtTransform(Matrix4.multiplyByTranslation(middle, new Cartesian3(0, north, 0), new Matrix4()), new HeadingPitchRange(0, PITCH, range)); c.lookAtTransform(Matrix4.IDENTITY); };
-    for (let turn = 0; turn < 4; turn++) {
+    let ahead = 0, far = 2e7; const turn = CMath.toRadians(block?.facing ?? 0);
+    const from = (range: number) => { c.lookAtTransform(Matrix4.multiplyByTranslation(middle, new Cartesian3(ahead * Math.sin(turn), ahead * Math.cos(turn), 0), new Matrix4()), new HeadingPitchRange(turn, PITCH, range)); c.lookAtTransform(Matrix4.IDENTITY); };
+    for (let go = 0; go < 4; go++) {
       let near = 1500; far = 2e7;
       for (let i = 0; i < 24; i++) { const mid = Math.sqrt(near * far); from(mid); if (corners.every((p) => inside(project(p), padding))) far = mid; else near = mid; }
       from(far);
       // The near edge of a tilted box takes more of the view than the far one, so look a little off its middle.
       const ys = corners.map((p) => project(p)!.y), low = (Math.max(...ys) + Math.min(...ys)) / 2 - h / 2;
-      if (turn < 3) north -= low * 2 * far * Math.tan(frustum().fovy! / 2) / h / Math.sin(-PITCH);
+      if (go < 3) ahead -= low * 2 * far * Math.tan(frustum().fovy! / 2) / h / Math.sin(-PITCH);
     }
     from(far); scene!.requestRender(); moved();
   };
@@ -160,13 +182,14 @@ const cesium: MakeRenderer = (): Renderer => {
       hand.tiltEventTypes = [CameraEventType.RIGHT_DRAG, CameraEventType.MIDDLE_DRAG, CameraEventType.PINCH, { eventType: CameraEventType.LEFT_DRAG, modifier: KeyboardEventModifier.CTRL }];
       hand.zoomEventTypes = [CameraEventType.WHEEL, CameraEventType.PINCH];
       canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-      earth = scene.primitives.add(new PrimitiveCollection()); lines = scene.primitives.add(new PolylineCollection()); spots = scene.primitives.add(new BillboardCollection({ blendOption: BlendOption.TRANSLUCENT }));
+      earth = scene.primitives.add(new PrimitiveCollection()); walls = scene.primitives.add(new PrimitiveCollection()); lines = scene.primitives.add(new PolylineCollection()); spots = scene.primitives.add(new BillboardCollection({ blendOption: BlendOption.TRANSLUCENT }));
       let down: { x: number; y: number } | null = null;
       const spot = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }; // offsetX is wrong under some page zooms
       const press = (e: PointerEvent) => { down = e.isPrimary && e.button === 0 ? spot(e) : null; };
       const lift = (e: PointerEvent) => {
         const p = spot(e), was = down; down = null; if (!was || Math.hypot(p.x - was.x, p.y - was.y) > 4) return;
-        const hit = scene!.pick(p as never, 7, 7); s.onPick(typeof hit?.id === 'string' ? hit.id : null);
+        const hit = scene!.pick(p as never, 7, 7); const g = scene!.camera.pickEllipsoid(p as never), q = g && Cartographic.fromCartesian(g);
+        s.onPick(typeof hit?.id === 'string' ? hit.id : null, q ? { lon: CMath.toDegrees(q.longitude), lat: CMath.toDegrees(q.latitude), z: 0 } : undefined);
       };
       const lost = () => { cancelAnimationFrame(frame); s.onProblem('the browser took its WebGL context away'); };
       canvas.addEventListener('pointerdown', press); canvas.addEventListener('pointerup', lift); canvas.addEventListener('webglcontextlost', lost);
@@ -174,9 +197,9 @@ const cesium: MakeRenderer = (): Renderer => {
       this.resize(); dress(); aim([-107, 29, -100, 34], 0); paint();
     },
     draw(marks) {
-      const c = changes(before, marks); before = c.next;
+      const c = changes(before, marks), old = before; before = c.next;
       for (const k of c.remove) drop(k);
-      for (const m of c.change) look(m, drawn.get(m.key)!.spot);
+      for (const m of c.change) { const was = old.get(m.key)!, { spot } = drawn.get(m.key)!; if (spot && was.at === m.at && was.path === m.path) look(m, spot); else { drop(m.key); add(m); } }
       for (const m of c.add) add(m);
       // fit() comes before the first draw and isn't told how deep things go, so it is done again once that is known.
       if (refit && marks.length) { aim(refit.box, refit.padding); refit = null; }

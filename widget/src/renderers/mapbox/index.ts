@@ -9,7 +9,7 @@
  */
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { changes, type Mark } from '../../../../src/map/frame';
+import { changes, nearestMark, type Mark } from '../../../../src/map/frame';
 import { EDGE, ICONS, TONES, type IconName, type Theme, type Tone } from '../../../../src/map/style';
 import type { MakeRenderer, Renderer, Stage } from '../contract';
 import { BOOK, boxOf, feature, imageOf, layers, MARKS, nearest, ringed, under, UNDER } from './layers';
@@ -44,7 +44,7 @@ const mapbox: MakeRenderer = (): Renderer => {
   const underNow = () => {
     const z = map!.getZoom(); rings.clear();
     for (const [k, m] of before) if (ringed(m, z)) rings.add(k);
-    return all([...before.values()].flatMap((m) => under(m, z)));
+    return all([...before.values()].reverse().flatMap((m) => under(m, z))); // the first named goes on top, as on the other maps
   };
   const paintMarks = () => source(MARKS)!.setData(marksNow()), paintUnder = () => source(UNDER)!.setData(underNow());
   /**
@@ -68,16 +68,10 @@ const mapbox: MakeRenderer = (): Renderer => {
     stage.onProblem(plain(e));
     if (!styled && !bare) { bare = true; map!.setStyle(BARE); }
   };
-  const place = (m: Mark) => { const c = map!.getCenter().lng; return map!.project([nearest(m.at.lon, c), m.at.lat]); };
-  /** The mark under a point, or the nearest one within reach, as on the other maps. */
+  const spot = (p: { lon: number; lat: number }) => map!.project([nearest(p.lon, map!.getCenter().lng), p.lat]), place = (m: Mark) => spot(m.at);
   const hit = (e: mapboxgl.MapMouseEvent): string | null => {
     const how = (e.originalEvent as PointerEvent).pointerType, reach = how === 'touch' || (!how && matchMedia('(pointer: coarse)').matches) ? NEAR.touch : NEAR.mouse;
-    let best: string | null = null, gap = reach, off = Infinity;
-    for (const [k, m] of before) {
-      const p = place(m), d = Math.hypot(p.x - e.point.x, p.y - e.point.y), g = Math.max(0, d - m.size);
-      if (g < gap || (g === gap && d < off)) { best = k; gap = g; off = d; }
-    }
-    return best;
+    return nearestMark(before.values(), spot, e.point, reach);
   };
 
   return {
@@ -101,13 +95,13 @@ const mapbox: MakeRenderer = (): Renderer => {
       m.on('error', (e) => trouble(e.error)); m.on('style.load', () => { styled = true; dress(); });
       m.on('move', () => { if (dressed && [...before].some(([k, x]) => ringed(x, m.getZoom()) !== rings.has(k))) paintUnder(); s.onMove(); });
       m.on('movestart', () => void freshen().catch(() => {}));
-      m.on('click', (e) => s.onPick(hit(e))); m.on('mousemove', (e) => { m.getCanvas().style.cursor = hit(e) ? 'pointer' : ''; });
+      m.on('click', (e) => s.onPick(hit(e), { lon: e.lngLat.lng, lat: e.lngLat.lat, z: 0 })); m.on('mousemove', (e) => { m.getCanvas().style.cursor = hit(e) ? 'pointer' : ''; });
       styled = true;
     },
     draw(marks) {
       const c = changes(before, marks); before = c.next;
       for (const k of c.remove) features.delete(k);
-      for (const m of [...c.change, ...c.add]) features.set(m.key, feature(m));
+      for (const m of [...c.change, ...c.add]) if (m.size) features.set(m.key, feature(m));
       if (!dressed && styled) { dress(); return; }
       if (!dressed || !(c.add.length || c.change.length || c.remove.length)) return;
       paintMarks(); if ([...before].some(([k, m]) => m.path || ringed(m, map!.getZoom()) !== rings.has(k)) || c.remove.length) paintUnder();
@@ -120,6 +114,7 @@ const mapbox: MakeRenderer = (): Renderer => {
     fit(b, padding) { map!.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding, animate: false, pitch: 0, bearing: 0, retainPadding: false }); /* kept, it would shrink getBounds() */ },
     bounds() { const b = map?.getBounds(); return b ? boxOf(b) : null; },
     screen(k) { const m = before.get(k); if (!m || !map) return null; const p = place(m), el = map.getContainer(); return p.x < 0 || p.y < 0 || p.x > el.clientWidth || p.y > el.clientHeight ? null : { x: p.x, y: p.y }; },
+    locate(p) { if (!map) return null; const q = spot(p); return { x: q.x, y: q.y }; },
     resize() { map?.resize(); },
     destroy() { gone = true; dressed = false; map?.remove(); map = undefined; before.clear(); features.clear(); },
   };

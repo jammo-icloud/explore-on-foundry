@@ -26,7 +26,7 @@ import otway from '../profiles/otway.json';
 
 const ANN = { id: 'ann', groups: [] }, BOB = { id: 'bob', groups: [] }, SUE = { id: 'sue', groups: [] };
 const las = (name: string, note = '') => Buffer.from(`~Version\nVERS . 2.0 :\nWRAP . NO :\n~Well\nNULL . -9999 :\nWELL . ${name} :\nLATI . 38.5 S :\nLONG . 141.7 E :\nEREF . 29 m :\nDREF . MSL :\n~Curve\nDEPT .m : Depth\nGR .gAPI : Gamma Ray ${note}\nQQ7 .v/v : Mystery\n~A\n100 50 1\n101 70 2\n`);
-function install(): Core { return { store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...otway, stewards: ['sue'] }), components: components(async () => { throw new Error('no PDF reader here'); }) }; }
+function install(): Core { return { store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...otway, stewards: ['sue'] }), components: components({ read: async () => { throw new Error('no PDF reader here'); } }) }; }
 async function as(core: Core, who: Principal | null, role?: string) {
   const errors: unknown[] = [];
   const server = buildServer({ log() {}, warn() {}, error: (_, e) => { errors.push(e); }, enqueue() {}, userToken: null, caller: null, who, core }, null, role);

@@ -20,7 +20,7 @@ export const SERVER_VERSION = '0.2.0';
 const INSTRUCTIONS =
   'Oil and gas operations tools. Seismic: the USGS earthquake catalog for the Permian Basin, copied about once a day. Wells: Mesquite Basin Operating\'s saltwater disposal wells ' +
   '(a fictional operator at real RRC locations), with read tools and three actions that change a well. Documents: imported permits and ' +
-  'records, searchable with page citations, their facts checked against the regulator\'s data. Subsurface: well logs and reports, each with an established place, depth and time or the reason it has none. show_map draws wells and earthquakes for the user. ' +
+  'records, searchable with page citations, their facts checked against the regulator\'s data. Subsurface: well logs and reports, each with an established place, depth and time or the reason it has none. show_map draws wells, earthquakes, survey lines and seismic sections for the user. ' +
   'ask_advisor hands a research question to the Foundry operations advisor, which answers with citations.';
 
 // Tool profiles: which tools a harness sees, by the endpoint's ?profile=. Without one, every tool the
@@ -28,7 +28,7 @@ const INSTRUCTIONS =
 // (import, share, and the data steward's work); actions on wells stay with the Foundry operator agent.
 export const PROFILES: Record<string, readonly string[]> = {
   copilot: [
-    'ask_advisor', 'show_map', 'map_data', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
+    'ask_advisor', 'show_map', 'map_data', 'map_picture', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
     'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store',
     'save_findings', 'list_findings', 'delete_findings', 'create_report',
   ],

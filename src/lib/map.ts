@@ -9,6 +9,9 @@
  * Pure apart from the injected earthquake search, so it is testable offline.
  */
 
+import type { Placed } from '../core/library';
+import type { Resolved } from '../core/types';
+import { countsOf } from '../map/scene';
 import { BBox, bboxOf, injectionHistory, Location, monthStart, quakeLocation, TimeSeries, wellLocation } from './ontology';
 import { InputError, searchEarthquakes } from './usgs';
 import { Action, getWell, MAX_NEAR_KM, normaliseWellId, Well, wellsNear } from './wells';
@@ -27,7 +30,17 @@ export interface MapsAccess {
   expires_at: string;
 }
 
-export interface PlacedWell { entity: string; name: string; wgs84: [number, number]; crs: string; status: string; basis: string; accuracy_m?: number }
+/** Something on the map that isn't a point: a survey line, an area, or the stretch of a line that a section in a report shows. */
+export interface MapShape {
+  id: string; kind: 'line' | 'area' | 'section'; label: string;
+  /** Degrees, WGS 84. A line's or section's two ends, in the order of its shots or its picture's left and right. An area's corners, closed. */
+  points: Array<[number, number]>;
+  properties: Record<string, string | number | boolean | null>;
+  /** A section whose vertical axis is depth: metres below sea level at its top and bottom, and the picture to hang there. */
+  wall?: { top_m: number; bottom_m: number; picture: Picture };
+}
+/** A figure in a file, and the part of it that is the plot, as fractions. */
+export interface Picture { doc_id: string; figure: string; plot: { x0: number; y0: number; x1: number; y1: number } }
 
 export interface MapView {
   kind: 'explore.map_view';
@@ -44,6 +57,7 @@ export interface MapView {
   focus: string | null;
   query: { months: number; min_magnitude: number; radius_km: number; center: [number, number] };
   features: Location[];
+  shapes?: MapShape[];
   series: TimeSeries[];
   summary: {
     wells: number;
@@ -188,24 +202,58 @@ export async function buildMapView(
   };
 }
 
-/** The wells in the subsurface files. Only wells whose location is established reach this. */
-export function subsurfaceMap(placed: PlacedWell[], unplaced: number, title: unknown, maps: MapsAccess | null, now = new Date()): MapView {
-  const features: Location[] = placed.map((w) => ({
-    id: w.entity, kind: 'well', label: w.name, geometry: { type: 'Point', coordinates: w.wgs84 }, properties: { source_crs: w.crs, location_status: w.status, basis: w.basis, accuracy_m: w.accuracy_m ?? null },
-  }));
-  const extent: [string, string] = [monthStart(now, 1) + 'T00:00:00Z', now.toISOString()];
+const SECTIONS_MOST = 12; // each brings a picture of about a megabyte
+/** Where in its source something is, in words. */
+const sourceOf = (file: string, at: unknown) => { const p = (at as { page?: number } | null)?.page; return p ? `${file}, page ${p}` : file; };
+/** One section for the map, or why it can't be there. */
+function sectionShape(r: Resolved): { shape: MapShape; flat: string | null } | { name: string; reason: string } {
+  const f = r.figure!, page = (r.locator as { page?: number }).page, name = `${f.label ?? 'a figure'} on page ${page} of ${r.source_name}`, at = r.spatial, why = (i: string) => r.gaps.find((g) => g.interface === i)?.reason ?? 'its place is not established';
+  if (!f.section || !at || at.within_km === undefined || at.shape.type !== 'LineString') return { name, reason: f.no_scale ?? why('Spatial') };
+  const deep = r.vertical && r.vertical.reference !== 'TWT', { top, bottom, axis, unit } = f.section;
   return {
-    kind: 'explore.map_view', version: 1, about: 'subsurface', title: String(title ?? '').trim().slice(0, 120) || 'Wells in the subsurface files', generated_at: now.toISOString(),
-    bbox: bboxOf(features), time_extent: extent, window: extent, focus: null, query: { months: 0, min_magnitude: 0, radius_km: 0, center: features[0]?.geometry.coordinates ?? [0, 0] },
-    features, series: [], maps,
-    summary: { wells: features.length, injecting: 0, earthquakes: 0, earthquakes_matching: 0, drawn_from_magnitude: null, largest: null, focus_change_pct: null },
-    sources: ['Locations as stated in the company\'s own files, in WGS 84', ...(unplaced ? [`${unplaced} more wells have no established location and are not shown`] : [])],
+    flat: deep ? null : axis === 'two-way time' ? 'its scale is two-way travel time, and no conversion to depth is approved' : why('Vertical'),
+    shape: {
+      id: r.id, kind: 'section', label: `${f.section.line.name}, ${f.label ?? 'section'}`, points: at.shape.coordinates,
+      properties: { line: f.section.line.name, length_km: at.length_km ?? null, first_shot: at.shots!.first, last_shot: at.shots!.last, within_km: at.within_km, axis, top, bottom, unit, doubts: f.doubts.join('; ') || null, source: `${sourceOf(r.source_name, r.locator)}${f.label ? `, ${f.label}` : ''}` },
+      ...(deep ? { wall: { top_m: r.vertical!.top, bottom_m: r.vertical!.bottom, picture: { doc_id: r.doc_id, figure: f.id, plot: f.section.plot } } } : {}),
+    },
   };
 }
+export interface Below { placed: Placed[]; unplaced: Array<{ name: string; reason: string }>; sections?: Resolved[] }
+
+/** What the company's own files place on a map: wells, survey lines, areas, and sections when asked for. Only an established location reaches this. */
+export function subsurfaceMap(b: Below, title: unknown, maps: MapsAccess | null, now = new Date()): { view: MapView; left: Array<{ name: string; reason: string }> } {
+  const features: Location[] = [], shapes: MapShape[] = [], left = [...b.unplaced], of = (w: Placed) => ({ source_crs: w.crs, location_status: w.status, basis: w.basis, source: sourceOf(w.file, w.source.locator) });
+  for (const w of b.placed) {
+    if (w.shape.type === 'Point') features.push({ id: w.entity, kind: 'well', label: w.name, geometry: { type: 'Point', coordinates: w.wgs84 }, properties: { ...of(w), accuracy_m: w.accuracy_m ?? null } });
+    else if (w.shape.type === 'LineString') shapes.push({ id: w.entity, kind: 'line', label: w.name, points: w.shape.coordinates, properties: { ...of(w), length_km: w.length_km ?? null, first_shot: w.shots?.first ?? null, last_shot: w.shots?.last ?? null } });
+    else shapes.push({ id: w.entity, kind: 'area', label: w.name, points: w.shape.coordinates[0], properties: of(w) });
+  }
+  let hung = 0;
+  for (const r of b.sections ?? []) {
+    const s = sectionShape(r); if ('reason' in s) { left.push(s); continue; }
+    if (s.shape.wall && ++hung > SECTIONS_MOST) { left.push({ name: s.shape.label, reason: `only ${SECTIONS_MOST} sections fit on one map; ask for it by name` }); continue; }
+    shapes.push(s.shape); if (s.flat) left.push({ name: `${s.shape.label} (underground only)`, reason: s.flat });
+  }
+  const extent: [string, string] = [monthStart(now, 1) + 'T00:00:00Z', now.toISOString()], n = b.unplaced.length;
+  const corners = shapes.flatMap((s) => s.points.map((p): Location => ({ id: s.id, kind: 'well', label: '', geometry: { type: 'Point', coordinates: p }, properties: {} }))), bbox = bboxOf([...features, ...corners]);
+  const view: MapView = {
+    kind: 'explore.map_view', version: 1, about: 'subsurface', title: String(title ?? '').trim().slice(0, 120) || (shapes.length ? 'What the subsurface files place here' : 'Wells in the subsurface files'), generated_at: now.toISOString(),
+    bbox, time_extent: extent, window: extent, focus: null, query: { months: 0, min_magnitude: 0, radius_km: 0, center: features[0]?.geometry.coordinates ?? shapes[0]?.points[0] ?? [0, 0] },
+    features, ...(shapes.length ? { shapes } : {}), series: [], maps,
+    summary: { wells: features.length, injecting: 0, earthquakes: 0, earthquakes_matching: 0, drawn_from_magnitude: null, largest: null, focus_change_pct: null },
+    sources: ['Locations as stated in the company\'s own files, in WGS 84', ...(n ? [`${n} more ${shapes.length ? 'places' : 'wells'} have no established location and are not shown`] : [])],
+  };
+  return { view, left };
+}
 export function summariseSubsurface(v: MapView, unplaced: Array<{ name: string; reason: string }>): string {
-  const why = new Map<string, string[]>();
+  const why = new Map<string, string[]>(), walls = v.shapes?.filter((s) => s.wall) ?? [];
   for (const u of unplaced) why.set(u.reason, [...(why.get(u.reason) ?? []), u.name]);
-  return [`Map shown to the user: "${v.title}", ${v.summary.wells} wells.`, ...[...why].map(([r, n]) => `Left off the map (${n.length}): ${n.slice(0, 5).join(', ')}${n.length > 5 ? '…' : ''}: ${r}.`)].join('\n');
+  return [
+    `Map shown to the user: "${v.title}", ${countsOf(v)}.`,
+    ...(walls.length ? [`Hung underground where the map has depth: ${walls.map((s) => `${s.label} (placed to within ${s.properties.within_km} km along its line)`).join('; ')}. They are interpreted sections from reports, not measurements.`] : []),
+    ...[...why].map(([r, n]) => `Left off the map (${n.length}): ${n.slice(0, 5).join(', ')}${n.length > 5 ? '…' : ''}: ${r}.`),
+  ].join('\n');
 }
 
 /** What the model reads: a few lines, never the payload. */

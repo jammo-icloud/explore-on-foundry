@@ -2,16 +2,16 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import './leaflet.css';
-import { changes, type Mark } from '../../../../src/map/frame';
+import { changes, nearestMark, type Mark } from '../../../../src/map/frame';
 import type { Position } from '../../../../src/map/scene';
-import { EDGE, ICONS, OPACITY, TONES, type IconName, type SymbolBook, type Theme } from '../../../../src/map/style';
+import { EDGE, ICONS, OPACITY, PLANS, STROKES, TONES, type IconName, type SymbolBook, type Theme } from '../../../../src/map/style';
 import type { MakeRenderer, Renderer, Stage } from '../contract';
 
 /**
  * Wells stay circles: at 100 wells an outline icon runs into its neighbours, and below about 12 pixels it can't be read,
  * while a disc still shows how much is injected. Earthquakes are bursts, so the two differ in shape and not only in red and green.
  */
-const BOOK: SymbolBook = { well: { shape: 'circle' }, earthquake: { shape: 'icon', icon: 'burst' } };
+const BOOK: SymbolBook = { well: { shape: 'circle' }, earthquake: { shape: 'icon', icon: 'burst' }, ...PLANS };
 const NEAR = { mouse: 3, touch: 14 }; // pixels outside a mark that still pick it
 const SHARP = L.Browser.retina ? 2 : 1; // canvas pixels for each screen pixel, as Leaflet's own canvas
 const at = (p: Position): L.LatLngTuple => [p.lat, p.lon];
@@ -41,7 +41,7 @@ const leaflet: MakeRenderer = (): Renderer => {
     constructor(public mark: Mark) { super(at(mark.at), { ...still, radius: mark.size, weight: 8 }); } // weight: room around it to repaint
     show(m: Mark) { this.mark = m; this.setRadius(m.size); }
     _updatePath() {
-      const g = pen(), { _point: p } = this as unknown as Inside, m = this.mark, s = BOOK[m.kind]; if (!g) return;
+      const g = pen(), { _point: p } = this as unknown as Inside, m = this.mark, s = BOOK[m.kind]; if (!g || !m.size) return;
       if (s.shape !== 'icon') {
         g.beginPath(); g.arc(p.x, p.y, m.size, 0, 2 * Math.PI);
         g.globalAlpha = OPACITY[m.tone]; g.fillStyle = TONES[theme][m.tone]; g.fill();
@@ -60,15 +60,17 @@ const leaflet: MakeRenderer = (): Renderer => {
       (L.Circle.prototype as unknown as { _updatePath(): void })._updatePath.call(this);
     }
   }
-  /** A well's path seen from above, with a dot where it ends. A vertical well has none to see. */
+  /** A path seen from above: a well's, a survey line, a section's stretch of one, or an area's edge. A vertical well has none to see. */
   class Way extends L.Polyline {
-    constructor(public mark: Mark) { super(mark.path!.map(at), { ...still, weight: 8 }); }
+    constructor(public mark: Mark) { super(mark.path!.map(at), { ...still, weight: 14, smoothFactor: 0, noClip: STROKES[mark.kind].fill > 0 }); }
     _updatePath() {
       const g = pen(), m = this.mark, parts = (this as unknown as Inside)._parts; if (!g || !parts.length) return;
-      const end = map.latLngToLayerPoint(at(m.path!.at(-1)!)), w = m.focus ? 3 : 2;
+      const end = map.latLngToLayerPoint(at(m.path!.at(-1)!)), look = STROKES[m.kind], w = look.width + (m.focus ? 1 : 0);
       g.lineCap = g.lineJoin = 'round'; g.beginPath();
       for (const part of parts) part.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-      g.strokeStyle = edge(m); g.lineWidth = w + 2; g.stroke(); g.strokeStyle = TONES[theme][m.tone]; g.lineWidth = w; g.stroke();
+      g.strokeStyle = g.fillStyle = TONES[theme][m.tone]; if (look.fill) { g.globalAlpha = look.fill; g.fill(); }
+      g.globalAlpha = look.alpha; if (!look.casing) g.lineCap = 'butt'; else { g.strokeStyle = edge(m); g.lineWidth = w + 2; g.stroke(); g.strokeStyle = TONES[theme][m.tone]; }
+      g.lineWidth = w; g.stroke(); g.globalAlpha = 1; if (!look.end) return;
       g.beginPath(); g.arc(end.x, end.y, w, 0, 2 * Math.PI); g.fillStyle = TONES[theme][m.tone]; g.fill(); g.strokeStyle = edge(m); g.lineWidth = 1; g.stroke();
     }
   }
@@ -87,15 +89,9 @@ const leaflet: MakeRenderer = (): Renderer => {
     drawn.set(m.key, { sign, under });
   };
   const take = (key: string) => { const d = drawn.get(key)!; d.sign.remove(); for (const u of d.under) u.remove(); drawn.delete(key); };
-  /** The mark under a point, or the nearest one within reach: a finger is wider than a small earthquake. */
   const hit = (e: L.LeafletMouseEvent): string | null => {
     const how = (e.originalEvent as PointerEvent).pointerType, reach = how === 'touch' || (!how && matchMedia('(pointer: coarse)').matches) ? NEAR.touch : NEAR.mouse;
-    let best: string | null = null, gap = reach, off = Infinity;
-    for (const [k, { sign }] of drawn) {
-      const d = e.layerPoint.distanceTo((sign as unknown as Inside)._point), g = Math.max(0, d - sign.mark.size);
-      if (g < gap || (g === gap && d < off)) { best = k; gap = g; off = d; }
-    }
-    return best;
+    return nearestMark(before.values(), (p) => map.latLngToLayerPoint(at(p)), e.layerPoint, reach);
   };
   return {
     engine: 'leaflet', symbols: BOOK, deep: false,
@@ -106,7 +102,7 @@ const leaflet: MakeRenderer = (): Renderer => {
       map.attributionControl.setPrefix(false);
       if (s.basemap) tiles = new Tiles({ attribution: s.basemap.attribution }).addTo(map);
       map.setView([31.5, -103.5], 7);
-      map.on('click', (e) => s.onPick(hit(e))); map.on('move zoom viewreset', () => s.onMove());
+      map.on('click', (e) => s.onPick(hit(e), { lon: e.latlng.lng, lat: e.latlng.lat, z: 0 })); map.on('move zoom viewreset', () => s.onMove());
       map.on('mousemove', (e) => { s.el.style.cursor = hit(e) ? 'pointer' : ''; });
       // Leaflet animates a zoom with CSS and doesn't say where things are meanwhile, so for that quarter second nothing is in view.
       map.on('zoomanim', () => { if (!zooming) { zooming = true; s.onMove(); } }); map.on('zoomend', () => { zooming = false; s.onMove(); });
@@ -126,6 +122,7 @@ const leaflet: MakeRenderer = (): Renderer => {
     fit(b, padding) { map.fitBounds([[b[1], b[0]], [b[3], b[2]]], { padding: [padding, padding], animate: false }); },
     bounds() { const b = map.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]; },
     screen(k) { const m = before.get(k); if (!m || zooming) return null; const p = map.latLngToContainerPoint(at(m.at)), s = map.getSize(); return p.x < 0 || p.y < 0 || p.x > s.x || p.y > s.y ? null : { x: p.x, y: p.y }; },
+    locate(p) { if (zooming) return null; const q = map.latLngToContainerPoint([p.lat, p.lon]); return { x: q.x, y: q.y }; },
     resize() { map.invalidateSize(); },
     destroy() { map.remove(); stage.el.style.cursor = ''; drawn.clear(); stamps.clear(); before.clear(); },
   };

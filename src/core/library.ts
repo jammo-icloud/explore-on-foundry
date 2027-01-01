@@ -11,6 +11,9 @@ import { Resolver } from './resolve';
 import { review } from './review';
 import type { Claim, DocRecord, Evidence, Principal, Resolved } from './types';
 
+/** A thing with a place, and the name of the file that gives it. */
+export type Placed = { entity: string; name: string; file: string } & NonNullable<Resolved['spatial']>;
+
 export class Library {
   constructor(private core: Core, readonly who: Principal | null) {}
 
@@ -21,13 +24,15 @@ export class Library {
   async original(id: string): Promise<Buffer | null> { return (await this.get(id)) ? this.core.store.getOriginal(id) : null; }
   /** What the reader took from the file, e.g. a log's every value. */
   async reading(id: string): Promise<unknown | null> { const d = await this.get(id); return d ? this.core.store.getReading(id, d.reader) : null; }
+  /** A figure's picture. */
+  async picture(id: string, name: string): Promise<Buffer | null> { return (await this.get(id)) ? this.core.store.getPicture(id, name) : null; }
   private need() { if (!this.who) throw new Refused('sign in first'); return this.who; }
   private steward() { const w = this.need(); if (!this.core.profile.stewards.includes(w.id)) throw new Refused('only a data steward can do this'); return w; }
 
   /** Turn evidence into what a tool returns: visible to this person, through the interface checkpoint. */
   private async resolve(evidence: Evidence[]): Promise<Resolved[]> {
     const docs = await this.list(), byId = new Map(docs.map((d) => [d.doc_id, d]));
-    const about = new Set(evidence.flatMap((e) => (e.about ? [entityId(e.about)] : [])));
+    const about = new Set(evidence.flatMap((e) => [...(e.about ? [entityId(e.about)] : []), ...(e.figure?.section ? [entityId(e.figure.section.line)] : [])]));
     const near = docs.filter((d) => d.entities.some((e) => about.has(entityId(e))));
     const claims = (await Promise.all(near.map((d) => this.core.store.getParts(d.doc_id)))).flatMap((p): Claim[] => p?.claims ?? []);
     const r = new Resolver(await this.rulebook(), byId, claims, this.supports);
@@ -44,14 +49,21 @@ export class Library {
     return this.resolve(hits.flatMap((h) => parts.get(h.doc_id)?.evidence.find((e) => e.id === h.id) ?? []));
   }
 
-  /** Wells that may go on a map, and those that may not, each with its reason. */
-  async places(): Promise<{ placed: Array<{ entity: string; name: string } & NonNullable<Resolved['spatial']>>; unplaced: Array<{ entity: string; name: string; reason: string }> }> {
+  /** Every figure that is a section with a place and a scale, and those without, each with its reason. */
+  async sections(): Promise<Resolved[]> {
+    const docs = await this.list(), parts = await Promise.all(docs.map((d) => this.core.store.getParts(d.doc_id)));
+    return this.resolve(parts.flatMap((p) => p?.evidence.filter((e) => e.figure?.kind === 'seismic_section') ?? []));
+  }
+
+  /** Wells, lines and areas that may go on a map, and those that may not, each with its reason. */
+  async places(): Promise<{ placed: Placed[]; unplaced: Array<{ entity: string; name: string; reason: string }> }> {
     const docs = await this.list();
     const claims = (await Promise.all(docs.map((d) => this.core.store.getParts(d.doc_id)))).flatMap((p): Claim[] => p?.claims ?? []);
     const r = new Resolver(await this.rulebook(), new Map(docs.map((d) => [d.doc_id, d])), claims, this.supports);
     const names = new Map(docs.flatMap((d) => d.entities.map((e) => [entityId(e), e.name] as const)));
     const out = { placed: [] as any[], unplaced: [] as any[] };
-    for (const [entity, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) { const s = r.spatial(entity); if ('ok' in s) out.placed.push({ entity, name, ...s.ok }); else out.unplaced.push({ entity, name, reason: s.gap }); }
+    const files = new Map(docs.map((d) => [d.doc_id, d.source_name]));
+    for (const [entity, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) { const s = r.spatial(entity); if ('ok' in s) out.placed.push({ entity, name, file: files.get(s.ok.source.doc_id)!, ...s.ok }); else out.unplaced.push({ entity, name, reason: s.gap }); }
     return out;
   }
 
@@ -67,7 +79,12 @@ export class Library {
     await allowSharing(this.core, who, storeId);
     const there = await this.core.store.getDoc(storeId);
     if (there && !canSee(who, there.access)) throw new Refused('this file can\'t be shared; ask a data steward');
-    const doc = there ?? (await ingest(this.core, { name: d.source_name, bytes, access: inStore(to.groups, d.access.country), collection: to.collection, source_url: d.source_url }, { reading: reading ?? undefined })).doc;
+    // What came from looking at it goes along, done or not. Before the record: it says what is left to do.
+    if (!there) {
+      for (const [step, v] of Object.entries(await this.core.store.getLearned(id, d.reader))) await this.core.store.putLearned(storeId, d.reader, step, v);
+      for (const e of (await this.core.store.getParts(id))?.evidence ?? []) { const png = e.figure && await this.core.store.getPicture(id, e.figure.id); if (png) await this.core.store.putPicture(storeId, e.figure!.id, png); }
+    }
+    const doc = there ?? (await ingest(this.core, { name: d.source_name, bytes, access: inStore(to.groups, d.access.country), collection: to.collection, source_url: d.source_url }, { reading: reading ?? undefined, kept: true })).doc;
     await noteShared(this.core, who, doc.doc_id, !there, to.collection);
     await this.core.index.remove(id); await this.core.store.remove(id);
     return doc;

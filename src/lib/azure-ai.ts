@@ -16,6 +16,7 @@
 import { DefaultAzureCredential } from '@azure/identity';
 import { searchFilter } from '../core/access';
 import { evidenceIndex } from '../core/index-azure';
+import { Lasting } from '../core/later';
 import type { Access, Principal } from '../core/types';
 import type { AnalyzeResult, Passage } from './documents';
 
@@ -38,7 +39,8 @@ function env(name: string, e = process.env): string {
 }
 
 async function ok(res: Response, what: string) {
-  if (!res.ok) throw new Error(`${what}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
+  // Refused for what was sent: the same again would be refused again. A 404 isn't one of these; it's usually a wrong setting.
+  if (!res.ok) throw new ([400, 413, 415, 422].includes(res.status) ? Lasting : Error)(`${what}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
   return res;
 }
 
@@ -52,8 +54,8 @@ export async function analyzeLayout(pdf: Buffer, e = process.env): Promise<Readi
   const url = `${env('DOCINTEL_ENDPOINT', e)}/documentintelligence/documentModels/prebuilt-layout:analyze?api-version=${LAYOUT_API}&output=figures`;
   const res = await ok(await fetch(url, {
     method: 'POST',
-    headers: { authorization: `Bearer ${await token(COG)}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ base64Source: pdf.toString('base64') }),
+    headers: { authorization: `Bearer ${await token(COG)}`, 'content-type': 'application/pdf' }, // as it is: as text in JSON, a 110 MB file took twice the memory
+    body: new Uint8Array(pdf.buffer as ArrayBuffer, pdf.byteOffset, pdf.length),
   }), 'Document Intelligence analyze');
   const op = res.headers.get('operation-location');
   if (!op) throw new Error('Document Intelligence returned no operation-location');
@@ -74,6 +76,24 @@ export async function figureImage(resultId: string, figureId: string, e = proces
   const res = await ok(await fetch(url, { headers: { authorization: `Bearer ${await token(COG)}` } }), `figure ${figureId}`);
   return Buffer.from(await res.arrayBuffer());
 }
+
+/** A word and its middle: pixels in a picture, inches on a page. */
+export interface PlacedWord { text: string; x: number; y: number; page: number }
+/** The words in a picture. Or, with `pages`, those on some pages of a PDF read at high resolution (charged as an extra). For print too small for the whole file's reading. */
+export async function readWords(file: Buffer, pages?: number[], e = process.env): Promise<PlacedWord[]> {
+  const auth = async () => ({ authorization: `Bearer ${await token(COG)}` }), res = await ok(await fetch(`${env('DOCINTEL_ENDPOINT', e)}/documentintelligence/documentModels/prebuilt-read:analyze?api-version=${LAYOUT_API}${pages ? `&pages=${pages.join(',')}&features=ocrHighResolution` : ''}`, {
+    method: 'POST', headers: { ...await auth(), 'content-type': 'application/octet-stream' }, body: new Uint8Array(file.buffer as ArrayBuffer, file.byteOffset, file.length),
+  }), 'Document Intelligence read'), op = res.headers.get('operation-location')!;
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const body = (await (await ok(await fetch(op, { headers: await auth() }), 'Document Intelligence poll')).json()) as { status: string; analyzeResult?: WordPages };
+    if (body.status === 'failed') throw new Lasting('Document Intelligence could not read the picture');
+    if (body.status === 'succeeded') return wordsOf(body.analyzeResult!);
+  }
+  throw new Error('Document Intelligence did not finish reading the picture');
+}
+type WordPages = { pages: Array<{ pageNumber: number; words?: Array<{ content: string; polygon: number[] }> }> };
+export const wordsOf = (r: WordPages): PlacedWord[] => r.pages.flatMap((p) => (p.words ?? []).map((w) => ({ text: w.content, x: (w.polygon[0] + w.polygon[4]) / 2, y: (w.polygon[1] + w.polygon[5]) / 2, page: p.pageNumber })));
 
 // ---------- vision ----------
 

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { buildMapView, MAP_WIDGET_URI, subsurfaceMap, summarise, summariseSubsurface } from '../lib/map';
+import { type Below, buildMapView, MAP_WIDGET_URI, subsurfaceMap, summarise, summariseSubsurface } from '../lib/map';
 import { mapboxAccess } from '../lib/mapbox-token';
 import { mapsAccess } from '../lib/maps-token';
 import { InputError } from '../lib/usgs';
@@ -11,6 +11,7 @@ import { ENGINES, engineOf } from '../map/engines';
 import { actionStore } from '../lib/well-store';
 import { READ, type ToolEnv } from './env';
 import { libraryOf } from './library';
+import { nameKey } from '../core/component';
 
 // show_map and the widget that draws it (MCP Apps: a tool whose _meta.ui.resourceUri names a
 // ui:// resource of type text/html;profile=mcp-app). A host that supports MCP Apps (Microsoft 365
@@ -30,7 +31,9 @@ export const WIDGET_META = { ui: { prefersBorder: true, csp: { connectDomains: e
 
 const mapArgs = {
   title: z.string().describe('Map title, a few words.').optional(),
-  subsurface: z.boolean().describe('True for the wells in the company\'s subsurface files (well logs and reports) instead of the disposal wells. Other arguments except title are then ignored.').optional(),
+  subsurface: z.boolean().describe('True for what the company\'s subsurface files place (wells, survey lines, areas) instead of the disposal wells. Of the other arguments, only title, names and sections then count.').optional(),
+  names: z.string().describe('With subsurface: show only these wells, survey lines or areas, comma-separated, e.g. "GA-302-03, GA-302-10". Leave out to show all.').optional(),
+  sections: z.string().describe('With subsurface: seismic sections from reports to show where they were shot, and hung underground when their depth is known. "all", or evidence_ids of figures from search_subsurface, comma-separated.').optional(),
   latitude: z.number().describe('Centre latitude, decimal degrees.').optional(),
   longitude: z.number().describe('Centre longitude, decimal degrees (negative in the western hemisphere).').optional(),
   radius_km: z.number().describe('Radius in km, 1–100. Default 25.').optional(),
@@ -39,6 +42,19 @@ const mapArgs = {
   months: z.number().int().describe('How far back, 1–24 months. Default 12.').optional(),
   min_magnitude: z.number().describe('Smallest earthquake magnitude to show. Default 2.').optional(),
 };
+
+const list = (s?: string) => (s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+/** What the files place, cut down to what was asked for. A name or figure that isn't there is said, so nobody takes a gap for an answer. */
+async function below(env: ToolEnv, a: { names?: string; sections?: string }): Promise<Below> {
+  const lib = libraryOf(env), p = await lib.places(), names = list(a.names), ids = list(a.sections), all = ids.some((x) => x.toLowerCase() === 'all');
+  const want = new Set(names.map(nameKey)), is = (x: { name: string }) => !want.size || want.has(nameKey(x.name)), known = new Set([...p.placed, ...p.unplaced].map((x) => nameKey(x.name)));
+  let sections = ids.length ? await lib.sections() : []; const found = new Set(sections.map((s) => s.id));
+  sections = sections.filter((s) => (all ? !want.size || s.entities.some(is) : ids.includes(s.id)));
+  return {
+    placed: p.placed.filter(is), sections,
+    unplaced: [...p.unplaced.filter(is), ...names.filter((n) => !known.has(nameKey(n))).map((name) => ({ name, reason: 'no file the user can see names it' })), ...(all ? [] : ids.filter((x) => !found.has(x)).map((name) => ({ name, reason: 'it is not a seismic section the user can see' })))],
+  };
+}
 
 export function registerMap(server: McpServer, env: ToolEnv): void {
   const failed = (tool: string, err: unknown): CallToolResult => {
@@ -71,7 +87,7 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
     description:
       'Show the user an interactive map of wells and earthquakes, with a time scrubber. Use it whenever an answer is about where or when: ' +
       'wells near a place, earthquakes around a well, how injection changed over time. Give a point and radius, or well ids, or a focus well. ' +
-      'For wells in the subsurface files (well logs and reports), set subsurface to true. ' +
+      'For wells, survey lines and areas in the subsurface files (well logs and reports), set subsurface to true; add sections to show where seismic sections from reports run. ' +
       'Returns a short summary for you; the user sees the map. Read-only.',
     inputSchema: mapArgs,
     annotations: READ,
@@ -79,10 +95,9 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
   }, async (a) => {
     try {
       if (a.subsurface) {
-        const p = await libraryOf(env).places();
-        if (!p.placed.length) return { content: [{ type: 'text', text: `No map: none of the ${p.unplaced.length} wells has an established location. ${p.unplaced[0]?.reason ?? ''}` }], isError: true };
-        const view = subsurfaceMap(p.placed, p.unplaced.length, a.title, null);
-        return { content: [{ type: 'text', text: summariseSubsurface(view, p.unplaced) }], structuredContent: { kind: 'explore.map_ref', arguments: a, title: view.title, summary: view.summary } };
+        const { view, left } = subsurfaceMap(await below(env, a), a.title, null);
+        if (!view.bbox) return { content: [{ type: 'text', text: `No map: none of the ${left.length} ${a.names || a.sections ? 'places' : 'wells'} has an established location. ${left[0]?.reason ?? ''}` }], isError: true };
+        return { content: [{ type: 'text', text: summariseSubsurface(view, left) }], structuredContent: { kind: 'explore.map_ref', arguments: a, title: view.title, summary: view.summary } };
       }
       const view = await buildMapView(a, await actionStore().list(), { maps: null });
       env.log(`show_map ok: ${view.summary.wells} wells, ${view.summary.earthquakes} of ${view.summary.earthquakes_matching} quakes, ${JSON.stringify(view.bbox)}`);
@@ -118,11 +133,27 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
       } catch (err) {
         env.warn('no Mapbox token, so Leaflet draws the map', (err as Error).message);
       }
-      const places = a.subsurface ? await libraryOf(env).places() : null;
-      const view = places ? subsurfaceMap(places.placed, places.unplaced.length, a.title, maps) : await buildMapView(a, await actionStore().list(), { maps });
+      const view = a.subsurface ? subsurfaceMap(await below(env, a), a.title, maps).view : await buildMapView(a, await actionStore().list(), { maps });
       return { content: [{ type: 'text', text: `Map data: ${view.summary.wells} wells, ${view.summary.earthquakes} earthquakes.` }], structuredContent: { ...view, engine_access } as unknown as Record<string, unknown> };
     } catch (err) {
       return failed('map_data', err);
+    }
+  });
+
+  // map_picture: a section's picture, which the widget hangs underground. By itself, since each is about a megabyte.
+  server.registerTool('map_picture', {
+    title: 'Map picture (for the widget)',
+    description: 'For the map widget only: the picture of one figure in a file the user can see. Read-only.',
+    inputSchema: { doc_id: z.string(), figure: z.string() },
+    annotations: READ,
+    _meta: { ui: { resourceUri: MAP_WIDGET_URI, visibility: ['app'] } },
+  }, async (a) => {
+    try {
+      const png = await libraryOf(env).picture(a.doc_id, a.figure);
+      if (!png) throw new InputError('no such picture');
+      return { content: [{ type: 'image', mimeType: 'image/png', data: png.toString('base64') }] };
+    } catch (err) {
+      return failed('map_picture', err);
     }
   });
 }

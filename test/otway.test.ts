@@ -17,7 +17,7 @@ import profile from '../profiles/otway.json';
 const dir = process.env.OTWAY_DIR ?? '';
 test('Otway: 28 real logs and two composites', { skip: !existsSync(join(dir, 'las')) && 'OTWAY_DIR is not set' }, async (t) => {
   const make = () => {
-    const core: Core = { store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...profile, stewards: ['sue'] }), components: components(async (pdf) => JSON.parse(readFileSync(join(dir, 'readings', `${pdf}.json`), 'utf8'))) };
+    const core: Core = { store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...profile, stewards: ['sue'] }), components: components({ read: async (pdf) => JSON.parse(readFileSync(join(dir, 'readings', `${pdf}.json`), 'utf8')) }) };
     return { core, as: (id: string | null) => new Library(core, id ? { id, groups: [] } : null) };
   };
   const files = new Map<string, Buffer>(readdirSync(join(dir, 'las')).map((f) => [f, readFileSync(join(dir, 'las', f))]));

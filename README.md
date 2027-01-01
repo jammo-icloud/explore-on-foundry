@@ -207,11 +207,11 @@ Then upload `.deploy/copilot/explore-copilot.zip` in Teams (Apps > Manage your a
 | `search_earthquakes`, `get_earthquake` | USGS catalog search for the Permian Basin (M1.5 and up, two years), by point and radius or by box; one event by id. From a saved copy, fetched at most once every 25 hours |
 | `get_well`, `wells_near` (around an earthquake's id, or a point) | Mesquite Basin Operating's disposal wells (a fictional operator at 300 real RRC locations, `src/lib/wells.ts`) |
 | `reduce_injection_rate`, `increase_injection_rate`, `shut_in_well` | Actions that change a well, recorded in Table storage (`node scripts/wells.mjs log`, with `PRIVATE_STORAGE=false`) |
-| `show_map` (+ app-only `map_data`) | The interactive map of wells and earthquakes with a time scrubber |
+| `show_map` (+ app-only `map_data`, `map_picture`) | The interactive map: wells and earthquakes with a time scrubber, or survey lines and seismic sections from reports |
 | `list_documents`, `search_documents`, `get_document` | Imported documents: hybrid search with file, page and box citations; facts and their checks |
 | `search_subsurface`, `subsurface_wells` | Well logs and reports, each item with its place, depth, time and meaning, or why it has none |
 | `remove_shared_document` | Takes a shared file out of the store for everyone, with a reason that's logged; for a data steward or the person who shared it |
-| `import_documents`, `share_document`, `delete_document` | Imports PDF and LAS files from SharePoint or OneDrive links as the signed-in user, private until shared; at most 10 a request, read by a queue worker |
+| `import_documents`, `share_document`, `delete_document` | Imports PDF and LAS files from SharePoint or OneDrive links as the signed-in user, private until shared; at most 10 a request, read by a queue worker. A report is searchable first; its figures are then looked at in the background, one by one |
 | `create_report` | Writes a cited report from saved findings into the user's own OneDrive: Word, PDF, HTML, and a zip of Markdown with SVG figures |
 | `save_findings`, `list_findings`, `delete_findings` | The user's own findings with their sources, kept by topic between chats |
 | `review_data`, `approve_rule`, `undo_rule`, `load_status`, `load_store` | The data steward's work |

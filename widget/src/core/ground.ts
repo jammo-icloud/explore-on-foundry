@@ -27,7 +27,7 @@ export function ground(over: HTMLElement) {
       for (const m of [...block.levels].reverse()) {
         const p = m === block.depth_m ? foot : locate({ lon: corner.lon, lat: corner.lat, z: -m }); if (!p) continue;
         if (Math.abs(p.y - top.y) < APART || (!bottom && Math.abs(lowest - p.y) < APART)) continue;
-        label(p, `${m / 1000} km`, 'mark'); lowest = p.y; bottom = false;
+        label(p, `${Math.round(m / block.deeper / 100) / 10} km`, 'mark'); lowest = p.y; bottom = false;
       }
     },
   };

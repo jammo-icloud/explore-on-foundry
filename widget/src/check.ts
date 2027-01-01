@@ -2,7 +2,7 @@
 import make from '#engine';
 import { blockOf } from '../../src/map/block';
 import { Frames, type Mark } from '../../src/map/frame';
-import type { Scene, Thing } from '../../src/map/scene';
+import type { Picture, Position, Scene, Thing } from '../../src/map/scene';
 import type { Basemap } from './renderers/contract';
 
 const DAY = 86_400_000, out = document.getElementById('out')!, el = document.getElementById('map')!, lines: string[] = [];
@@ -10,17 +10,21 @@ const ok = (what: string, good: boolean, more = '') => { lines.push(`${good ? 'o
 const settle = (ms = 600) => new Promise((r) => setTimeout(r, ms));
 const well = (i: number): Thing => ({ id: `W${i}`, kind: 'well', label: `W${i}`, time: null, facts: { status: i % 3 ? 'injecting' : 'shut_in', rate_bbl_per_day: i * 400 }, at: { lon: -103.9 + (i % 10) * 0.08, lat: 31.2 + Math.floor(i / 10) * 0.06, height: null, ground_m: 900, z: 0, accuracy_m: i === 5 ? 300 : null, given_in: 'WGS84' }, path: i === 5 ? [0, 1000, 2500].map((d) => ({ lon: -103.5 + d / 5e5, lat: 31.2, height: { m: -d, from: 'ground' as const }, ground_m: 900, z: -d, accuracy_m: null, given_in: null })) : null });
 const quake = (i: number): Thing => ({ id: `q${i}`, kind: 'earthquake', label: `M${1 + (i % 4)}`, time: i * DAY, facts: { magnitude: 1 + (i % 4), depth_km: 3 + (i % 8), depth_set: i % 9 === 0 }, at: { lon: -103.88 + ((i * 37) % 80) / 100, lat: 31.22 + ((i * 53) % 55) / 100, height: { m: -1000 * (3 + (i % 8)), from: 'sea level' }, ground_m: 900, z: -1000 * (3 + (i % 8)) - 900, accuracy_m: null, given_in: null }, path: null });
-const scene: Scene = { level: 'ground', about: 'operations', title: '', subtitle: '', notes: [], things: [...Array.from({ length: 100 }, (_, i) => well(i)), ...Array.from({ length: 500 }, (_, i) => quake(i))], series: new Map(), charted: null, focus: 'W5', bounds: [-104, 31.1, -103, 31.9], period: [0, 500 * DAY], window: [0, 500 * DAY], drawn_from_magnitude: null };
+const on = (lon: number, lat: number, z = 0): Position => ({ lon, lat, height: null, ground_m: null, z, accuracy_m: null, given_in: null }), course = (a: [number, number], b: [number, number], z = 0) => Array.from({ length: 11 }, (_, i) => on(a[0] + (b[0] - a[0]) * i / 10, a[1] + (b[1] - a[1]) * i / 10, z));
+const plan = (id: string, kind: Thing['kind'], path: Position[], more: Partial<Thing> = {}): Thing => ({ id, kind, label: id, time: null, facts: {}, at: path[0], path, ...more }), shot: Picture = { doc_id: 'd', figure: 'f', plot: { x0: 0, y0: 0, x1: 1, y1: 1 } };
+const plans = [plan('L1', 'line', course([-103.95, 31.82], [-103.05, 31.88])), plan('S1', 'section', course([-103.8, 31.86], [-103.2, 31.86], -1000), { at: on(-103.5, 31.86, -1000), wall: { top: -1000, bottom: -9000, picture: shot } }), plan('A1', 'area', [...course([-103.9, 31.12], [-103.1, 31.12]), ...course([-103.1, 31.18], [-103.9, 31.18]), on(-103.9, 31.12)])];
+const scene: Scene = { deeper: 1, level: 'ground', about: 'operations', title: '', subtitle: '', notes: [], things: [...Array.from({ length: 100 }, (_, i) => well(i)), ...Array.from({ length: 500 }, (_, i) => quake(i))], series: new Map(), charted: null, focus: 'W5', bounds: [-104, 31.1, -103, 31.9], period: [0, 500 * DAY], window: [0, 500 * DAY], drawn_from_magnitude: null };
 const asked: number[] = [];
 const basemap: Basemap = { attribution: 'Test tiles', tile: async (z) => { asked.push(z); const c = new OffscreenCanvas(256, 256), g = c.getContext('2d')!; g.fillStyle = '#dfe7ee'; g.fillRect(0, 0, 256, 256); g.strokeRect(0, 0, 256, 256); return createImageBitmap(c); } };
 
 (async () => {
   const picks: Array<string | null> = [], problems: string[] = []; let moves = 0;
+  let asks = 0; const spots: Array<unknown> = [], picture = async () => { asks++; const c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = 200; c.height = 100; g.fillStyle = 'rgb(255,0,0)'; g.fillRect(0, 0, 100, 100); g.fillStyle = 'rgb(0,0,255)'; g.fillRect(100, 0, 100, 100); return c; };
   const r = make(), frames = new Frames(scene), all = frames.at({ from: 0, to: 500 * DAY });
-  await r.mount({ el, theme: 'light', basemap, token: import.meta.env.VITE_ENGINE_TOKEN ? async () => import.meta.env.VITE_ENGINE_TOKEN : null, onPick: (k) => picks.push(k), onMove: () => { moves++; }, onProblem: (m) => problems.push(m) });
+  await r.mount({ el, theme: 'light', basemap, token: import.meta.env.VITE_ENGINE_TOKEN ? async () => import.meta.env.VITE_ENGINE_TOKEN : null, picture, onPick: (k, where) => { picks.push(k); spots.push(where); }, onMove: () => { moves++; }, onProblem: (m) => problems.push(m) });
   r.block?.(blockOf(scene)); r.fit(scene.bounds!, 30); r.draw(all); await settle(1500);
   const seen = (ms: Mark[]) => ms.filter((m) => r.screen(m.key)).length;
-  ok('every kind has a shape', Boolean(r.symbols.well && r.symbols.earthquake));
+  ok('every kind has a shape', (['well', 'earthquake', 'line', 'section', 'area'] as const).every((k) => r.symbols[k]));
   ok('all 600 marks are in view after fit', seen(all) === 600, `${seen(all)}`);
   const b = r.bounds(); ok('bounds cover the box it was fitted to', Boolean(b && b[0] <= -104 && b[1] <= 31.1 && b[2] >= -103 && b[3] >= 31.9), JSON.stringify(b));
   const a = r.screen('well:W0')!, e = r.screen('well:W9')!, n = r.screen('well:W90')!;
@@ -39,6 +43,17 @@ const basemap: Basemap = { attribution: 'Test tiles', tile: async (z) => { asked
   const click = (x: number, y: number) => { const o = { bubbles: true, cancelable: true, view: window, clientX: box.left + x, clientY: box.top + y, button: 0, pointerId: 1, isPrimary: true, pointerType: 'mouse' }; for (const k of ['pointermove', 'pointerdown', 'pointerup']) target.dispatchEvent(new PointerEvent(k, { ...o, buttons: k === 'pointerdown' ? 1 : 0 })); for (const k of ['mousemove', 'mousedown', 'mouseup', 'click']) target.dispatchEvent(new MouseEvent(k, o)); };
   click(p.x, p.y); await settle(400); ok('a click on a mark picks it', picks.at(-1) === 'well:W99', JSON.stringify(picks));
   picks.length = 0; click(6, 250); await settle(400); ok('a click on empty map picks nothing', picks.length > 0 && picks.at(-1) === null, JSON.stringify(picks));
+  // Lines, areas and sections, by themselves.
+  const planned = new Frames({ ...scene, things: plans }), drawn = planned.at({ from: 0, to: 500 * DAY }), ask = (lon: number, lat: number, z = 0) => r.locate({ lon, lat, z })!;
+  r.draw(drawn); await settle(600);
+  ok('a line, a section and an area are all drawn', drawn.length === 3 && drawn.every((m) => r.screen(m.key)));
+  const pickAt = async (q: { x: number; y: number }) => { picks.length = 0; click(q.x, q.y); await settle(300); return picks.at(-1); };
+  ok('a click halfway along a line picks it, and says where', await pickAt(ask(-103.14, 31.874)) === 'line:L1' && Boolean(spots.at(-1)), JSON.stringify(picks));
+  ok('a click on an area\'s edge picks it', await pickAt(ask(-103.5, 31.12)) === 'area:A1', JSON.stringify(picks)); ok('a click inside an area does not', await pickAt(ask(-103.5, 31.15)) === null, JSON.stringify(picks));
+  if (r.deep) {
+    ok('a section\'s picture was asked for once', asks === 1, String(asks)); ok('a click on a hanging section picks it', await pickAt(ask(-103.6, 31.86, -5000)) === 'section:S1', JSON.stringify(picks));
+  } else ok('a click on a section picks it, over its line', await pickAt(ask(-103.6, 31.86)) === 'section:S1', JSON.stringify(picks));
+  r.draw(few.filter((m) => m.kind === 'well')); await settle(200);
   const was = moves; r.fit([-103.7, 31.3, -103.4, 31.6], 10); await settle(); ok('moving the view is reported', moves > was);
   r.theme('dark'); await settle(300); ok('the theme can change', true);
   el.style.width = '500px'; r.resize(); await settle(300); const s = r.screen('well:W34'); ok('positions follow a resize', !s || s.x <= 500);

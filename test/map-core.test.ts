@@ -7,8 +7,8 @@ import { groundAt, heightIn } from '../src/lib/ground';
 import type { MapView } from '../src/lib/map';
 import { ENGINES, engineOf } from '../src/map/engines';
 import { blockOf } from '../src/map/block';
-import { changes, Frames, popup, windowStats } from '../src/map/frame';
-import { sceneOf } from '../src/map/scene';
+import { changes, Frames, nearestMark, popup, windowStats } from '../src/map/frame';
+import { deepened, sceneOf } from '../src/map/scene';
 import { quakeSize, wellSize } from '../src/map/style';
 import { DAY, Timeline, WEEK } from '../src/map/timeline';
 
@@ -55,6 +55,28 @@ test('the block of ground holds everything, in round numbers, and is not drawn w
   const g = blockOf(deep(6.0999, { ground_m: 1000 }))!; assert.deepEqual([g.top, g.depth_m, g.levels], ['Ground', 8000, [2000, 4000, 6000, 8000]]);
   assert.ok(g.grid.lons.every((x) => x >= -104 && x <= -103) && g.grid.lats.length === 5); assert.equal(blockOf(deep(null)), null);
   const far = deep(6); far.things[0].at.lon = -105; assert.equal(blockOf(far)!.box[0], -105, 'it reaches a place outside the box asked for');
+});
+
+test('lines, areas and sections: one scene, drawn deeper than life, and named as they are', () => {
+  const source = 'R.pdf, page 23, Figure 9', plan: MapView = { ...view, about: 'subsurface', bbox: [160, -29, 163, -26], series: [], focus: null, summary: { ...view.summary, wells: 1, earthquakes: 0 }, features: [{ id: 'D', kind: 'well', label: 'DSDP 208', geometry: { type: 'Point', coordinates: [161.2, -26.1] }, properties: { source_crs: 'WGS84', location_status: 'inferred', basis: 'b', source: 'R.pdf, page 8' } }], shapes: [
+    { id: 'L', kind: 'line', label: 'GA-302-03', points: [[160, -28], [163, -27]], properties: { source_crs: 'WGS84', location_status: 'inferred', basis: 'approved', source: 'R.pdf, page 11', length_km: 314.2, first_shot: 1001, last_shot: 9387 } },
+    { id: 'S', kind: 'section', label: 'GA-302-03, Figure 9', points: [[160, -28], [163, -27]], properties: { line: 'GA-302-03', length_km: 314.9, first_shot: 981, last_shot: 9385, within_km: 3.7, axis: 'depth', top: 1000, bottom: 8000, unit: 'm', doubts: null, source }, wall: { top_m: 1000, bottom_m: 8000, picture: { doc_id: 'd', figure: '23.2', plot: { x0: 0, y0: 0, x1: 1, y1: 1 } } } },
+    { id: 'A', kind: 'area', label: 'Area', points: [[160, -29], [163, -29], [163, -26], [160, -29]], properties: { source_crs: 'UTM', location_status: 'stated', basis: 'b', source: 'R.pdf, page 40' } },
+  ] };
+  const scene = sceneOf(plan), [d, l, s, a] = scene.things, w = { from: 0, to: 9e15 }, b = blockOf(scene)!;
+  assert.deepEqual([scene.deeper, scene.level, scene.subtitle], [5, 'sea level', '1 well, 1 survey line, 1 section and 1 area with an established location']);
+  assert.deepEqual([s.wall!.top, s.wall!.bottom, s.at.z, l.at.z], [-5000, -40_000, -40_000, 0]); assert.ok(l.path!.length > 6, 'cut up, to follow the curve of the earth');
+  assert.equal(b.facing, 0); assert.deepEqual([b.depth_m, b.deeper, b.levels], [40_000, 5, [10_000, 20_000, 30_000, 40_000]], 'as drawn; the ruler divides by 5');
+  const south = blockOf(sceneOf({ ...plan, shapes: [...plan.shapes!, { ...plan.shapes![1], id: 'S2', points: [[161.5, -28], [161.6, -26]] }] }))!; assert.ok(Math.abs(south.facing) >= 20, 'turned, so that a section running north isn\'t seen edge on');
+  const real = deepened(scene, 1); assert.deepEqual([real.things[2].wall!.bottom, blockOf(real)!.depth_m, deepened(real, 5).things[2].wall!.bottom], [-8000, 8000, -40_000]);
+  const marks = new Frames(scene).at(w); assert.deepEqual(marks.map((m) => [m.kind, m.tone, m.size > 0, m.label]), [['well', 'well', true, 'DSDP 208'], ['line', 'survey', true, 'GA-302-03'], ['section', 'survey', false, null], ['area', 'idle', false, 'Area']]);
+  assert.deepEqual(popup(scene, l, w).lines, ['Survey line, 314.2 km, shots 1001 to 9387', 'inferred: approved', 'Source: R.pdf, page 11']);
+  assert.deepEqual(popup(scene, s, w).lines, ['Interpreted section, 314.9 km of GA-302-03, shots 981 to 9385', '1 km to 8 km below sea level', 'Placed from the numbers read along its top, to within 3.7 km', `Source: ${source}`]);
+  assert.match(popup(scene, { ...s, facts: { ...s.facts, unit: 's', top: 1, bottom: 9, doubts: 'x' } }, w).lines.join('|'), /two-way travel time, so its depth is not known[|].*[|]Doubt: x/);
+  assert.match(popup(scene, d, w).lines.at(-1)!, /page 8$/); assert.match(popup(scene, a, w).lines[0], /^Area \(from UTM\)$/);
+  const flat = (p: { lon: number; lat: number }) => ({ x: p.lon * 100, y: -p.lat * 100 }), hit = (lon: number, lat: number, m = marks) => nearestMark(m, flat, flat({ lon, lat }), 3);
+  const half = l.path![l.path!.length >> 1]; assert.equal(hit(half.lon, half.lat), 'section:S', 'a section before its line'); assert.equal(hit(half.lon, half.lat, marks.filter((m) => m.kind !== 'section')), 'line:L');
+  assert.equal(hit(161.2, -26.1), 'well:D'); assert.equal(hit(161.5, -29), 'area:A'); assert.equal(hit(162, -28.4), null, 'the inside of an area is not a target');
 });
 
 test('the ground grid is read between its points, and says nothing outside them', () => {

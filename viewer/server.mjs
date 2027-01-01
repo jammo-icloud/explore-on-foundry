@@ -76,7 +76,7 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/tool') {
       // The widget's tools/call, proxied. Only the app-only map tool; the agent's tools stay the agent's.
       const { name, arguments: args } = await readBody(req);
-      if (name !== 'map_data') return json(res, 200, { error: { code: -32601, message: `this host lets the widget call map_data only, not ${name}` } });
+      if (name !== 'map_data' && name !== 'map_picture') return json(res, 200, { error: { code: -32601, message: `this host lets the widget call map_data and map_picture only, not ${name}` } });
       const m = await mcpClient();
       return json(res, 200, { via: m.via, ...(await m.call('tools/call', { name, arguments: args ?? {} })) });
     }

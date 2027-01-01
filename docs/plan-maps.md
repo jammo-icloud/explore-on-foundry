@@ -44,6 +44,14 @@ An engine that draws depth (`deep: true`) shows where the ground is, so wells an
 - **No block when nothing has a depth.** If the map had to use sea level, the ruler says "Sea level" and not "Ground".
 - **Cesium only, for now.** Mapbox's own layers can't draw below ground, so it stays flat, like Leaflet.
 
+## Lines, areas and sections
+
+- **The scene holds them, as it does wells:** a survey line, an area, and a section, which is a report's picture with the line it runs along and its top and bottom depths.
+- **Every engine draws the flat parts.** Cesium also hangs the section's picture underground. The others show where it runs.
+- **Pictures come separately,** through the app-only tool `map_picture`, so the map's own data stays small. A map hangs at most 12.
+- **Depth is exaggerated for wide areas.** The scene works out how much, the map says it, and a button shows true depth.
+- **The block says which way to look first,** so that no section is seen edge on.
+
 ## Positions
 
 - **Converted once, on the server** (`src/core/geo.ts`), before a scene exists. A renderer sees longitude, latitude and height, never another system.

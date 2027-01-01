@@ -220,6 +220,8 @@ The map tool already sends neutral data; only the page that draws it is tied to 
 
 ## Data for the proof
 
+**Added 2026-12-31:** Capel and Faust, a frontier basin with one drill hole, tests varied reports, figures and seismic. Plan: [plan-capel-faust.md](plan-capel-faust.md). Otway stays as the well-log set.
+
 **Two "companies", one build, two separate installs.** If the second needs code changes in the core, the design has failed. The second can run for a day and be removed.
 
 | | Texas company | Australian company |

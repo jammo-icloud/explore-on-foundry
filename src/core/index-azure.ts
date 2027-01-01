@@ -31,7 +31,7 @@ export class AzureIndex implements SearchIndex {
   private async send(value: object[]) { for (let i = 0; i < value.length; i += 500) await this.call('POST', `/indexes/${this.name}/docs/index`, { value: value.slice(i, i + 500) }); }
 
   async put(doc: DocRecord, evidence: Evidence[]) {
-    const vectors = await this.embed(evidence.map((e) => `${e.about?.name ?? 'No single well'}. ${doc.type}. ${doc.source_name}. ${e.section || 'no section'}. ${e.text}`));
+    const vectors = await this.embed(evidence.map((e) => `${e.about?.name ?? (e.entities.length && e.figure ? e.entities.map((x) => x.name).slice(0, 8).join(', ') : 'No single well')}. ${doc.type}. ${doc.source_name}. ${e.section || 'no section'}. ${e.text}`));
     const keep = new Set(evidence.map((e) => e.id));
     await this.send((await this.ids(doc.doc_id)).filter((id) => !keep.has(id)).map((id) => ({ '@search.action': 'delete', id })));
     await this.send(evidence.map((e, i) => ({

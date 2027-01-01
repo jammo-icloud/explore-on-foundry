@@ -40,7 +40,7 @@ import { svg } from '../src/report/svg';
 
 const ANN = { id: 'ann', groups: [] }, BOB = { id: 'bob', groups: [] };
 const las = (name: string) => Buffer.from(`~Version\nVERS . 2.0 :\nWRAP . NO :\n~Well\nNULL . -9999 :\nWELL . ${name} :\nLATI . 38.5 S :\nLONG . 141.7 E :\nEREF . 29 m :\nDREF . MSL :\n~Curve\nDEPT .m : Depth\nGR .gAPI : Gamma Ray\nQQ7 .v/v : Mystery\n~A\n100 50 1\n101 70.25 2\n102 -9999 3\n103 61 4\n`);
-const install = (): Core => ({ store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse(otway), components: components(async () => { throw new Error('no PDF reader here'); }) });
+const install = (): Core => ({ store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse(otway), components: components({ read: async () => { throw new Error('no PDF reader here'); } }) });
 const PERMIT = { doc_id: 'p'.repeat(20), sha256: 'x', source_name: 'permit, 14721.pdf', source_url: 'https://contoso.sharepoint.com/p.pdf', pages: 1, form: 'W-14', well_id: 'SWD-067', api_no: '1', uic_no: '2', location: { type: 'Point', coordinates: [-103.9, 31.8] }, wells_mentioned: [], passages: 1, imported_at: '', reader: '', access: privateTo('ann'),
   facts: [['injection_top_ft', 4800, 4800], ['injection_bottom_ft', 5850, 5850], ['max_pressure_psi', 2400, 2500]].map(([name, value, regulator]) => ({ name, value, unit: 'ft', regulator, quote: '', status: value === regulator ? 'verified' : 'mismatch', box: { page: 1, x0: 0, y0: 0, x1: 1, y1: 1 } })) } as unknown as DocumentRecord;
 const TEXT = 'Injection interval 4800 to 5850 feet. Maximum surface injection pressure 2400 PSIG <script>alert(1)</script> [x](javascript:alert(1)).';
