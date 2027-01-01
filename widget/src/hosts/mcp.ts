@@ -15,7 +15,12 @@ export function mcpHost(page: Page) {
   };
   const show = (v: MapView, args: Record<string, unknown> | null) => page.show(sceneOf(v),
     v.maps && azureBasemap(v.maps, async () => (args ? (await load(args)).maps : null)),
-    v.engine_access ? renewing(v.engine_access, async () => (args ? (await load(args)).engine_access ?? null : null)) : null);
+    v.engine_access ? renewing(v.engine_access, async () => (args ? (await load(args)).engine_access ?? null : null)) : null, undefined,
+    async (p) => {
+      const r: any = await app.callServerTool({ name: 'map_picture', arguments: { doc_id: p.doc_id, figure: p.figure } }), img = r?.content?.find((c: any) => c.type === 'image');
+      if (r?.isError || !img) throw new Error(r?.content?.[0]?.text ?? 'no picture');
+      return createImageBitmap(new Blob([Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+    });
   app.ontoolinput = (p: any) => { given = p?.arguments ?? null; };
   app.ontoolresult = async (r: any) => {
     if (r?.isError) return page.say(`Map not shown: ${r?.content?.[0]?.text ?? 'error'}`);

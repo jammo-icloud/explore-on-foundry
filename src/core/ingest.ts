@@ -42,7 +42,7 @@ export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown 
 
   // Read. A saved reading is used again only for this same record.
   let reading = opts.reading ?? await core.store.getReading(id, component.reader);
-  if (!reading) reading = await component.read(f.bytes);
+  if (!reading) reading = await component.read(f.bytes, (name, png) => core.store.putPicture(id, name, png));
   await core.store.putReading(id, component.reader, reading);
 
   // Standardize

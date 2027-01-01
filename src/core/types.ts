@@ -50,7 +50,38 @@ export interface Evidence {
   /** The entity whose place and time this takes, when it is about exactly one. */
   about: EntityRef | null;
   depth: { top: number; bottom: number; unit: 'm' | 'ft'; reference: 'MD' | 'TVD' | 'TVDSS' } | null;
+  /** A picture in the file, with what it says. Left out for everything else. */
+  figure?: Figure;
   measure: { mnemonic: string; description: string; unit: string | null; count: number; min: number; max: number; mean: number } | null;
+}
+
+export type FigureKind = 'seismic_section' | 'map' | 'chart' | 'diagram' | 'well_log' | 'table_image' | 'photo' | 'other';
+export interface Figure {
+  /** The reader's id. Its picture is kept under this name. */
+  id: string;
+  label: string | null;          // 'Figure 8'
+  caption: string | null;
+  /** What it is, from a model that looked at it. Null: nobody has looked yet. */
+  kind: FigureKind | null;
+  /** The scale of a section that has one clear plot, read from the figure itself. */
+  section: SectionScale | null;
+  /** Why there is no scale, for a section. */
+  no_scale: string | null;
+  /** Where the figure contradicts itself. A person should look. */
+  doubts: string[];
+}
+/** What turns a picture into a place: the line, the shot numbers read along it, and its vertical axis. resolve.ts works out the rest. */
+export interface SectionScale {
+  line: EntityRef;
+  /** Shot numbers printed at its ticks, as a text reader read them, and where: 0 is the left side of the plot, 1 the right. Some are misread. */
+  shots: Array<{ at: number; shot: number }>;
+  /** From one tick to the next, on the same scale. Null when they aren't even. */
+  tick: number | null;
+  /** How long the caption says it is. It must agree with its shots (resolve.ts). */
+  length_km: number | null;
+  axis: 'depth' | 'two-way time'; unit: 'm' | 's'; top: number; bottom: number;
+  /** The plot inside the picture, as fractions of its width and height. */
+  plot: { x0: number; y0: number; x1: number; y1: number };
 }
 
 export interface DocRecord {
@@ -71,19 +102,27 @@ export interface DocRecord {
 
 // ---------- the interfaces, as returned ----------
 
+export type Shape = { type: 'Point'; coordinates: [number, number] } | { type: 'LineString'; coordinates: Array<[number, number]> } | { type: 'Polygon'; coordinates: Array<Array<[number, number]>> };
 export interface Spatial {
-  shape: { type: 'Point'; coordinates: [number, number] };
-  as_ingested: { latitude: string; longitude: string; crs: string | null };
+  shape: Shape;
+  as_ingested: { latitude: string; longitude: string; crs: string | null }; // for a grid, its northing and easting
   crs: string;
+  /** One point to go to: the place itself, where a line's first shot is, or the middle of an area. */
   wgs84: [number, number];
+  /** For a survey line: its shots from the first end to the last, or for a section those at its left and right sides, and its length in km, worked out and checked against what the source says. */
+  shots?: { first: number; last: number };
+  length_km?: number;
+  /** For a section: how far along its line it may be off, from how well its shot numbers could be read. */
+  within_km?: number;
   accuracy_m: number;
   status: Status;
   basis: string;
   source: { doc_id: string; locator: Locator };
 }
+/** Two-way time is a reference of its own. It is never turned into a depth here: that takes a named conversion. */
 export interface Vertical {
-  top: number; bottom: number; unit: 'm' | 'ft'; reference: 'MD' | 'TVD' | 'TVDSS';
-  measured_from: { elevation: number; unit: string; datum: string };
+  top: number; bottom: number; unit: 'm' | 'ft' | 's'; reference: 'MD' | 'TVD' | 'TVDSS' | 'TWT';
+  measured_from: { elevation: number; unit: string; datum: string } | null;
   status: Status;
 }
 export interface Temporal { start: string; end: string; precision: 'day' | 'range'; what: string; status: Status }
@@ -96,5 +135,6 @@ export interface Resolved {
   interfaces: InterfaceName[];
   /** Interfaces this type supports and did not pass, and why. */
   gaps: Array<{ interface: InterfaceName; reason: string }>;
+  figure: Figure | null;
   spatial: Spatial | null; vertical: Vertical | null; temporal: Temporal | null; measured: Measured | null;
 }

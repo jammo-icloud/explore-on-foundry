@@ -87,7 +87,7 @@ export interface AnalyzeResult {
   paragraphs?: Array<{ role?: string; content: string; boundingRegions?: Region[]; spans?: Span[] }>;
   /** Present when the analyze request asked for output=figures (the crops are fetched separately). */
   figures?: Array<{ id: string; boundingRegions?: Region[]; spans?: Span[]; elements?: string[]; caption?: { content: string; boundingRegions?: Region[] } }>;
-  tables?: Array<{ rowCount: number; columnCount: number; cells: Array<{ rowIndex: number; columnIndex: number; content: string; boundingRegions?: Region[] }>; boundingRegions?: Region[]; spans?: Span[] }>;
+  tables?: Array<{ caption?: { content: string }; rowCount: number; columnCount: number; cells: Array<{ rowIndex: number; columnIndex: number; content: string; boundingRegions?: Region[] }>; boundingRegions?: Region[]; spans?: Span[] }>;
 }
 
 const TARGET = 900;

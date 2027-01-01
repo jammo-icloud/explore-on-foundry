@@ -75,6 +75,24 @@ export async function figureImage(resultId: string, figureId: string, e = proces
   return Buffer.from(await res.arrayBuffer());
 }
 
+/** A word and its middle: pixels in a picture, inches on a page. */
+export interface PlacedWord { text: string; x: number; y: number; page: number }
+/** The words in a picture. Or, with `pages`, those on some pages of a PDF read at high resolution (charged as an extra). For print too small for the whole file's reading. */
+export async function readWords(file: Buffer, pages?: number[], e = process.env): Promise<PlacedWord[]> {
+  const auth = async () => ({ authorization: `Bearer ${await token(COG)}` }), res = await ok(await fetch(`${env('DOCINTEL_ENDPOINT', e)}/documentintelligence/documentModels/prebuilt-read:analyze?api-version=${LAYOUT_API}${pages ? `&pages=${pages.join(',')}&features=ocrHighResolution` : ''}`, {
+    method: 'POST', headers: { ...await auth(), 'content-type': 'application/json' }, body: JSON.stringify({ base64Source: file.toString('base64') }),
+  }), 'Document Intelligence read'), op = res.headers.get('operation-location')!;
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const body = (await (await ok(await fetch(op, { headers: await auth() }), 'Document Intelligence poll')).json()) as { status: string; analyzeResult?: WordPages };
+    if (body.status === 'failed') throw new Error('Document Intelligence could not read the picture');
+    if (body.status === 'succeeded') return wordsOf(body.analyzeResult!);
+  }
+  throw new Error('Document Intelligence did not finish reading the picture');
+}
+type WordPages = { pages: Array<{ pageNumber: number; words?: Array<{ content: string; polygon: number[] }> }> };
+export const wordsOf = (r: WordPages): PlacedWord[] => r.pages.flatMap((p) => (p.words ?? []).map((w) => ({ text: w.content, x: (w.polygon[0] + w.polygon[4]) / 2, y: (w.polygon[1] + w.polygon[5]) / 2, page: p.pageNumber })));
+
 // ---------- vision ----------
 
 /**

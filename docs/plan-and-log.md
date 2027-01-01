@@ -867,3 +867,22 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Found, not fixed:** "12 months" on the map starts at the first of a month (1 February here), so it can miss up to a month that the report covers.
 - **Checked:** 124 tests and 34 live checks pass, and the map was seen in Copilot. The report fix is tested but hasn't been seen in a live report.
 - **Not checked:** the HTML report, and clicking the link inside Word (its address was opened directly).
+
+### A basin without wells (2026-12-31)
+
+- **Decided by the user:** the Australian data comes next, and the map gets more investment. The map is evidence of the research, not the way into it.
+- **Measured:** the ingestion core has no disposal-well wording, but it assumes everything belongs to one well. The older tools and the agents' instructions are written for Texas disposal wells.
+- **Downloaded with the user's approval:** five Geoscience Australia Records on the Capel and Faust basins, 233 MB, CC BY 4.0 in its catalogue.
+- **Found:** both ends of all 23 survey lines, so a report's seismic picture can be hung underground where it was recorded. The 3D model's archive has horizon, fault and seafloor meshes, and a file for each seismic line (index read, files not opened).
+- **Also found:** country is stored with each file but never checked when someone reads it.
+- **Plan:** [plan-capel-faust.md](plan-capel-faust.md). Nothing is built.
+
+### Survey lines, figures and sections underground (2027-01-01)
+
+- **Asked for by the user:** steps 1 to 3 of [plan-capel-faust.md](plan-capel-faust.md). Results and limits are there.
+- **Places can be lines and areas,** in the core, the map and search. Figures are evidence of their own, with a picture, a kind and the lines they show.
+- **A section is placed only when its shot numbers agree with its line,** and the map says to within how many km. Otherwise it stays off, with the reason.
+- **Depth is drawn 5 times deeper by default** (10 for the whole basin). The map says so, and a button shows true depth.
+- **The 3D view turns when it opens,** so that no section is seen edge on.
+- **Checked:** 131 tests pass, none skipped. `/check.html` passes in Cesium, Leaflet and Mapbox (real token). One Cesium run failed two checks (a click and the background map), then it passed three times in a row. The cause wasn't found; a hidden browser tab is the likely one.
+- **Not done:** not deployed, and not seen in Copilot. The datum for Table 2 was assumed to be WGS 84 for testing only; the steward decides.

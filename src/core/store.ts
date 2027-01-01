@@ -20,6 +20,9 @@ export interface CoreStore {
   getOriginal(docId: string): Promise<Buffer | null>;
   putReading(docId: string, reader: string, reading: unknown): Promise<void>;
   getReading(docId: string, reader: string): Promise<unknown | null>;
+  /** Pictures from the file, by the name its evidence gives them. */
+  putPicture(docId: string, name: string, png: Buffer): Promise<void>;
+  getPicture(docId: string, name: string): Promise<Buffer | null>;
   /** Replaces everything this file said. The document record is saved last, by the caller: it is the commit. */
   putParts(docId: string, parts: Parts): Promise<void>;
   getParts(docId: string): Promise<Parts | null>;
@@ -48,10 +51,12 @@ export interface SearchIndex {
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export class MemoryStore implements CoreStore {
-  originals = new Map<string, Buffer>(); readings = new Map<string, unknown>(); parts = new Map<string, Parts>(); docs = new Map<string, DocRecord>();
+  originals = new Map<string, Buffer>(); pictures = new Map<string, Buffer>(); readings = new Map<string, unknown>(); parts = new Map<string, Parts>(); docs = new Map<string, DocRecord>();
   approved: ApprovedRule[] = []; events: Event[] = []; marks = new Map<string, Mark>();
   async putOriginal(id: string, b: Buffer) { if (!this.originals.has(id)) this.originals.set(id, b); }
   async getOriginal(id: string) { return this.originals.get(id) ?? null; }
+  async putPicture(id: string, name: string, b: Buffer) { this.pictures.set(`${id}/${name}`, b); }
+  async getPicture(id: string, name: string) { return this.pictures.get(`${id}/${name}`) ?? null; }
   async putReading(id: string, reader: string, r: unknown) { const k = `${id}/${reader}`; if (!this.readings.has(k)) this.readings.set(k, r); }
   async getReading(id: string, reader: string) { return this.readings.get(`${id}/${reader}`) ?? null; }
   async putParts(id: string, p: Parts) { this.parts.set(id, copy(p)); }
@@ -59,7 +64,7 @@ export class MemoryStore implements CoreStore {
   async putDoc(d: DocRecord) { this.docs.set(d.doc_id, copy(d)); }
   async getDoc(id: string) { const d = this.docs.get(id); return d ? copy(d) : null; }
   async listDocs() { return [...this.docs.values()].map(copy).sort((a, b) => a.doc_id.localeCompare(b.doc_id)); }
-  async remove(id: string) { this.docs.delete(id); this.parts.delete(id); this.originals.delete(id); for (const k of [...this.readings.keys()]) if (k.startsWith(`${id}/`)) this.readings.delete(k); }
+  async remove(id: string) { this.docs.delete(id); this.parts.delete(id); this.originals.delete(id); for (const m of [this.readings, this.pictures]) for (const k of [...m.keys()]) if (k.startsWith(`${id}/`)) m.delete(k); }
   async rules() { return copy(this.approved); }
   async addRule(expected: number, rule: Rule, by: string, reason: string) {
     if (this.approved.length !== expected) throw new Error('the profile changed while you were deciding; look again');

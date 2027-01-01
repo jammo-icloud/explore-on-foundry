@@ -15,7 +15,8 @@ export interface Component<R = unknown> {
   /** Each type of evidence it makes, and the interfaces that type can support. */
   types: Record<string, ReadonlyArray<InterfaceName>>;
   accepts(name: string): boolean;
-  read(bytes: Buffer): Promise<R>;
+  /** `keep` stores a picture from the file under a name its evidence uses. */
+  read(bytes: Buffer, keep?: (name: string, png: Buffer) => Promise<void>): Promise<R>;
   /** Pure: the same reading and profile always give the same records. */
   standardize(reading: R, ctx: StandardizeContext): Standardized;
 }

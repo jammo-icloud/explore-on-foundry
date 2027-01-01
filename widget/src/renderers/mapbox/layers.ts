@@ -2,10 +2,10 @@
 import type { ExpressionSpecification, LayerSpecification } from 'mapbox-gl';
 import type { Mark } from '../../../../src/map/frame';
 import type { Box4 } from '../../../../src/map/scene';
-import { EDGE, OPACITY, TONES, type SymbolBook, type Theme, type Tone } from '../../../../src/map/style';
+import { EDGE, OPACITY, PLANS, STROKES, TONES, type SymbolBook, type Theme, type Tone } from '../../../../src/map/style';
 
 /** As Leaflet draws them: a disc shows how much a well takes, and a burst differs from it in shape as well as colour. */
-export const BOOK: SymbolBook = { well: { shape: 'circle' }, earthquake: { shape: 'icon', icon: 'burst' } };
+export const BOOK: SymbolBook = { well: { shape: 'circle' }, earthquake: { shape: 'icon', icon: 'burst' }, ...PLANS };
 export const MARKS = 'explore-marks', UNDER = 'explore-under';
 
 /** An icon's image: one for each look and size, so its line stays sharp. */
@@ -30,23 +30,25 @@ export function under(m: Mark, zoom: number): GeoJSON.Feature[] {
     out.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties });
   }
   if (m.path && m.path.length > 1) {
-    const line = m.path.map((p) => [p.lon, p.lat]);
-    out.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties }, { type: 'Feature', geometry: { type: 'Point', coordinates: line.at(-1)! }, properties });
+    const line = m.path.map((p) => [p.lon, p.lat]), look = STROKES[m.kind], width = look.width + (m.focus ? 1 : 0);
+    if (look.fill) out.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [line] }, properties: { ...properties, fill: look.fill } });
+    out.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: { ...properties, width, alpha: look.alpha, casing: look.casing ? width + 2 : 0 } });
+    if (look.end) out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: line.at(-1)! }, properties });
   }
   return out;
 }
 
-const byTone = <T extends string | number>(of: Record<Tone, T>): ExpressionSpecification => ['match', ['get', 'tone'], 'well', of.well, 'quake', of.quake, of.idle];
+const byTone = <T extends string | number>(of: Record<Tone, T>): ExpressionSpecification => ['match', ['get', 'tone'], 'well', of.well, 'quake', of.quake, 'survey', of.survey, of.idle];
 const byFocus = <T extends string | number>(yes: T, no: T): ExpressionSpecification => ['case', ['get', 'focus'], yes, no];
 
 export function layers(t: Theme): LayerSpecification[] {
   const tone = byTone(TONES[t]), edge = byFocus(EDGE[t].focus, EDGE[t].plain), round = { 'line-cap': 'round', 'line-join': 'round' } as const;
   const only = (type: string): ExpressionSpecification => ['==', ['geometry-type'], type];
   return [
-    { id: 'explore-ring', type: 'fill', source: UNDER, filter: only('Polygon'), paint: { 'fill-color': tone, 'fill-opacity': 0.12 } },
-    { id: 'explore-ring-edge', type: 'line', source: UNDER, filter: only('Polygon'), paint: { 'line-color': tone, 'line-width': 1.5, 'line-dasharray': [3, 2] } },
-    { id: 'explore-path-edge', type: 'line', source: UNDER, filter: only('LineString'), layout: round, paint: { 'line-color': edge, 'line-width': byFocus(5, 4) } },
-    { id: 'explore-path', type: 'line', source: UNDER, filter: only('LineString'), layout: round, paint: { 'line-color': tone, 'line-width': byFocus(3, 2) } },
+    { id: 'explore-ring', type: 'fill', source: UNDER, filter: only('Polygon'), paint: { 'fill-color': tone, 'fill-opacity': ['coalesce', ['get', 'fill'], 0.12] } },
+    { id: 'explore-ring-edge', type: 'line', source: UNDER, filter: ['all', only('Polygon'), ['!', ['has', 'fill']]], paint: { 'line-color': tone, 'line-width': 1.5, 'line-dasharray': [3, 2] } },
+    { id: 'explore-path-edge', type: 'line', source: UNDER, filter: ['all', only('LineString'), ['>', ['get', 'casing'], 0]], layout: round, paint: { 'line-color': edge, 'line-width': ['get', 'casing'] } },
+    { id: 'explore-path', type: 'line', source: UNDER, filter: only('LineString'), layout: round, paint: { 'line-color': tone, 'line-width': ['get', 'width'], 'line-opacity': ['get', 'alpha'] } },
     { id: 'explore-path-end', type: 'circle', source: UNDER, filter: only('Point'), paint: { 'circle-radius': byFocus(3, 2), 'circle-color': tone, 'circle-stroke-color': edge, 'circle-stroke-width': 1 } },
     { id: 'explore-discs', type: 'circle', source: MARKS, filter: ['!', ['has', 'icon']], layout: { 'circle-sort-key': ['get', 'over'] }, paint: { 'circle-radius': ['get', 'size'], 'circle-color': tone, 'circle-opacity': byTone(OPACITY), 'circle-stroke-color': edge, 'circle-stroke-width': byFocus(3, 1) } },
     { id: 'explore-icons', type: 'symbol', source: MARKS, filter: ['has', 'icon'], layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0, 'symbol-sort-key': ['get', 'over'] } },

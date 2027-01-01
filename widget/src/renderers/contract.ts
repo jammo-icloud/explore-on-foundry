@@ -7,7 +7,7 @@
  */
 import type { Block } from '../../../src/map/block';
 import type { Mark } from '../../../src/map/frame';
-import type { Box4 } from '../../../src/map/scene';
+import type { Box4, Picture } from '../../../src/map/scene';
 import type { SymbolBook, Theme } from '../../../src/map/style';
 
 /** The background map, from the core: it signs the requests, renews the token and remembers recent tiles. */
@@ -22,8 +22,10 @@ export interface Stage {
   basemap: Basemap | null;
   /** This engine's own access token. The core keeps and renews it, so ask each time. Null: none is set up. */
   token: (() => Promise<string>) | null;
-  /** The user clicked a mark, or empty map. */
-  onPick(key: string | null): void;
+  /** A section's picture, cut to its plot. Kept by the page, so ask as often as you like. Rejects when it can't be had. */
+  picture(p: Picture): Promise<HTMLCanvasElement>;
+  /** The user clicked a mark, or empty map. `where`: the place on the ground under the click, since a line is long and its popup belongs where it was clicked. */
+  onPick(key: string | null, where?: Spot): void;
   /** The view moved, so anything tied to a mark has to be placed again. */
   onMove(): void;
   onProblem(message: string): void;
@@ -40,15 +42,19 @@ export interface Renderer {
   /** 'own': it brings its own background map and must not use the shared one, whose terms may tie it to its maker's maps. Left out: 'shared'. */
   readonly background?: 'shared' | 'own';
   mount(stage: Stage): Promise<void>;
-  /** Everything on the map now. Called for each step of the scrubber: use changes() and touch only what changed. */
+  /**
+   * Everything on the map now. A mark's `path` is drawn as STROKES says. One with a `wall` also hangs its picture, in an
+   * engine with `deep`: from `wall.top` to `wall.bottom` along the path, its left side at the path's start, and clickable. Called for
+   * each step of the scrubber: use changes() and touch only what changed.
+   */
   draw(marks: Mark[]): void;
   /**
    * For an engine with `deep`: draw this block of ground, its top with the grid and a firm edge, and its sides with a line
    * at each level. Null takes it away. Called before fit(). It must not be clickable, or it hides the marks behind it.
    */
   block?(b: Block | null): void;
-  /** For an engine with `deep`: where any place is on screen, even outside the view. Null only when it is behind the camera. The page draws the ruler with it. */
-  locate?: Locate;
+  /** Where any place is on screen, even outside the view. Null only when it is behind the camera. The page puts popups and the ruler with it. */
+  locate: Locate;
   theme(t: Theme): void;
   fit(bounds: Box4, padding: number): void;
   /** Where the user is looking, so a view survives a change of engine. */

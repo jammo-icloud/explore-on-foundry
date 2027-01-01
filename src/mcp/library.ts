@@ -31,9 +31,11 @@ async function checkName(env: ToolEnv, id: string, name: string): Promise<void> 
 
 /** What the model needs from an item, with what could not be established said plainly. */
 export const brief = (r: Resolved) => ({
-  cite: { doc_id: r.doc_id, source_name: r.source_name, at: r.locator }, type: r.type, wells: r.entities.map((e) => e.name), private_to_you: r.access.scope === 'private',
+  cite: { doc_id: r.doc_id, source_name: r.source_name, at: r.locator }, type: r.type, wells: r.entities.filter((e) => e.type === 'well').map((e) => e.name),
+  ...(r.entities.some((e) => e.type !== 'well') ? { also_names: r.entities.filter((e) => e.type !== 'well').slice(0, 12).map((e) => e.name) } : {}),
+  ...(r.figure ? { evidence_id: r.id, figure: { label: r.figure.label, kind: r.figure.kind ?? 'not described', doubts: r.figure.doubts, ...(r.figure.section ? { section_of: r.figure.section.line.name } : {}) } } : {}), private_to_you: r.access.scope === 'private',
   section: r.section, text: r.text.length > 700 ? `${r.text.slice(0, 700)}…` : r.text,
-  place: r.spatial && { latitude: r.spatial.wgs84[1], longitude: r.spatial.wgs84[0], source_crs: r.spatial.crs, status: r.spatial.status },
+  place: r.spatial && { latitude: r.spatial.wgs84[1], longitude: r.spatial.wgs84[0], source_crs: r.spatial.crs, status: r.spatial.status, ...(r.spatial.length_km !== undefined ? { ends: r.spatial.shape.type === 'LineString' ? r.spatial.shape.coordinates : undefined, length_km: r.spatial.length_km, shots: r.spatial.shots, within_km: r.spatial.within_km } : {}) },
   depth: r.vertical, time: r.temporal, measured: r.measured, not_established: r.gaps.map((g) => `${g.interface}: ${g.reason}`),
 });
 
@@ -52,16 +54,18 @@ export function ruleFor(proposal: string, value: string): Rule {
 export function registerLibrary(server: McpServer, env: ToolEnv): void {
   server.registerTool('search_subsurface', {
     title: 'Search subsurface documents',
-    description: 'Search the company\'s subsurface files: well logs, curve by curve, and well reports. Returns the best matches with where each was found, its place, depth reference, time and meaning, and what could not be established. Never fill in what is listed as not established. Read-only.',
+    description: 'Search the company\'s subsurface files: well logs, curve by curve, and reports with their figures (seismic sections, maps, charts). What a figure shows is described by AI and marked so: cite the figure, not the description as the author\'s words. To show seismic sections on a map, pass their evidence_id to show_map. Returns the best matches with where each was found, its place, depth reference, time and meaning, and what could not be established. Never fill in what is listed as not established. Read-only.',
     inputSchema: {
       query: z.string().describe('What to look for, in plain words, e.g. "gamma ray in the Thylacine wells".'),
       well: z.string().describe('Only this well, by name, e.g. "Casino 4".').optional(),
+      line: z.string().describe('Only this survey line, by name, e.g. "GA-302-10". Not together with well. Search ranks by wording, not by depth or size: for sections across the deepest or thickest part, first search for where that is and which lines cross it, then search once per line.').optional(),
     },
     annotations: READ,
   }, (a) => run(env, 'search_subsurface', async () => {
     const query = a.query.trim();
     if (query.length < 3) throw new InputError('query is required');
-    const hits = await libraryOf(env).search(query, { top: 8, entity: a.well ? entityId({ type: 'well', key: nameKey(a.well), name: a.well }) : undefined });
+    if (a.well && a.line) throw new InputError('give a well or a line, not both');
+    const hits = await libraryOf(env).search(query, { top: 8, entity: a.well ? entityId({ type: 'well', key: nameKey(a.well), name: a.well }) : a.line ? entityId({ type: 'survey-line', key: nameKey(a.line), name: a.line }) : undefined });
     return { query, results: hits.map(brief) };
   }, 'failed'));
 
@@ -70,7 +74,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     description: 'Every well named in the subsurface files: those with an established location (WGS 84) and how it was established, and those without, each with the reason. Read-only.',
     inputSchema: {}, annotations: READ,
   }, () => run(env, 'subsurface_wells', async () => {
-    const p = await libraryOf(env).places();
+    const all = await libraryOf(env).places(), isWell = (x: { entity: string }) => x.entity.startsWith('well:'), p = { placed: all.placed.filter(isWell), unplaced: all.unplaced.filter(isWell) };
     return {
       placed: p.placed.length, unplaced: p.unplaced.length,
       wells: p.placed.slice(0, 100).map((w) => ({ name: w.name, latitude: w.wgs84[1], longitude: w.wgs84[0], source_crs: w.crs, status: w.status, basis: w.basis, doc_id: w.source.doc_id })),

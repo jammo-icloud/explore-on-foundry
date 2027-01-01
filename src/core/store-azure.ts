@@ -2,7 +2,7 @@
  * The core's store in the company's own storage account: Blob storage for files, readings and what each
  * file said; Tables for document records, approved rules and the audit log. No database.
  *
- *   core/<doc_id>/original, reading/<reader>.json, parts.json     tables: coredocs, corerules, coreevents, coremarks
+ *   core/<doc_id>/original, reading/<reader>.json, picture/<figure>.png, parts.json     tables: coredocs, corerules, coreevents, coremarks
  */
 import { randomUUID } from 'node:crypto';
 import type { ContainerClient } from '@azure/storage-blob';
@@ -37,6 +37,8 @@ export class AzureStore implements CoreStore {
 
   putOriginal(id: string, bytes: Buffer) { return this.put(`core/${id}/original`, bytes, true); }
   getOriginal(id: string) { return this.read(`core/${id}/original`); }
+  putPicture(id: string, name: string, b: Buffer) { return this.put(`core/${id}/picture/${safe(name)}.png`, b, false); }
+  getPicture(id: string, name: string) { return this.read(`core/${id}/picture/${safe(name)}.png`); }
   putReading(id: string, reader: string, r: unknown) { return this.put(`core/${id}/reading/${safe(reader)}.json`, Buffer.from(JSON.stringify(r)), true); }
   getReading(id: string, reader: string) { return this.json(`core/${id}/reading/${safe(reader)}.json`); }
   putParts(id: string, p: Parts) { return this.put(`core/${id}/parts.json`, Buffer.from(JSON.stringify(p)), false); }

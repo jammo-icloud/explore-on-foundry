@@ -3,13 +3,13 @@
  * hidden, how big it is and what it says can't differ between engines. A renderer only draws the marks. Pure.
  */
 import { depthText } from '../lib/depths';
-import type { Kind, Position, Scene, Series, Thing } from './scene';
-import { PLAIN_WELL, quakeSize, wellSize, type Tone } from './style';
+import type { Kind, Position, Scene, Series, Thing, Wall } from './scene';
+import { LINE_START, PLAIN_WELL, quakeSize, STROKES, wellSize, type Tone } from './style';
 import { DAY } from './timeline';
 
 export interface Mark {
-  key: string; kind: Kind; at: Position; path: Position[] | null;
-  size: number;            // radius, screen pixels
+  key: string; kind: Kind; at: Position; path: Position[] | null; wall?: Wall;
+  size: number;            // radius, screen pixels. 0: no dot, only its path
   tone: Tone; focus: boolean;
   /** Its depth wasn't measured. An engine that shows depth draws it hollow. */
   guess: boolean;
@@ -35,13 +35,14 @@ export class Frames {
   private kept = new Map<string, Mark>();
   constructor(readonly scene: Scene) {}
   at(w: Span): Mark[] {
-    const { scene } = this, out: Mark[] = [];
+    // A map of survey lines is read by their names, and so are the few wells on it. The page leaves out a name that has no room.
+    const { scene } = this, out: Mark[] = [], named = scene.things.some((t) => t.kind === 'line');
     for (const t of scene.things) {
       if (!shown(t, w)) continue;
-      const key = keyOf(t), size = t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
+      const key = keyOf(t), plan = t.kind === 'line' || t.kind === 'section' || t.kind === 'area', size = plan ? (t.kind === 'line' ? LINE_START : 0) : t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
       if (old && old.size === size) { out.push(old); continue; }
       const focus = t.id === scene.focus;
-      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, size, focus, guess: t.facts.depth_set === true, label: focus ? t.label : null, tone: t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
+      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, ...(t.wall ? { wall: t.wall } : {}), size, focus, guess: t.facts.depth_set === true, label: focus || t.kind === 'line' || t.kind === 'area' || (named && t.kind === 'well') ? t.label : null, tone: plan ? (t.kind === 'area' ? 'idle' : 'survey') : t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
       this.kept.set(key, m); out.push(m);
     }
     return out;
@@ -61,10 +62,46 @@ export function windowStats(scene: Scene, w: Span): string {
   return `${q.length} earthquake${q.length === 1 ? '' : 's'}${from == null ? '' : ` ≥ M${from}`} in window${top ? ` · largest ${top.label.split(' ')[0]} on ${new Date(top.time!).toISOString().slice(0, 10)}` : ''}`;
 }
 
+const km = (m: number) => `${Math.round(m / 100) / 10} km`;
+/** What a popup says about a line, a section or an area. */
+function planned(t: Thing): { title: string; lines: string[] } {
+  const f = t.facts, from = f.source ? [`Source: ${f.source}`] : [], long = typeof f.length_km === 'number' ? `, ${f.length_km} km` : '', shots = f.first_shot === null ? '' : `, shots ${f.first_shot} to ${f.last_shot}`;
+  if (t.kind === 'line') return { title: t.label, lines: [`Survey line${long}${shots}`, `${f.location_status}: ${f.basis}`, ...from] };
+  if (t.kind === 'area') return { title: t.label, lines: [`Area (from ${f.source_crs})`, `${f.location_status}: ${f.basis}`, ...from] };
+  return {
+    title: t.label, lines: [
+      `Interpreted section${long} of ${f.line}${shots}`,
+      f.unit === 'm' ? `${km(Number(f.top))} to ${km(Number(f.bottom))} below sea level` : `${f.top} to ${f.bottom} s of two-way travel time, so its depth is not known`,
+      `Placed from the numbers read along its top, to within ${f.within_km} km`, ...(f.doubts ? [`Doubt: ${f.doubts}`] : []), ...from],
+  };
+}
+
 /** What a popup says, as text. The page builds the elements, so a name from a file can never become markup. */
 export function popup(scene: Scene, t: Thing, w: Span): { title: string; lines: string[] } {
+  if (t.kind === 'line' || t.kind === 'section' || t.kind === 'area') return planned(t);
   const f = t.facts, near = t.at.accuracy_m ? `, within ${t.at.accuracy_m} m` : '';
-  if (fromFiles(scene, t)) return { title: t.label, lines: [`${t.at.lat.toFixed(5)}, ${t.at.lon.toFixed(5)}${near} (from ${t.at.given_in})`, `${f.location_status}: ${f.basis}`] };
+  if (fromFiles(scene, t)) return { title: t.label, lines: [`${t.at.lat.toFixed(5)}, ${t.at.lon.toFixed(5)}${near} (from ${t.at.given_in})`, `${f.location_status}: ${f.basis}`, ...(f.source ? [`Source: ${f.source}`] : [])] };
   if (t.kind === 'well') return { title: t.id, lines: [`${f.status}, ${f.rate_bbl_per_day} bbl/day now`, `${Math.round(wellRate(scene, t, w))} bbl/day in window`] };
   return { title: t.label, lines: [`${new Date(t.time!).toISOString().slice(0, 16).replace('T', ' ')} UTC`, depthText(typeof f.depth_km === 'number' ? Math.round(f.depth_km * 10) / 10 : null, f.depth_set, f.ground_m)] };
+}
+
+type XY = { x: number; y: number };
+/** How far a point is from a line on screen. */
+function off(line: XY[], p: XY): number {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i], dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1))); best = Math.min(best, Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y)); }
+  return best;
+}
+/**
+ * The mark under a point on a flat map, or the nearest within reach: a finger is wider than a small earthquake. A dot
+ * comes before a path, since it is the smaller target, and a section before the line it runs along. `at` gives pixels.
+ */
+export function nearestMark(marks: Iterable<Mark>, at: (p: Position) => XY, p: XY, reach: number): string | null {
+  const dots: Array<[number, number, string]> = [], paths: typeof dots = [];
+  for (const m of marks) {
+    if (m.size) { const q = at(m.at), d = Math.hypot(q.x - p.x, q.y - p.y); dots.push([Math.max(0, d - m.size), d, m.key]); }
+    if (m.path && (m.kind === 'line' || m.kind === 'section' || m.kind === 'area')) { const d = off(m.path.map(at), p), half = STROKES[m.kind].width / 2; paths.push([Math.max(0, d - half), m.kind === 'section' ? -1 : d, m.key]); }
+  }
+  for (const list of [dots, paths]) { const best = list.filter((x) => x[0] <= reach).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]; if (best) return best[2]; }
+  return null;
 }

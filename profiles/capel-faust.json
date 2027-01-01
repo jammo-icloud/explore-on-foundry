@@ -1,0 +1,134 @@
+{
+  "name": "Capel and Faust basins (Geoscience Australia Records)",
+  "country": "AU",
+  "stewards": [],
+  "date_order": "dmy",
+  "identifiers": [],
+  "header": {},
+  "curves": {},
+  "entities": [
+    {
+      "type": "survey-line",
+      "pattern": "(?:\\bGA[- ]?302[-–/ ]|\\b302[-–/])0*(1\\d|2[0-3]|[1-9])(?!\\d)",
+      "name": "GA-302-$1",
+      "pad": 2
+    },
+    {
+      "type": "well",
+      "pattern": "\\bDSDP(?:\\s*(?:hole|site|well)s?)?[-_ ]*208\\b",
+      "name": "DSDP 208"
+    }
+  ],
+  "documents": [
+    {
+      "type": "survey and interpretation report",
+      "match": "geoscience australia",
+      "well_names": [],
+      "facts": [],
+      "tables": [
+        {
+          "match": "seismic line statistics",
+          "type": "survey-line",
+          "name": "^line$",
+          "columns": [
+            {
+              "heading": "^spn1",
+              "property": "first_shot",
+              "unit": null
+            },
+            {
+              "heading": "^lat1",
+              "property": "start_latitude",
+              "unit": null
+            },
+            {
+              "heading": "^lon1",
+              "property": "start_longitude",
+              "unit": null
+            },
+            {
+              "heading": "^spn2",
+              "property": "last_shot",
+              "unit": null
+            },
+            {
+              "heading": "^lat2",
+              "property": "end_latitude",
+              "unit": null
+            },
+            {
+              "heading": "^lon2",
+              "property": "end_longitude",
+              "unit": null
+            },
+            {
+              "heading": "^L\\b",
+              "property": "length",
+              "unit": "km"
+            },
+            {
+              "heading": "^H\\b",
+              "property": "heading",
+              "unit": "degrees"
+            }
+          ]
+        }
+      ],
+      "places": [
+        {
+          "type": "well",
+          "name": "DSDP 208",
+          "facts": [
+            {
+              "property": "latitude",
+              "pattern": "m hole at ([\\d.]+.{0,2}S)\\b",
+              "unit": null
+            },
+            {
+              "property": "longitude",
+              "pattern": "m hole at [\\d.]+.{0,2}S,\\s*([\\d.]+.{0,2}E)\\b",
+              "unit": null
+            },
+            {
+              "property": "total_depth",
+              "pattern": "the (\\d+) m hole at",
+              "unit": "m"
+            }
+          ]
+        },
+        {
+          "type": "area",
+          "name": "Gravity model area",
+          "facts": [
+            {
+              "property": "west",
+              "pattern": "^X\\b.*\\| ([\\d,]+) to [\\d,]+$",
+              "unit": "m"
+            },
+            {
+              "property": "east",
+              "pattern": "^X\\b.*\\| [\\d,]+ to ([\\d,]+)$",
+              "unit": "m"
+            },
+            {
+              "property": "south",
+              "pattern": "^Y\\b.*\\| ([\\d,]+) to [\\d,]+$",
+              "unit": "m"
+            },
+            {
+              "property": "north",
+              "pattern": "^Y\\b.*\\| [\\d,]+ to ([\\d,]+)$",
+              "unit": "m"
+            },
+            {
+              "property": "crs",
+              "pattern": "referenced to (WGS84, UTM 57S)",
+              "unit": null
+            }
+          ]
+        }
+      ],
+      "section_depths_from": "sea level"
+    }
+  ]
+}

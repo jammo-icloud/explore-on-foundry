@@ -27,6 +27,43 @@ export function toWgs84(lon: number, lat: number, crs: string): { point: [number
   return acc === undefined ? null : { point: [round(lon, 7), round(lat, 7)], accuracy_m: acc };
 }
 
+/**
+ * A UTM grid: its datum, zone and side of the equator, from names like "WGS84 UTM57S" and "GDA94 / UTM zone 54S".
+ * A zone alone doesn't say which datum it is on, so "UTM57S" is refused.
+ */
+export function gridOf(name: string): { datum: string; zone: number; south: boolean } | null {
+  const m = /^(.+?)UTM(?:ZONE)?(\d{1,2})([NS])$/.exec(normalCrs(name));
+  if (!m || SAME_AS_WGS84[m[1]] === undefined || +m[2] < 1 || +m[2] > 60) return null;
+  return { datum: m[1], zone: +m[2], south: m[3] === 'S' };
+}
+/** Grid metres to WGS 84 degrees. Kruger's series: under a millimetre inside a zone, and still fine a zone away. */
+export function fromGrid(east: number, north: number, crs: string): { point: [number, number]; accuracy_m: number } | null {
+  const g = gridOf(crs); if (!g) return null;
+  const a = 6378137, f = 1 / 298.257223563, n = f / (2 - f), e = Math.sqrt(f * (2 - f)), A = (a / (1 + n)) * (1 + n ** 2 / 4 + n ** 4 / 64), k = 0.9996;
+  const x = (east - 500_000) / (k * A), y = (north - (g.south ? 10_000_000 : 0)) / (k * A);
+  const b = [n / 2 - (2 / 3) * n ** 2 + (37 / 96) * n ** 3, n ** 2 / 48 + n ** 3 / 15, (17 / 480) * n ** 3];
+  let xi = y, eta = x;
+  b.forEach((c, i) => { const j = 2 * (i + 1); xi -= c * Math.sin(j * y) * Math.cosh(j * x); eta -= c * Math.cos(j * y) * Math.sinh(j * x); });
+  const chi = Math.asin(Math.sin(xi) / Math.cosh(eta)); let lat = chi;
+  for (let i = 0; i < 6; i++) lat = 2 * Math.atan(Math.exp(Math.atanh(Math.sin(chi)) + e * Math.atanh(e * Math.sin(lat)))) - Math.PI / 2;
+  const lon = (g.zone * 6 - 183) + Math.atan2(Math.sinh(eta), Math.cos(xi)) * 180 / Math.PI;
+  return { point: [round(((lon + 540) % 360) - 180, 7), round(lat * 180 / Math.PI, 7)], accuracy_m: SAME_AS_WGS84[g.datum] };
+}
+
+/** Along the earth's surface, in metres, and the compass bearing to start on. */
+export function between(a: [number, number], b: [number, number]): { metres: number; bearing: number } {
+  const r = Math.PI / 180, [x, y, u, v] = [a[0] * r, a[1] * r, b[0] * r, b[1] * r];
+  const h = Math.sin((v - y) / 2) ** 2 + Math.cos(y) * Math.cos(v) * Math.sin((u - x) / 2) ** 2;
+  return { metres: 2 * 6371008.8 * Math.asin(Math.sqrt(h)), bearing: ((Math.atan2(Math.sin(u - x) * Math.cos(v), Math.cos(y) * Math.sin(v) - Math.sin(y) * Math.cos(v) * Math.cos(u - x)) / r) + 360) % 360 };
+}
+/** The point a fraction of the way along the great circle from a to b. A fraction outside 0 to 1 carries on past the end. */
+export function along(a: [number, number], b: [number, number], t: number): [number, number] {
+  const r = Math.PI / 180, v = ([lon, lat]: [number, number]) => [Math.cos(lat * r) * Math.cos(lon * r), Math.cos(lat * r) * Math.sin(lon * r), Math.sin(lat * r)];
+  const p = v(a), q = v(b), w = Math.acos(Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2])); if (!w) return a;
+  const [i, j] = [Math.sin((1 - t) * w) / Math.sin(w), Math.sin(t * w) / Math.sin(w)], [x, y, z] = p.map((c, n) => c * i + q[n] * j);
+  return [round(Math.atan2(y, x) / r, 7), round(Math.atan2(z, Math.hypot(x, y)) / r, 7)];
+}
+
 export function metresApart(a: [number, number], b: [number, number]): number {
   const r = Math.PI / 180, x = (b[0] - a[0]) * r * Math.cos(((a[1] + b[1]) / 2) * r), y = (b[1] - a[1]) * r;
   return Math.hypot(x, y) * 6371008.8;

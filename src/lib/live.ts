@@ -2,6 +2,7 @@
 import { TableClient } from '@azure/data-tables';
 import { DefaultAzureCredential } from '@azure/identity';
 import otway from '../../profiles/otway.json';
+import capelFaust from '../../profiles/capel-faust.json';
 import midland from '../../profiles/midland.json';
 import { components } from '../components';
 import { AzureIndex } from '../core/index-azure';
@@ -9,10 +10,11 @@ import type { Core } from '../core/ingest';
 import { ProfileSchema, type Profile } from '../core/profile';
 import { AzureStore } from '../core/store-azure';
 import { TableTickets, type Tickets } from '../core/tickets';
-import { analyzeLayout, embed, search } from './azure-ai';
+import { readPdf } from '../components/document/read';
+import { analyzeLayout, embed, figureImage, search } from './azure-ai';
 import { account, container } from './doc-store';
 
-const PROFILES: Record<string, unknown> = { otway, midland };
+const PROFILES: Record<string, unknown> = { otway, midland, 'capel-faust': capelFaust };
 export const EVIDENCE_INDEX = 'evidence';
 
 /** PROFILE names the company profile. DATA_STEWARDS adds people (Entra object ids) without putting them in the repo. */
@@ -32,7 +34,8 @@ export function liveCore(): Core {
     store: new AzureStore(container('core'), table),
     index: new AzureIndex(EVIDENCE_INDEX, (m, p, b) => search(m, p, b), embed),
     profile: liveProfile(),
-    components: components(async (pdf) => (await analyzeLayout(pdf)).result),
+    // Pictures are kept. Nobody describes them yet: 100 figures take ten minutes at this deployment's rate, longer than an import may run.
+    components: components(readPdf({ analyze: analyzeLayout, crop: figureImage })),
   });
 }
 let tickets: Tickets | null = null;

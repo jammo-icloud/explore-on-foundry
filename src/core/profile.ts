@@ -6,6 +6,8 @@ import { z } from 'zod';
 
 const Regex = z.string().refine((s) => { try { new RegExp(s, 'i'); return true; } catch { return false; } }, 'not a valid pattern');
 
+const Facts = z.array(z.object({ property: z.string(), pattern: Regex, unit: z.string().nullable() }));
+
 export const ProfileSchema = z.object({
   name: z.string().min(1),
   country: z.string().nullable(),
@@ -19,11 +21,22 @@ export const ProfileSchema = z.object({
   /** Curve families: their usual mnemonics, and whether they are measured or worked out. */
   curves: z.record(z.string(), z.object({ label: z.string(), nature: z.enum(['measured', 'derived', 'interpreted', 'predicted']), aliases: z.array(z.string()) })),
   /** Document types, and the facts to pull from each: group 1 of the pattern is the value. */
+  /**
+   * How things other than a file's own well are named: survey lines, drill holes, areas. Each spelling of one
+   * thing gets one name: `$1` is the pattern's first group, padded with zeros to `pad` digits.
+   */
+  entities: z.array(z.object({ type: z.string(), pattern: Regex, name: z.string(), pad: z.number().int().optional() })).default([]),
   documents: z.array(z.object({
     type: z.string(), match: Regex,
     /** Places the well's name is printed. Two must agree (the file name counts as one), since a page can be misread. */
     well_names: z.array(Regex),
-    facts: z.array(z.object({ property: z.string(), pattern: Regex, unit: z.string().nullable() })),
+    facts: Facts,
+    /** Tables that list things, one a row. `match` is tried on the caption, `name` and `columns` on the headings. */
+    tables: z.array(z.object({ match: Regex, type: z.string(), name: Regex, columns: z.array(z.object({ heading: Regex, property: z.string(), unit: z.string().nullable() })) })).default([]),
+    /** Facts about one named thing that isn't the file's well. Looked for in each line, in two lines together, and in table rows with their cells joined by " | ". */
+    places: z.array(z.object({ type: z.string(), name: z.string(), facts: Facts })).default([]),
+    /** What depths on its sections are measured from, when the sections don't say. A steward's decision, so it is marked as inferred. */
+    section_depths_from: z.enum(['sea level']).nullable().default(null),
   })),
 });
 export type Profile = z.infer<typeof ProfileSchema>;
