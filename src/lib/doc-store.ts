@@ -14,6 +14,7 @@
 import { BlobServiceClient, ContainerClient } from '@azure/storage-blob';
 import { TableClient } from '@azure/data-tables';
 import { DefaultAzureCredential } from '@azure/identity';
+import { changeRow } from '../core/store-azure';
 import type { AnalyzeResult, DocumentRecord, Fact } from './documents';
 import type { FigureRecord } from './figures';
 
@@ -86,11 +87,15 @@ async function records(): Promise<TableClient> {
   return docTable;
 }
 
+const columns = (r: DocumentRecord) => ({ well_id: r.well_id ?? '', form: r.form });
 export async function saveRecord(r: DocumentRecord): Promise<void> {
   const t = await records();
   // One row per document; re-importing the same file replaces its row (same doc_id).
-  await t.upsertEntity({ partitionKey: 'doc', rowKey: r.doc_id, well_id: r.well_id ?? '', form: r.form, json: JSON.stringify(r) }, 'Replace');
+  await t.upsertEntity({ partitionKey: 'doc', rowKey: r.doc_id, ...columns(r), json: JSON.stringify(r) }, 'Replace');
 }
+
+/** Changes a record that is still there. Null when it was removed: saving it would bring it back. */
+export const changeRecord = async (docId: string, change: (r: DocumentRecord) => DocumentRecord) => changeRow(await records(), docId, change, columns);
 
 export async function getRecord(docId: string): Promise<DocumentRecord | null> {
   const t = await records();

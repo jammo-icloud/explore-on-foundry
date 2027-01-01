@@ -2,7 +2,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { MAX_FINDINGS, TableFindings, type Findings, type NewFinding } from '../core/findings';
 import { Refused } from '../core/ingest';
-import { getReading } from '../lib/doc-store';
 import { table } from '../lib/live';
 import { listPermits } from '../lib/permits';
 import { backgroundOf } from '../lib/report-tiles';
@@ -14,7 +13,7 @@ import { buildReport } from '../report/build';
 import { exploreUrl } from '../report/explore';
 import { fileName, FORMATS, render, type Format } from '../report';
 import { Sources } from '../report/sources';
-import { ACTION, READ, run, type ToolEnv } from './env';
+import { ACTION, permitsOf, READ, run, type ToolEnv } from './env';
 import { libraryOf } from './library';
 
 // Findings and reports. Findings are saved as they're made; a report is built from them by our code, which
@@ -28,7 +27,7 @@ const orNull = async <T>(f: () => Promise<T> | T): Promise<T | null> => { try { 
 
 export const sourcesOf = (env: ToolEnv) => new Sources({
   who: env.who, library: libraryOf(env),
-  permits: { list: async () => (env.core ? [] : listPermits(env.who)), reading: getReading },
+  permits: { list: () => listPermits(permitsOf(env), env.who), reading: (id) => permitsOf(env).reading(id), figures: (id) => permitsOf(env).figures(id) },
   earthquake: (id) => orNull(async () => { const r = await getEarthquake(id); return 'earthquake' in r ? r.earthquake ?? null : null; }),
   well: (id) => orNull(async () => getWell(id, env.core ? [] : await actionStore().list())),
 });

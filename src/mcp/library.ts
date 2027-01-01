@@ -10,7 +10,7 @@ import { liveCore } from '../lib/live';
 import { forgetPermit, getPermit, removePermit, sharePermit } from '../lib/permits';
 import { collectionName, loadStatus, needSteward, startLoad, stopLoad } from '../lib/store-load';
 import { InputError } from '../lib/usgs';
-import { ACTION, READ, run, type ToolEnv } from './env';
+import { ACTION, permitsOf, READ, run, type ToolEnv } from './env';
 
 // The ingestion core as tools. Everything goes through a Library made for the person asking, so what they
 // may see is decided there and never by a model.
@@ -24,7 +24,7 @@ const signedIn = (env: ToolEnv): Principal => { if (!env.who) throw new Refused(
 const FILE_NAME = z.string().describe('The file\'s source_name from list_documents, exactly. The user sees it when asked to confirm.');
 const sameName = (a: string, b: string) => a.normalize('NFC').trim().toLowerCase() === b.normalize('NFC').trim().toLowerCase();
 async function checkName(env: ToolEnv, id: string, name: string): Promise<void> {
-  const d = (env.core ? null : await getPermit(env.who, id)) ?? await libraryOf(env).get(id);
+  const d = (await getPermit(permitsOf(env), env.who, id)) ?? await libraryOf(env).get(id);
   // A file they can't see gets the tool's own refusal, which doesn't say that it exists.
   if (d && !sameName(d.source_name, name)) throw new InputError(`that doc_id is "${d.source_name}", not "${name}". Check with the user which file they mean`);
 }
@@ -91,7 +91,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
   }, (a) => run(env, 'share_document', async () => {
     const who = signedIn(env), core = coreOf(env);
     await checkName(env, a.doc_id, a.file_name);
-    const permit = env.core ? null : await sharePermit(core, who, a.doc_id, env.log);
+    const permit = await sharePermit(core, permitsOf(env), who, a.doc_id, env.log);
     if (permit?.figures) env.enqueue([{ describe: permit.doc_id }]);
     const doc = permit ?? await libraryOf(env).share(a.doc_id, { collection: collectionName(a.collection) });
     env.log(`SHARED ${a.doc_id} as ${doc.doc_id}`);
@@ -106,7 +106,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
   }, (a) => run(env, 'delete_document', async () => {
     const who = signedIn(env);
     await checkName(env, a.doc_id, a.file_name);
-    if (env.core || !await forgetPermit(who, a.doc_id)) await libraryOf(env).forget(a.doc_id);
+    if (!await forgetPermit(permitsOf(env), who, a.doc_id)) await libraryOf(env).forget(a.doc_id);
     env.log(`DELETED ${a.doc_id}`);
     return { done: true, doc_id: a.doc_id };
   }, 'failed'));
@@ -124,7 +124,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     const who = signedIn(env), core = coreOf(env), reason = a.reason.trim().slice(0, 500);
     if (reason.length < 5) throw new InputError('reason is required');
     await checkName(env, a.doc_id, a.file_name);
-    const permit = env.core ? null : await removePermit(core, who, a.doc_id, reason);
+    const permit = await removePermit(core, permitsOf(env), who, a.doc_id, reason);
     const { doc, as } = permit ?? await libraryOf(env).remove(a.doc_id, reason);
     env.log(`REMOVED ${a.doc_id} by the ${as}`);
     return {

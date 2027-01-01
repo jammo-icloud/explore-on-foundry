@@ -6,7 +6,7 @@ import { mapRequest } from './explore';
 import { interval, logTracks, MAP_PIXELS, mapPicture, months, type Spot } from './figures';
 import type { Drawing, Finding, Report, Source } from './model';
 import { areaFor, around, reportView, type Area, type ReportMap } from './scene';
-import { closest, distances, strangers, type Cited, type Sources } from './sources';
+import { closest, distances, onlyAi, strangers, type Cited, type Sources } from './sources';
 
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const count = (n: number, one: string, many: string) => `${n === 1 ? 'One' : n} ${n === 1 ? one : many}`;
@@ -22,7 +22,7 @@ export async function buildReport(title: string, saved: NewFinding[], sources: S
   const keys = [...found.keys()], nOf = new Map(keys.map((k, i) => [k, i + 1]));
   const chosen = new Map(keys.map((k) => [k, closest(found.get(k)!.pieces, said.get(k)!)]));
 
-  const sections: Report['sections'] = []; let bare = 0, lost = 0, odd = 0;
+  const sections: Report['sections'] = []; let bare = 0, lost = 0, odd = 0, seen = 0;
   for (const f of saved) {
     const got = f.sources.map((s) => refs.get(s)!), cited = [...new Map(got.flatMap((r) => ('ok' in r ? [[r.ok.key, r.ok] as const] : []))).values()], flags: string[] = [];
     if (!f.sources.length) { bare++; flags.push('No source was given for this.'); }
@@ -31,8 +31,9 @@ export async function buildReport(title: string, saved: NewFinding[], sources: S
     // A well the statement names has a position too, whether or not it is cited.
     const named = await Promise.all([...new Set(f.text.match(/\bSWD-\d+\b/g) ?? [])].map((w) => sources.find(`well ${w}`)));
     const spots = [...cited, ...named.flatMap((r) => ('ok' in r ? [r.ok] : []))].flatMap((c) => c.pieces.flatMap((p) => p.place ?? []));
-    const odds = cited.length ? strangers(f.text, cited) : [], far = distances(f.text, spots).filter((d) => odds.includes(d)), extra = odds.filter((n) => !far.includes(n));
+    const odds = cited.length ? strangers(f.text, cited) : [], far = distances(f.text, spots).filter((d) => odds.includes(d)), ai = onlyAi(odds.filter((n) => !far.includes(n)), cited), extra = odds.filter((n) => !far.includes(n) && !ai.includes(n));
     if (far.length) flags.push(`Checked: ${list(far)} km, worked out from the positions.`);
+    if (ai.length) { seen++; flags.push(`Only in an AI's description of a picture: ${list(ai)}. Check ${ai.length > 1 ? 'them' : 'it'} against the picture itself.`); }
     if (extra.length) { odd++; flags.push(`Not in the cited text: ${list(extra)}. Check whether ${extra.length > 1 ? 'they were' : 'it was'} worked out, converted or wrong.`); }
     const heading = f.heading || 'Findings', out: Finding = { text: f.text, cites: cited.map((c) => nOf.get(c.key)!).sort((a, b) => a - b), flags };
     const s = sections.find((x) => x.heading.toLowerCase() === heading.toLowerCase());
@@ -47,6 +48,7 @@ export async function buildReport(title: string, saved: NewFinding[], sources: S
     secret.length ? `This report quotes ${secret.length === 1 ? 'a file' : `${secret.length} files`} private to its author: ${list(secret)}. Anyone it is sent to can read those quotes.` : '',
     bare ? `${count(bare, 'statement has', 'statements have')} no source and ${bare === 1 ? 'is' : 'are'} marked.` : '',
     lost ? `${count(lost, 'statement has', 'statements have')} a source that couldn't be opened, and ${lost === 1 ? 'is' : 'are'} marked.` : '',
+    seen ? `${count(seen, 'statement gives', 'statements give')} a number found only in an AI's description of a picture, and ${seen === 1 ? 'is' : 'are'} marked.` : '',
     odd ? `${count(odd, 'statement gives', 'statements give')} a number that isn't in the cited text, and ${odd === 1 ? 'is' : 'are'} marked.` : '',
   ].filter(Boolean);
 

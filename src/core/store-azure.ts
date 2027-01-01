@@ -15,6 +15,14 @@ const status = (e: unknown) => (e as { statusCode?: number }).statusCode;
 const safe = (s: string) => s.replace(/[^\w.-]+/g, '_');
 const ruleKey = (v: number) => String(v).padStart(8, '0');
 
+/** Changes a document's row if it is still there, trying again when someone else got in between. Null when it was removed. `columns`: what else the row holds. */
+export async function changeRow<T>(t: TableClient, id: string, change: (v: T) => T, columns: (v: T) => object = () => ({})): Promise<T | null> {
+  for (let i = 0; ; i++) try {
+    const e = await t.getEntity<{ json: string }>('doc', id), v = change(JSON.parse(e.json));
+    await t.updateEntity({ partitionKey: 'doc', rowKey: id, ...columns(v), json: JSON.stringify(v) }, 'Replace', { etag: e.etag }); return v;
+  } catch (e) { if (status(e) === 404) return null; if (status(e) !== 412 || i > 8) throw e; }
+}
+
 export class AzureStore implements CoreStore {
   private ready: Promise<unknown> | null = null;
   private tables = new Map<string, TableClient>();
@@ -57,11 +65,7 @@ export class AzureStore implements CoreStore {
     try { return JSON.parse((await (await this.t('coredocs')).getEntity<{ json: string }>('doc', id)).json) as DocRecord; } catch (e) { if (status(e) === 404) return null; throw e; }
   }
   async changeDoc(id: string, change: (d: DocRecord) => DocRecord): Promise<DocRecord | null> {
-    const t = await this.t('coredocs');
-    for (let i = 0; ; i++) try {
-      const e = await t.getEntity<{ json: string }>('doc', id), d = change(JSON.parse(e.json));
-      await t.updateEntity({ partitionKey: 'doc', rowKey: id, json: JSON.stringify(d) }, 'Replace', { etag: e.etag }); return d;
-    } catch (e) { if (status(e) === 404) return null; if (status(e) !== 412 || i > 8) throw e; }
+    return changeRow(await this.t('coredocs'), id, change);
   }
   async listDocs() {
     const out: DocRecord[] = [];

@@ -226,7 +226,7 @@ Every data source is public: USGS, the Texas RRC's open data (data.texas.gov) an
 
 ```bash
 npm install
-npm test           # unit tests, no network
+npm test           # unit tests, no network; starts its own storage emulator, and ends with what was skipped
 npm run azurite    # terminal 1: storage emulator
 npm start          # terminal 2: MCP endpoint at http://localhost:7071/api/mcp
 ```

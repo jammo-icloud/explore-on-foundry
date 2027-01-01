@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { TableClient } from '@azure/data-tables';
 import { BlobServiceClient } from '@azure/storage-blob';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -10,6 +9,7 @@ import { components } from '../src/components';
 import { inStore, privateTo } from '../src/core/access';
 import { planBulk, runBulk, summary, type FileSource } from '../src/core/bulk';
 import { AzureIndex, evidenceIndex } from '../src/core/index-azure';
+import { MemoryFindings } from '../src/core/findings';
 import { ingest, type Core } from '../src/core/ingest';
 import { ProfileSchema } from '../src/core/profile';
 import { MemoryIndex, MemoryStore } from '../src/core/store';
@@ -17,19 +17,25 @@ import { MemoryTickets, TableTickets, TICKET_MINUTES, type Tickets } from '../sr
 import type { Principal } from '../src/core/types';
 import { principalFrom } from '../src/lib/identity';
 import { Imports } from '../src/lib/imports';
-import { isPermit } from '../src/lib/ingest';
+import { describeFigures, isPermit } from '../src/lib/ingest';
 import { liveProfile } from '../src/lib/live';
+import { MemoryPermits } from '../src/lib/permit-store';
 import { collectionName } from '../src/lib/store-load';
+import type { ToolEnv } from '../src/mcp/env';
 import { ruleFor } from '../src/mcp/library';
 import { buildServer } from '../src/mcp/server';
+import { LOOKED, putPermit } from './permit';
 import otway from '../profiles/otway.json';
+import { DEV, devTable, skip } from './azurite';
 
 const ANN = { id: 'ann', groups: [] }, BOB = { id: 'bob', groups: [] }, SUE = { id: 'sue', groups: [] };
 const las = (name: string, note = '') => Buffer.from(`~Version\nVERS . 2.0 :\nWRAP . NO :\n~Well\nNULL . -9999 :\nWELL . ${name} :\nLATI . 38.5 S :\nLONG . 141.7 E :\nEREF . 29 m :\nDREF . MSL :\n~Curve\nDEPT .m : Depth\nGR .gAPI : Gamma Ray ${note}\nQQ7 .v/v : Mystery\n~A\n100 50 1\n101 70 2\n`);
 function install(): Core { return { store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...otway, stewards: ['sue'] }), components: components({ read: async () => { throw new Error('no PDF reader here'); } }) }; }
-async function as(core: Core, who: Principal | null, role?: string) {
+/** Files on their way in, by owner. */
+const waiting = (rows: Record<string, string[]> = {}) => ({ add: async () => 'id', list: async (owner: string) => (rows[owner] ?? []).map((name) => ({ id: name, name, source_url: null, state: 'waiting' as const, error: null, at: '' })) });
+async function as(core: Core, who: Principal | null, role?: string, more: Partial<ToolEnv> = {}) {
   const errors: unknown[] = [];
-  const server = buildServer({ log() {}, warn() {}, error: (_, e) => { errors.push(e); }, enqueue() {}, userToken: null, caller: null, who, core }, null, role);
+  const server = buildServer({ log() {}, warn() {}, error: (_, e) => { errors.push(e); }, enqueue() {}, userToken: null, caller: null, who, core, permits: new MemoryPermits(), imports: waiting(), findings: new MemoryFindings(), ...more }, null, role);
   const [a, b] = InMemoryTransport.createLinkedPair(), client = new Client({ name: 't', version: '1' });
   await Promise.all([server.connect(a), client.connect(b)]);
   const raw = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args }) as any;
@@ -61,8 +67,7 @@ test('tickets: one person, one question, a few minutes', async () => {
   await ticketRules(t, () => { now += TICKET_MINUTES * 60_000 + 1; });
   const x = await t.issue(ANN); assert.ok(!JSON.stringify([...t.rows]).includes(x), 'only a hash is kept');
 });
-const DEV = 'UseDevelopmentStorage=true', skip = !process.env.AZURITE && 'AZURITE is not set';
-const tableFor = (n: string) => TableClient.fromConnectionString(DEV, `${n}${randomUUID().replace(/-/g, '').slice(0, 12)}`);
+const tableFor = (n: string) => devTable(`${n}${randomUUID().replace(/-/g, '').slice(0, 12)}`);
 test('tickets in Azure Tables (Azurite)', { skip }, async () => {
   let now = Date.now(); await ticketRules(new TableTickets(tableFor('tick'), () => now), () => { now += TICKET_MINUTES * 60_000 + 1; });
 });
@@ -80,26 +85,41 @@ test('no tool lets anyone else reach a private file, an anonymous agent and a st
   const core = install();
   await ingest(core, { name: 'shared.las', bytes: las('Gull 1'), access: inStore(), collection: 'Otway' });
   const { doc } = await ingest(core, { name: 'secret.las', bytes: las('Petrel 9'), access: privateTo('ann'), collection: null });
-  const ann = await as(core, ANN);
+  const PNG = Buffer.from('a picture of petrel 9'), shown = PNG.toString('base64'); await core.store.putPicture(doc.doc_id, '1.1', PNG);
+  const permits = new MemoryPermits(), permit = await putPermit(permits, privateTo('ann')); await describeFigures(permits, permit.doc_id, {}, () => {}, async () => LOOKED);
+  const more = { permits, imports: waiting({ ann: ['coming.pdf'] }) }, ann = await as(core, ANN, undefined, more), hers = await ann.call('list_documents');
+  // She reaches all of it, so what the others don't see below isn't simply missing.
+  assert.deepEqual([hers.being_read, hers.permits[0].source_name, hers.permits[0].private_to_you], [['coming.pdf'], 'hidden.pdf', true]);
+  assert.equal((await ann.call('get_document', { doc_id: permit.doc_id })).well_id, 'SWD-034');
+  assert.ok((await ann.call('search_documents', { query: 'injection pressure' })).results.length);
+  assert.equal((await ann.raw('map_picture', { doc_id: doc.doc_id, figure: '1.1' })).content[0].data, shown);
+  assert.equal((await ann.call('save_findings', { topic: 'hers', findings: [{ statement: 'The limit is 6,000 psig.', sources: ['hidden.pdf, page 1'] }] })).saved, 1);
+  assert.match((await ann.call('publish_well_record', { well_id: 'SWD-034', reason: 'testing' })).message, /no shared documents/, 'a private permit never feeds a company record');
   assert.equal((await ann.call('list_documents')).subsurface.files[0].private_to_you, true);
   assert.equal((await ann.call('search_subsurface', { query: 'gamma ray', well: 'PETREL-9' })).results.length > 0, true);
   assert.equal((await ann.call('get_document', { doc_id: doc.doc_id })).wells[0], 'Petrel 9');
   for (const who of [BOB, SUE, null]) {
-    const x = await as(core, who), seen: string[] = [];
+    const x = await as(core, who, undefined, more), seen: string[] = [];
     for (const [tool, args] of [
       ['list_documents', {}], ['list_documents', { well_id: 'Petrel 9' }], ['search_subsurface', { query: 'gamma ray petrel' }], ['search_subsurface', { query: 'gamma ray', well: 'Petrel 9' }],
       ['subsurface_wells', {}], ['get_document', { doc_id: doc.doc_id }], ['share_document', { file_name: 'x', doc_id: doc.doc_id, collection: 'Otway' }], ['delete_document', { file_name: 'x', doc_id: doc.doc_id }], ['remove_shared_document', { file_name: 'x', doc_id: doc.doc_id, reason: 'testing' }],
       ['share_document', { file_name: doc.source_name, doc_id: doc.doc_id, collection: 'Otway' }], ['delete_document', { file_name: doc.source_name, doc_id: doc.doc_id }], ['review_data', {}],
-      ['show_map', { subsurface: true }], ['map_data', { subsurface: true }],
+      ['show_map', { subsurface: true }], ['map_data', { subsurface: true }], ['map_picture', { doc_id: doc.doc_id, figure: '1.1' }],
+      ['list_documents', { well_id: 'SWD-034' }], ['search_documents', { query: 'injection pressure wells circle' }], ['search_documents', { query: 'injection pressure', well_id: 'SWD-034' }], ['get_document', { doc_id: permit.doc_id }], ['publish_well_record', { well_id: 'SWD-034', reason: 'testing' }],
+      ...['x', permit.source_name].flatMap((file_name) => [['share_document', { file_name, doc_id: permit.doc_id, collection: 'Otway' }], ['delete_document', { file_name, doc_id: permit.doc_id }], ['remove_shared_document', { file_name, doc_id: permit.doc_id, reason: 'testing' }]] as const),
     ] as const) seen.push(JSON.stringify(await x.raw(tool, args)));
-    assert.ok(!/petrel 9|secret\.las/i.test(seen.join('\n').replace(/"query\\?":\\?"[^"]*"/g, '')), `${who?.id} saw it`);
+    const all = seen.join('\n').replace(/"query\\?":\\?"[^"]*"/g, ''); for (const secret of [/petrel 9|secret\.las/i, /hidden\.pdf|coming\.pdf|6,000 psig|13285|777/, new RegExp(shown)]) assert.ok(!secret.test(all), `${who?.id} saw ${secret}`);
+    // A finding can't cite it either. The refusal repeats the name that was asked for, and no more.
+    if (who) for (const source of ['hidden.pdf, page 1', permit.doc_id, 'secret.las, curve GR']) assert.match((await x.call('save_findings', { topic: 'mine', findings: [{ statement: 'The limit is 6,000 psig.', sources: [source] }] })).message, /nothing was saved.*that you can see/, source);
     assert.deepEqual(x.errors, []);
   }
-  assert.ok(await core.store.getDoc(doc.doc_id), 'and nobody else could delete it');
+  assert.ok(await core.store.getDoc(doc.doc_id), 'and nobody else could delete it'); assert.deepEqual([...permits.records.values()].map((r) => r.access!.owner), ['ann'], 'or share the permit');
   // The confirmation shows a name, so the name has to be the file's.
   for (const t of ['share_document', 'delete_document']) assert.match((await ann.call(t, { file_name: 'other.las', doc_id: doc.doc_id, collection: 'Otway' })).message, /is "secret\.las", not "other\.las"/);
   assert.ok(await core.store.getDoc(doc.doc_id), 'and a wrong name changes nothing');
-  await ann.call('share_document', { file_name: ' Secret.LAS', doc_id: doc.doc_id, collection: 'Otway' });
+  await ann.call('share_document', { file_name: ' Secret.LAS', doc_id: doc.doc_id, collection: 'Otway' }); await ann.call('share_document', { file_name: 'hidden.pdf', doc_id: permit.doc_id });
+  for (const [rows, mine] of [[[...(core.index as MemoryIndex).rows.values()].map((r) => r.doc), doc.doc_id], [[...permits.rows.values()].map((r) => ({ doc_id: r.p.doc_id, access: r.access })), permit.doc_id]] as const) assert.ok(rows.length && rows.every((r) => r.doc_id !== mine && r.access.scope === 'store'), 'nothing of a private copy is left in a search index');
+  assert.deepEqual((await (await as(core, BOB, undefined, more)).call('list_documents')).permits.map((p: any) => [p.source_name, p.private_to_you]), [['hidden.pdf', false]]);
   assert.equal((await (await as(core, BOB)).call('list_documents', { well_id: 'Petrel 9' })).subsurface.count, 1);
   assert.equal(await core.store.getDoc(doc.doc_id), null, 'the private copy is gone');
   assert.equal((await ann.call('delete_document', { file_name: 'secret.las', doc_id: (await ann.call('list_documents', { well_id: 'Petrel 9' })).subsurface.files[0].doc_id })).error, 'refused');

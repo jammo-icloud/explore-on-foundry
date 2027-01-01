@@ -15,15 +15,15 @@ import { docId as idFor } from '../core/ingest';
 import { inStore } from '../core/access';
 import type { Access } from '../core/types';
 import truthFile from '../../corpus/truth.json';
-import { chatJson, deleteDocumentPassages, embed, figureImage, LAYOUT_API, upsertPassages } from './azure-ai';
-import { type AnalyzeResult, DocumentRecord, embeddingText, extractFacts, identifyForm, identifyWell, mentionedWells, PermitTruth, toPassages } from './documents';
-import { fileDocument, getBlob, getFigures, getRecord, saveFigureImage, saveFigures, saveReading, saveRecord } from './doc-store';
+import { chatJson, figureImage, LAYOUT_API } from './azure-ai';
+import { type AnalyzeResult, DocumentRecord, extractFacts, identifyForm, identifyWell, mentionedWells, PermitTruth, toPassages } from './documents';
 import { applyDescription, describeMessages, documentTops, figureCandidates, figureKey, FigureRecord, figurePassages, parseDescription } from './figures';
+import type { PermitStore } from './permit-store';
 import { shrinkPng } from './png';
 import { BASE } from './wells';
 
-/** Raise the number when forms or facts are read differently: a permit imported again is then worked out again, from its saved reading. */
-export const PERMIT_READER = `prebuilt-layout ${LAYOUT_API}, forms 2`;
+/** Raise the number when forms, facts or figure passages are made differently: a permit imported again is then worked out again, from its saved reading. */
+export const PERMIT_READER = `prebuilt-layout ${LAYOUT_API}, forms 3`;
 
 interface TruthWell { well_id: string; api_no: string; uic_no: string; permit: PermitTruth | null }
 const corpus = (truthFile as { wells: TruthWell[] }).wells;
@@ -40,12 +40,12 @@ export function isPermit(r: AnalyzeResult): boolean {
 }
 
 /** `from`: the private copy being shared, whose figures come along. `resultId`: where Document Intelligence keeps this reading's figure crops for 24 hours. */
-export async function importPermit(f: { name: string; bytes: Buffer; access: Access; source_url: string | null }, read: { result: AnalyzeResult; resultId: string }, log: (m: string) => void = () => {}, from?: string): Promise<DocumentRecord> {
+export async function importPermit(permits: PermitStore, f: { name: string; bytes: Buffer; access: Access; source_url: string | null }, read: { result: AnalyzeResult; resultId: string }, log: (m: string) => void = () => {}, from?: string): Promise<DocumentRecord> {
   const { name, bytes: pdf, source_url: sourceUrl } = f, { result: reading, resultId } = read;
   const access: Access = { ...f.access, country: 'US' }; // every form this knows is a Texas regulator's
   const sha256 = createHash('sha256').update(pdf).digest('hex');
   const docId = idFor(sha256, access);
-  await saveReading(docId, reading);
+  await permits.saveReading(docId, reading);
   const firstPages = readText(reading, 2), allText = readText(reading);
   const form = identifyForm(firstPages);
   const well = identifyWell(allText, known, form);
@@ -54,13 +54,13 @@ export async function importPermit(f: { name: string; bytes: Buffer; access: Acc
   const base = well ? BASE.find((b) => b.well_id === well.well_id) : undefined;
   const facts = extractFacts(reading, form, truth);
   const passages = toPassages(reading, { doc_id: docId, well_id: well?.well_id ?? null, form, source_name: name }, known);
-  const figures = from ? await copyFigures(from, docId) : await keepFigures(docId, resultId, figureCandidates(reading), log);
+  const figures = from ? await copyFigures(permits, from, docId) : await keepFigures(permits, docId, resultId, figureCandidates(reading), log);
   // Figures described before keep their passages and tops when a document is shared.
   passages.push(...figurePassages(figures, { doc_id: docId, well_id: well?.well_id ?? null, form, source_name: name }, known));
   log(`${name}: ${reading.pages.length} pages, ${form}, ${well?.well_id ?? `no single well (${mentioned.length} named)`}, ${facts.length} facts, ${passages.length} passages, ${figures.length} figures; indexing`);
 
-  await deleteDocumentPassages(docId);
-  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)), access);
+  await permits.unindex(docId);
+  await permits.index(passages, access);
 
   const record: DocumentRecord = {
     doc_id: docId, sha256, source_name: name, source_url: sourceUrl, pages: reading.pages.length, form,
@@ -71,26 +71,26 @@ export async function importPermit(f: { name: string; bytes: Buffer; access: Acc
     figures: figures.length, tops: documentTops(figures, { doc_id: docId, well_id: well?.well_id ?? null }),
     access,
   };
-  await saveRecord(record);
-  await fileDocument(name, docId, pdf);
+  await permits.save(record);
+  await permits.file(name, docId, pdf);
   log(`${name}: imported as ${docId}`);
   return record;
 }
 
-async function copyFigures(from: string, to: string): Promise<FigureRecord[]> {
-  const figs = await getFigures(from) ?? [];
-  for (const f of figs) if (f.image) f.image = await saveFigureImage(to, figureKey(f.id), await getBlob(f.image));
-  await saveFigures(to, figs);
+async function copyFigures(permits: PermitStore, from: string, to: string): Promise<FigureRecord[]> {
+  const figs = await permits.figures(from) ?? [];
+  for (const f of figs) if (f.image) f.image = await permits.saveImage(to, figureKey(f.id), await permits.image(f.image));
+  await permits.saveFigures(to, figs);
   return figs;
 }
 
 /** Store each reader figure's crop and the figure list. */
-async function keepFigures(docId: string, resultId: string, figs: FigureRecord[], log: (m: string) => void): Promise<FigureRecord[]> {
+async function keepFigures(permits: PermitStore, docId: string, resultId: string, figs: FigureRecord[], log: (m: string) => void): Promise<FigureRecord[]> {
   for (const f of figs) {
     if (f.found_by !== 'reader' || !resultId) continue;
-    try { f.image = await saveFigureImage(docId, figureKey(f.id), await figureImage(resultId, f.id)); } catch (err) { log(`figure ${f.id}: no crop (${(err as Error).message.slice(0, 120)})`); }
+    try { f.image = await permits.saveImage(docId, figureKey(f.id), await figureImage(resultId, f.id)); } catch (err) { log(`figure ${f.id}: no crop (${(err as Error).message.slice(0, 120)})`); }
   }
-  await saveFigures(docId, figs);
+  await permits.saveFigures(docId, figs);
   return figs;
 }
 
@@ -104,9 +104,9 @@ export const MAX_DESCRIBE = 40;
  * then figure passages indexed and formation tops added to the record. Only unclassified figures
  * are sent unless `force`; `only` limits it to some figure ids.
  */
-export async function describeFigures(docId: string, opts: { force?: boolean; only?: string[] } = {}, log: (m: string) => void = () => {}): Promise<{ described: number; skipped: number; tokens: number }> {
-  const record = await getRecord(docId);
-  const figs = await getFigures(docId);
+export async function describeFigures(permits: PermitStore, docId: string, opts: { force?: boolean; only?: string[] } = {}, log: (m: string) => void = () => {}, ask: (messages: unknown[]) => Promise<{ text: string; model: string; tokens: number }> = chatJson): Promise<{ described: number; skipped: number; tokens: number }> {
+  const record = await permits.get(docId);
+  const figs = await permits.figures(docId);
   if (!record || !figs) { log(`${docId}: no record or figures; it may have been shared or deleted`); return { described: 0, skipped: 0, tokens: 0 }; }
   let described = 0, skipped = 0, tokens = 0;
   for (let i = 0; i < figs.length; i++) {
@@ -116,19 +116,24 @@ export async function describeFigures(docId: string, opts: { force?: boolean; on
     const area = (f.box.x1 - f.box.x0) * (f.box.y1 - f.box.y0);
     if (area < MIN_FIGURE_AREA) { figs[i] = { ...f, kind: 'other', described: { model: 'skipped: small', at: new Date().toISOString(), with_image: false } }; skipped++; continue; }
     if (described >= MAX_DESCRIBE) { skipped++; continue; }
-    const crop = f.image ? await getBlob(f.image).catch(() => null) : null;
+    const crop = f.image ? await permits.image(f.image).catch(() => null) : null;
     const png = crop && crop.length > 3_000_000 ? shrinkPng(crop) : crop;
-    const answer = await chatJson(describeMessages(f, png ? `data:image/png;base64,${png.toString('base64')}` : null));
+    const answer = await ask(describeMessages(f, png ? `data:image/png;base64,${png.toString('base64')}` : null));
     figs[i] = applyDescription(f, parseDescription(answer.text), { model: answer.model, at: new Date().toISOString(), with_image: !!png });
     described++; tokens += answer.tokens;
     log(`figure ${f.id} p${f.page}: ${figs[i].kind}, ${figs[i].labels?.length ?? 0} labels, ${figs[i].tops?.length ?? 0} tops, ${answer.tokens} tokens`);
   }
-  // Deleted while this ran: saving now would bring it back.
-  if (!await getRecord(docId)) { log(`${docId}: deleted meanwhile`); return { described, skipped, tokens }; }
-  await saveFigures(docId, figs);
   const passages = figurePassages(figs, record, known);
-  if (passages.length) await upsertPassages(passages, await embed(passages.map(embeddingText)), record.access ?? inStore());
-  await saveRecord({ ...record, figures: figs.length, tops: documentTops(figs, record) });
+  await permits.saveFigures(docId, figs);
+  await permits.index(passages, record.access ?? inStore());
+  // Deleted or shared while this ran: what was just saved must not outlive the file.
+  if (!await permits.change(docId, (r) => ({ ...r, figures: figs.length, tops: documentTops(figs, r) }))) {
+    await erasePermit(permits, docId, passages.map((p) => p.id));
+    log(`${docId}: deleted meanwhile`); return { described, skipped, tokens };
+  }
   log(`${docId}: ${described} figures described, ${skipped} skipped, ${passages.length} figure passages, ${tokens} tokens`);
   return { described, skipped, tokens };
 }
+
+/** Search first: if this fails part way, the record is still there to try again. */
+export async function erasePermit(permits: PermitStore, docId: string, justIndexed: string[] = []): Promise<void> { await permits.unindex(docId, justIndexed); await permits.remove(docId); }

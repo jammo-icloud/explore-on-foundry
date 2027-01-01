@@ -1,17 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { embed, hybridSearch } from '../lib/azure-ai';
 import { nameKey } from '../core/component';
 import type { DocRecord } from '../core/types';
 import { curatedStore } from '../lib/doc-store';
-import { liveImports } from '../lib/imports';
 import { accessOf, getPermit, listPermits } from '../lib/permits';
 import { checkLink, fetchShared } from '../lib/sharepoint';
 import { formationAt } from '../lib/figures';
 import { InputError } from '../lib/usgs';
 import { BASE, normaliseWellId } from '../lib/wells';
-import { ACTION, READ, run, type ToolEnv } from './env';
+import { ACTION, importsOf, permitsOf, READ, run, type ToolEnv } from './env';
 import { brief, libraryOf } from './library';
 
 // Documents: a customer brings files, asks for them to be imported, and then searches them with
@@ -31,7 +29,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
     annotations: READ,
   }, (a) => run(env, 'list_documents', async () => {
     const well = a.well_id?.trim() || null, swd = well && /^\s*(swd)?[\s-]*\d+\s*$/i.test(well) ? normaliseWellId(well) : null;
-    const [mine, permits, files] = await Promise.all([env.who && !env.core ? liveImports().list(env.who.id) : [], env.core || (well && !swd) ? [] : listPermits(env.who), swd ? [] : libraryOf(env).list()]);
+    const [mine, permits, files] = await Promise.all([env.who ? importsOf(env).list(env.who.id) : [], well && !swd ? [] : listPermits(permitsOf(env), env.who), swd ? [] : libraryOf(env).list()]);
     const found = files.filter((d) => !well || d.entities.some((e) => nameKey(e.name) === nameKey(well)));
     // Private ones first: they're what the person just added.
     found.sort((x, y) => x.access.scope.localeCompare(y.access.scope) || x.source_name.localeCompare(y.source_name));
@@ -60,7 +58,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
     for (const link of links) {
       try {
         const f = await fetchShared(link, env.userToken);
-        const id = await liveImports().add(env.who.id, { name: f.name, bytes: f.bytes, source_url: f.web_url });
+        const id = await importsOf(env).add(env.who.id, { name: f.name, bytes: f.bytes, source_url: f.web_url });
         env.enqueue([{ import: id, owner: env.who.id }]);
         queued.push({ name: f.name, kb: Math.round(f.size / 1024) });
       } catch (err) { if (!(err instanceof InputError)) throw err; failed.push({ link, why: err.message }); }
@@ -84,8 +82,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
     const well = a.well_id ? normaliseWellId(a.well_id) : undefined;
     const form = a.form ? String(a.form) : undefined;
     if (form && !['W-14', 'H-5', 'well-record', 'seismicity', 'unknown'].includes(form)) throw new InputError('form must be W-14, H-5, well-record or seismicity');
-    const [vector] = await embed([query]);
-    const hits = await hybridSearch(env.who, query, vector, { top: 6, well_id: well, form });
+    const hits = await permitsOf(env).search(env.who, query, { top: 6, well_id: well, form });
     // A long table filtered to one well: send its header and that well's rows, not the first 700 characters.
     const w = well ? BASE.find((b) => b.well_id === well) : undefined;
     const ids = w ? [w.rrc.api_no, w.rrc.uic_number.replace(/^0+/, '')] : [];
@@ -111,7 +108,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
     annotations: READ,
   }, (a) => run(env, 'get_document', async () => {
     const id = String(a.doc_id ?? '').trim();
-    const r = env.core ? null : await getPermit(env.who, id);
+    const r = await getPermit(permitsOf(env), env.who, id);
     if (!r) {
       const lib = libraryOf(env), d = await lib.get(id);
       if (!d) throw new InputError('no such document');
@@ -142,7 +139,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
     const reason = String(a.reason ?? '').trim();
     if (reason.length < 5) throw new InputError('reason is required');
     // Published records are for the whole company, so a private document never feeds one.
-    const docs = (await listPermits(env.who)).filter((d) => d.well_id === well && accessOf(d).scope === 'store');
+    const docs = (await listPermits(permitsOf(env), env.who)).filter((d) => d.well_id === well && accessOf(d).scope === 'store');
     if (!docs.length) throw new InputError(`no shared documents for ${well}`);
     const facts = docs.flatMap((d) => d.facts
       .filter((f) => f.status === 'verified' || (a.include_unverified === true && f.status === 'unverified'))
