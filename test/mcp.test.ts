@@ -21,7 +21,7 @@ test('every read is labelled read-only and every action is not, so Copilot asks 
   const { client } = await connect();
   const tools = (await client.listTools()).tools;
   const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
-  const reads = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near', 'show_map', 'map_data', 'map_picture', 'list_documents', 'search_documents', 'get_document', 'ask_advisor', 'search_subsurface', 'subsurface_wells', 'review_data', 'load_status', 'list_findings'];
+  const reads = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near', 'show_map', 'map_data', 'map_picture', 'map_mesh', 'list_documents', 'search_documents', 'get_document', 'ask_advisor', 'search_subsurface', 'subsurface_wells', 'review_data', 'load_status', 'list_findings'];
   const actions = ['reduce_injection_rate', 'increase_injection_rate', 'shut_in_well', 'import_documents', 'publish_well_record', 'share_document', 'delete_document', 'save_findings', 'delete_findings', 'create_report', 'remove_shared_document', 'approve_rule', 'undo_rule', 'load_store'];
   assert.deepEqual(tools.map((t) => t.name).sort(), [...reads, ...actions].sort());
   for (const n of reads) assert.equal(byName[n].annotations?.readOnlyHint, true, n);
@@ -62,7 +62,7 @@ test('SharePoint links: Graph share ids, only tenant links, only PDFs', () => {
   assert.throws(() => checkLink('http://contoso.sharepoint.com/x'), /only SharePoint/);
   assert.throws(() => checkLink('https://sharepoint.com.evil.example/x'), /only SharePoint/);
   assert.equal(inboxName('Shared Documents/W-14 permit (2014).pdf'), 'W-14 permit (2014).pdf');
-  assert.throws(() => inboxName('notes.docx'), /only PDF files and LAS/);
+  assert.throws(() => inboxName('notes.docx'), /only PDF files, LAS well logs and GOCAD/);
 });
 
 test('ask_advisor returns the Foundry agent\'s answer, version and the tools it used', () => {
@@ -83,7 +83,7 @@ test('ask_advisor returns the Foundry agent\'s answer, version and the tools it 
 test('the copilot profile offers the advisor, the map and document import, and hides the well actions', async () => {
   const { client } = await connect({}, 'copilot');
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['approve_rule', 'ask_advisor', 'create_report', 'delete_document', 'delete_findings', 'import_documents', 'list_documents', 'list_findings', 'load_status', 'load_store', 'map_data', 'map_picture', 'remove_shared_document', 'review_data', 'save_findings', 'share_document', 'show_map', 'undo_rule']);
+  assert.deepEqual(names, ['approve_rule', 'ask_advisor', 'create_report', 'delete_document', 'delete_findings', 'import_documents', 'list_documents', 'list_findings', 'load_status', 'load_store', 'map_data', 'map_mesh', 'map_picture', 'remove_shared_document', 'review_data', 'save_findings', 'share_document', 'show_map', 'undo_rule']);
   const r = await client.callTool({ name: 'shut_in_well', arguments: { well_id: 'SWD-014', reason: 'test' } });
   assert.equal(r.isError, true); // not offered, so not callable
   assert.equal((await client.listResources()).resources.length, 1); // the widget is still there

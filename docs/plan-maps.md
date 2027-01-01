@@ -49,6 +49,8 @@ An engine that draws depth (`deep: true`) shows where the ground is, so wells an
 - **The scene holds them, as it does wells:** a survey line, an area, and a section, which is a report's picture with the line it runs along and its top and bottom depths.
 - **Every engine draws the flat parts.** Cesium also hangs the section's picture underground. The others show where it runs.
 - **Pictures come separately,** through the app-only tool `map_picture`, so the map's own data stays small. A map hangs at most 12.
+- **Surfaces and faults** from a 3D model work the same way: the scene holds the outline and depths, and the mesh comes through `map_mesh`. At most 8 on a map. The core works out the light and the colour (`src/map/skin.ts`), so every engine would show the same shape. Each has a button, since one covers another. Flat maps show the area covered.
+- **A click on a surface gives its depth there,** and that of the others shown at the same spot.
 - **Depth is exaggerated for wide areas.** The scene works out how much, the map says it, and a button shows true depth.
 - **The block says which way to look first,** so that no section is seen edge on.
 

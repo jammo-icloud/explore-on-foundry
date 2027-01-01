@@ -32,12 +32,14 @@ export interface MapsAccess {
 
 /** Something on the map that isn't a point: a survey line, an area, or the stretch of a line that a section in a report shows. */
 export interface MapShape {
-  id: string; kind: 'line' | 'area' | 'section'; label: string;
-  /** Degrees, WGS 84. A line's or section's two ends, in the order of its shots or its picture's left and right. An area's corners, closed. */
+  id: string; kind: 'line' | 'area' | 'section' | 'surface' | 'fault'; label: string;
+  /** Degrees, WGS 84. A line's or section's two ends, in the order of its shots or its picture's left and right. An area's corners, or those of the box a surface covers, closed. */
   points: Array<[number, number]>;
   properties: Record<string, string | number | boolean | null>;
   /** A section whose vertical axis is depth: metres below sea level at its top and bottom, and the picture to hang there. */
   wall?: { top_m: number; bottom_m: number; picture: Picture };
+  /** A surface or fault from a 3D model: metres below sea level at its top and bottom. The surface itself comes from map_mesh. */
+  mesh?: { doc_id: string; top_m: number; bottom_m: number };
 }
 /** A figure in a file, and the part of it that is the plot, as fractions. */
 export interface Picture { doc_id: string; figure: string; plot: { x0: number; y0: number; x1: number; y1: number } }
@@ -203,6 +205,8 @@ export async function buildMapView(
 }
 
 const SECTIONS_MOST = 12; // each brings a picture of about a megabyte
+/** More than this can't be told apart, by colour or one above another. Faults are counted with them. */
+export const SURFACES_MOST = 8;
 /** Where in its source something is, in words. */
 const sourceOf = (file: string, at: unknown) => { const p = (at as { page?: number } | null)?.page; return p ? `${file}, page ${p}` : file; };
 /** One section for the map, or why it can't be there. */
@@ -219,7 +223,14 @@ function sectionShape(r: Resolved): { shape: MapShape; flat: string | null } | {
     },
   };
 }
-export interface Below { placed: Placed[]; unplaced: Array<{ name: string; reason: string }>; sections?: Resolved[] }
+/** One surface or fault for the map, or why it can't be there. Without a depth it has no place underground, and its outline alone would say little. */
+function surfaceShape(r: Resolved): { shape: MapShape } | { name: string; reason: string } {
+  const at = r.spatial, v = r.vertical, why = (i: string) => r.gaps.find((g) => g.interface === i)?.reason, name = `${r.section} (${r.source_name})`;
+  if (!at || at.shape.type !== 'Polygon') return { name, reason: why('Spatial') ?? 'its place is not established' };
+  if (v?.reference !== 'TVDSS') return { name, reason: v ? 'it is in two-way travel time, and no conversion to depth is approved' : why('Vertical') ?? 'its depth is not established' };
+  return { shape: { id: r.id, kind: r.entities[0]?.type === 'fault' ? 'fault' : 'surface', label: r.section, points: at.shape.coordinates[0], mesh: { doc_id: r.doc_id, top_m: v.top, bottom_m: v.bottom }, properties: { top: Math.round(v.top), bottom: Math.round(v.bottom), source_crs: at.crs, location_status: at.status, basis: at.basis, source: r.source_name } } };
+}
+export interface Below { placed: Placed[]; unplaced: Array<{ name: string; reason: string }>; sections?: Resolved[]; surfaces?: Resolved[] }
 
 /** What the company's own files place on a map: wells, survey lines, areas, and sections when asked for. Only an established location reaches this. */
 export function subsurfaceMap(b: Below, title: unknown, maps: MapsAccess | null, now = new Date()): { view: MapView; left: Array<{ name: string; reason: string }> } {
@@ -235,6 +246,9 @@ export function subsurfaceMap(b: Below, title: unknown, maps: MapsAccess | null,
     if (s.shape.wall && ++hung > SECTIONS_MOST) { left.push({ name: s.shape.label, reason: `only ${SECTIONS_MOST} sections fit on one map; ask for it by name` }); continue; }
     shapes.push(s.shape); if (s.flat) left.push({ name: `${s.shape.label} (underground only)`, reason: s.flat });
   }
+  const layers: MapShape[] = [];
+  for (const r of b.surfaces ?? []) { const s = surfaceShape(r); if ('reason' in s) left.push(s); else if (layers.length >= SURFACES_MOST) left.push({ name: s.shape.label, reason: `only ${SURFACES_MOST} surfaces fit on one map; ask for it by name` }); else layers.push(s.shape); }
+  shapes.push(...layers.sort((x, y) => Number(x.kind === 'fault') - Number(y.kind === 'fault') || x.mesh!.top_m + x.mesh!.bottom_m - y.mesh!.top_m - y.mesh!.bottom_m)); // from the top down, faults last
   const extent: [string, string] = [monthStart(now, 1) + 'T00:00:00Z', now.toISOString()], n = b.unplaced.length;
   const corners = shapes.flatMap((s) => s.points.map((p): Location => ({ id: s.id, kind: 'well', label: '', geometry: { type: 'Point', coordinates: p }, properties: {} }))), bbox = bboxOf([...features, ...corners]);
   const view: MapView = {
@@ -247,11 +261,12 @@ export function subsurfaceMap(b: Below, title: unknown, maps: MapsAccess | null,
   return { view, left };
 }
 export function summariseSubsurface(v: MapView, unplaced: Array<{ name: string; reason: string }>): string {
-  const why = new Map<string, string[]>(), walls = v.shapes?.filter((s) => s.wall) ?? [];
+  const why = new Map<string, string[]>(), walls = v.shapes?.filter((s) => s.wall) ?? [], meshes = v.shapes?.filter((s) => s.mesh) ?? [];
   for (const u of unplaced) why.set(u.reason, [...(why.get(u.reason) ?? []), u.name]);
   return [
     `Map shown to the user: "${v.title}", ${countsOf(v)}.`,
     ...(walls.length ? [`Hung underground where the map has depth: ${walls.map((s) => `${s.label} (placed to within ${s.properties.within_km} km along its line)`).join('; ')}. They are interpreted sections from reports, not measurements.`] : []),
+    ...(meshes.length ? [`Drawn underground where the map has depth, each with a button to hide it: ${meshes.map((s) => `${s.label} (${s.properties.top} to ${s.properties.bottom} m below sea level)`).join('; ')}. They are interpretations from a 3D model, not measurements. Clicking one gives its depth there.`] : []),
     ...[...why].map(([r, n]) => `Left off the map (${n.length}): ${n.slice(0, 5).join(', ')}${n.length > 5 ? '…' : ''}: ${r}.`),
   ].join('\n');
 }

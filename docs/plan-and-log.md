@@ -895,3 +895,10 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Checked with made-up services:** a stop, a service that is down, a figure that always fails, deleting and sharing midway, and a change of who may see the file midway. 137 tests pass, none skipped.
 - **Deployed 2027-01-01** to both apps, with a new version of the explore-advisor agent. All 34 live checks pass, and the hourly check is registered.
 - **Not done:** no report has been imported since, so the job itself hasn't run in Azure, and its wording hasn't been seen in Copilot. The live install still uses the Otway profile, which doesn't know the Capel survey lines.
+
+### Surfaces and faults underground (2027-01-01)
+
+- **Asked for by the user:** step 4 of [plan-capel-faust.md](plan-capel-faust.md). Results and limits are there.
+- **A new component reads GOCAD surfaces.** Privacy, citations and placement work as for every other file. Travel time is never drawn as depth.
+- **Checked:** 143 tests pass, none skipped. `/check.html` passes in Cesium, Leaflet and Mapbox (real token).
+- **Not done:** not deployed, and not seen in Copilot.

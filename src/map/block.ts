@@ -32,7 +32,7 @@ function facing(scene: Scene): number {
 }
 /** Null when nothing in the scene has a depth: a block would then show a depth nobody gave. */
 export function blockOf(scene: Scene): Block | null {
-  const places = scene.things.flatMap((t) => [t.at, ...(t.path ?? [])]), deepest = -Math.min(0, ...places.map((p) => p.z), ...scene.things.map((t) => t.wall?.bottom ?? 0)), k = scene.deeper;
+  const places = scene.things.flatMap((t) => [t.at, ...(t.path ?? [])]), deepest = -Math.min(0, ...places.map((p) => p.z), ...scene.things.map((t) => t.wall?.bottom ?? t.sheet?.bottom ?? 0)), k = scene.deeper;
   if (!deepest) return null;
   const lons = places.map((p) => p.lon), lats = places.map((p) => p.lat), b = scene.bounds;
   if (b) { lons.push(b[0], b[2]); lats.push(b[1], b[3]); }

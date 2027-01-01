@@ -3,8 +3,10 @@
  * engine, the scrubber and the overlay in step. The only file that talks to a renderer.
  */
 import { blockOf, type Block } from '../../../src/map/block';
-import { Frames, keyOf, popup, shown, windowStats } from '../../../src/map/frame';
-import { deepened, type Picture, type Scene } from '../../../src/map/scene';
+import { zAt, type Mesh } from '../../../src/core/mesh';
+import { depthsHere, Frames, keyOf, popup, shown, windowStats } from '../../../src/map/frame';
+import { deepened, isPlan, type Picture, type Scene, type Sheet, type Thing } from '../../../src/map/scene';
+import { skinOf, type Skin } from '../../../src/map/skin';
 import { EARTH, TONES, type Theme, type Tone } from '../../../src/map/style';
 import { Timeline } from '../../../src/map/timeline';
 import type { Basemap, MakeRenderer, Renderer, Spot, Stage } from '../renderers/contract';
@@ -16,32 +18,36 @@ const $ = (id: string) => document.getElementById(id)!;
 
 /** One figure's picture, as the host gives it. */
 export type Pictures = (p: Picture) => Promise<ImageBitmap>;
+/** One surface's points (longitude, latitude, metres below sea level) and triangles, as the host gives them. */
+export type Meshes = (doc_id: string) => Promise<{ points: number[]; triangles: number[] }>;
 
 /** `engines`: the one chosen, then what to use if it can't start. */
 export function page(engines: MakeRenderer[]) {
   const el = $('map');
-  let scene: Scene | null = null, frames: Frames | null = null, basemap: Basemap | null = null, token: Stage['token'] = null, renderer: Renderer | null = null, theme: Theme = 'light', picked: string | null = null, waiting = false, starting = 0, block: Block | null = null, missing = '', where: Spot | null = null, usual = 1, pictures: Pictures | null = null;
-  const hung = new Map<string, Promise<HTMLCanvasElement>>();
+  let scene: Scene | null = null, frames: Frames | null = null, basemap: Basemap | null = null, token: Stage['token'] = null, renderer: Renderer | null = null, theme: Theme = 'light', picked: string | null = null, waiting = false, starting = 0, block: Block | null = null, missing = '', where: Spot | null = null, usual = 1, pictures: Pictures | null = null, meshes: Meshes | null = null;
+  const hung = new Map<string, Promise<HTMLCanvasElement>>(), sheets = new Map<string, ReturnType<Meshes>>(), come = new Map<string, Mesh>(), hidden = new Set<string>();
   const time = new Timeline({ every: (fn, ms) => window.setInterval(fn, ms), stop: (h) => window.clearInterval(h) });
   const over = overlay($('over'), $('legend'), () => pick(null)), floor = ground($('over')), track = scrubber(time, () => ({ scene, theme }));
   const chosen = () => scene?.things.find((x) => keyOf(x) === picked);
   const place = () => {
-    const any = renderer?.locate.bind(renderer) ?? null, locate = renderer?.deep ? any : null, t = chosen(), at = t?.at ?? null, own = t?.wall && locate ? null : where;
+    const any = renderer?.locate.bind(renderer) ?? null, locate = renderer?.deep ? any : null, t = chosen(), at = t?.at ?? null, own = t?.wall && locate ? null : where, under = Boolean(own && t?.sheet && own.z < 0);
     // A line's popup belongs where it was clicked: its own place may be far out of view.
-    over.place((k) => (own && any && k === picked ? within(any(own)) : renderer?.screen(k) ?? null), !locate || !at || at.z >= 0 ? 'over' : t?.wall ? 'under' : 'beside'); floor.place(block, locate, t?.wall ? null : at);
+    over.place((k) => (own && any && k === picked ? within(any(own)) : renderer?.screen(k) ?? null), under ? 'beside' : !locate || !at || at.z >= 0 ? 'over' : t?.wall ? 'under' : 'beside'); floor.place(block, locate, under ? own : t?.wall ? null : at);
   };
 
   const draw = () => {
     if (!scene || !frames) return;
     $('stats').textContent = windowStats(scene, time);
     if (!renderer) return;
-    const marks = frames.at(time);
+    const marks = frames.at(time).filter((m) => !hidden.has(m.key));
     renderer.draw(marks); over.marks(marks); say(); place();
   };
+  /** The other surfaces shown at that spot. Not faults: they stand too steeply for one depth. */
+  const beneath = (at: Spot, not: Thing) => scene!.things.flatMap((o) => { const m = o.kind === 'surface' && o !== not && !hidden.has(keyOf(o)) ? come.get(o.sheet!.doc_id) : undefined, z = m ? zAt(m, at.lon, at.lat)[0] : undefined; return z === undefined ? [] : [{ label: o.label, m: z }]; });
   /** Said again each frame: its figures are for the window. It closes when its mark leaves the window. */
-  const say = () => { const t = chosen(); if (!t || !shown(t, time)) picked = null; over.popup(picked, picked && t ? popup(scene!, t, time) : null); };
+  const say = () => { const t = chosen(); if (!t || !shown(t, time) || hidden.has(picked!)) picked = null; over.popup(picked, picked && t ? popup(scene!, t, time, t.sheet && where && where.z < 0 ? depthsHere(-where.z / t.sheet.deeper, beneath(where, t)) : []) : null); };
   const within = (p: { x: number; y: number } | null) => (p && p.x >= 0 && p.y >= 0 && p.x <= el.clientWidth && p.y <= el.clientHeight ? p : null);
-  const pick = (key: string | null, at?: Spot) => { picked = key; const k = chosen()?.kind; where = (k === 'line' || k === 'section' || k === 'area') && at ? at : null; say(); place(); };
+  const pick = (key: string | null, at?: Spot) => { picked = key; const k = chosen()?.kind; where = k && isPlan(k) && at ? at : null; say(); place(); };
   time.onChange(draw);
 
   // A host may show the frame only after this runs. Fitting to no size breaks a map for good, so wait for one.
@@ -51,11 +57,11 @@ export function page(engines: MakeRenderer[]) {
   const real = document.createElement('button'); real.id = 'real'; real.hidden = true; $('home').after(real);
   real.addEventListener('click', () => {
     if (!scene || !renderer) return;
-    scene = deepened(scene, scene.deeper > 1 ? 1 : usual); frames = new Frames(scene); depths(); draw(); waiting = true; fit();
+    where = null; if (chosen()?.sheet) picked = null; scene = deepened(scene, scene.deeper > 1 ? 1 : usual); frames = new Frames(scene); depths(); draw(); waiting = true; fit();
   });
   const depths = () => {
     const r = renderer!; block = r.deep && r.block ? blockOf(scene!) : null; r.block?.(block);
-    over.legend(scene!, r.symbols, r.deep, block, r.deep || r.background === 'own' /* that map's credits may not be covered */);
+    over.legend(scene!, hidden, (k) => { if (!hidden.delete(k)) hidden.add(k); depths(); draw(); }, r.symbols, r.deep, block, r.deep || r.background === 'own' /* that map's credits may not be covered */);
     real.hidden = !r.deep || usual === 1; real.textContent = scene!.deeper > 1 ? 'True depth' : `Depth ×${usual}`;
   };
   /** Cut to its plot, so an engine only has to hang it. */
@@ -67,13 +73,17 @@ export function page(engines: MakeRenderer[]) {
     });
     hung.set(key, had); had.catch(() => hung.delete(key)); return had;
   };
+  const skin = (s: Sheet): Promise<Skin> => {
+    let had = sheets.get(s.doc_id); if (!had) { had = meshes ? meshes(s.doc_id) : Promise.reject(new Error('no surfaces here')); sheets.set(s.doc_id, had); had.catch(() => sheets.delete(s.doc_id)); }
+    return had.then((m) => { come.set(s.doc_id, m); return skinOf(m, s.deeper); });
+  };
   new ResizeObserver(() => { renderer?.resize(); fit(); place(); }).observe(el);
 
   async function start() {
     const mine = ++starting; renderer?.destroy(); renderer = null; el.replaceChildren();
     for (const make of engines) {
       const r = make(); let on = true;
-      const stage: Stage = { el, theme, basemap, token, picture, onPick: (k: string | null, at?: Spot) => { if (on && renderer === r) pick(k, at); }, onMove: () => { if (renderer === r) place(); }, onProblem: (m: string) => console.warn(`${r.engine}: ${m}`) };
+      const stage: Stage = { el, theme, basemap, token, picture, skin, onPick: (k: string | null, at?: Spot) => { if (on && renderer === r) pick(k, at); }, onMove: () => { if (renderer === r) place(); }, onProblem: (m: string) => console.warn(`${r.engine}: ${m}`) };
       try { await r.mount(stage); } catch (err) { on = false; console.warn(`${r.engine} can't draw here: ${(err as Error).message}`); try { r.destroy(); } catch { /* it never started */ } el.replaceChildren(); continue; }
       if (mine !== starting) { r.destroy(); return; }
       $('nomap').textContent = r.background === 'own' ? '' : missing;
@@ -82,8 +92,8 @@ export function page(engines: MakeRenderer[]) {
     $('nomap').textContent = 'This browser can\'t draw the map.';
   }
   return {
-    async show(s: Scene, b: Basemap | null, t: Stage['token'] = null, without = 'This server has no Azure Maps access configured, so there is no background map.', p: Pictures | null = null) {
-      pictures = p; hung.clear(); usual = s.deeper; where = null;
+    async show(s: Scene, b: Basemap | null, t: Stage['token'] = null, without = 'This server has no Azure Maps access configured, so there is no background map.', p: Pictures | null = null, m: Meshes | null = null) {
+      pictures = p; meshes = m; hung.clear(); sheets.clear(); come.clear(); hidden.clear(); usual = s.deeper; where = null;
       scene = s; frames = new Frames(s); basemap = b; token = t; picked = null;
       document.body.classList.toggle('subsurface', s.about === 'subsurface');
       $('title').textContent = s.title; $('subtitle').textContent = s.subtitle; $('sources').textContent = s.notes.join(' · ');
@@ -99,7 +109,7 @@ export function page(engines: MakeRenderer[]) {
       renderer?.theme(t); track.draw();
     },
     /** For checks: what the page thinks is true. */
-    state: () => ({ engine: renderer?.engine ?? null, window: [time.from, time.to], picked, bounds: renderer?.bounds() ?? null, marks: frames?.at(time).map((m) => m.key) ?? [], screen: (k: string) => renderer?.screen(k) ?? null }),
+    state: () => ({ engine: renderer?.engine ?? null, window: [time.from, time.to], picked, bounds: renderer?.bounds() ?? null, marks: frames?.at(time).map((m) => m.key).filter((k) => !hidden.has(k)) ?? [], screen: (k: string) => renderer?.screen(k) ?? null }),
     pick, time,
   };
 }

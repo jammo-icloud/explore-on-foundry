@@ -25,15 +25,20 @@ export interface Position {
   given_in: string | null;
 }
 /** A section is the stretch of a survey line that a picture in a report shows. */
-export type Kind = 'well' | 'earthquake' | 'line' | 'section' | 'area';
+export type Kind = 'well' | 'earthquake' | 'line' | 'section' | 'area' | 'surface' | 'fault';
+/** Kinds drawn from above as a path, with no symbol of their own. */
+export const isPlan = (k: Kind) => k !== 'well' && k !== 'earthquake';
 export type { Picture };
 /** A picture standing upright along a path, its left side at the path's start. `top` and `bottom` are heights to draw at, as Position.z. */
 export interface Wall { top: number; bottom: number; picture: Picture }
+/** A surface underground. The page fetches it by `doc_id` and turns it into a Skin. `top` and `bottom` are heights to draw at. `solid`: nothing is under it. */
+export interface Sheet { doc_id: string; top: number; bottom: number; deeper: number; layer: number; solid: boolean }
 export interface Thing {
   id: string; kind: Kind; label: string; at: Position;
   /** A well's path down from `at`, when it is known. A line's or section's course, or an area's edge: there `at` is only where its name goes. */
   path: Position[] | null;
   wall?: Wall;
+  sheet?: Sheet;
   time: number | null;                 // ms, for something that happened at a moment
   facts: Record<string, string | number | boolean | null>;
 }
@@ -61,7 +66,7 @@ export function sceneOf(v: MapView): Scene {
   const series = v.series.map((x): Series => ({ of: x.entity_id, unit: x.unit, points: x.points.map((p) => ({ t: Date.parse(`${p.t}T00:00:00Z`), v: p.v })) }));
   const period: [number, number] = [Date.parse(v.time_extent[0]), Date.parse(v.time_extent[1])];
   const ground = (p: Record<string, unknown>) => (typeof p.ground_m === 'number' ? p.ground_m : null);
-  const shapes = v.shapes ?? [], deeper = depthScale(v), level = shapes.some((x) => x.wall) || v.features.some((f) => typeof f.properties.depth_km === 'number' && ground(f.properties) === null) ? 'sea level' : 'ground';
+  const shapes = v.shapes ?? [], deeper = depthScale(v), level = shapes.some((x) => x.wall || x.mesh) || v.features.some((f) => typeof f.properties.depth_km === 'number' && ground(f.properties) === null) ? 'sea level' : 'ground';
   return {
     level, deeper, about: below ? 'subsurface' : 'operations', title: v.title, focus: v.focus, bounds: v.bbox, period, window: [Date.parse(v.window[0]), Date.parse(v.window[1])], drawn_from_magnitude: from,
     subtitle: below ? (shapes.length ? `${countsOf(v)} with an established location` : `${s.wells} wells with an established location`)
@@ -77,36 +82,36 @@ export function sceneOf(v: MapView): Scene {
           height, ground_m: ground(p), z: zOf(height, ground(p), level) * deeper,
         },
       };
-    }), ...(['line', 'section', 'area'] as const).flatMap((k) => shapes.filter((x) => x.kind === k).map((x) => drawnShape(x, deeper)))],
+    }), ...(['line', 'section', 'area', 'surface', 'fault'] as const).flatMap((k) => { const some = shapes.filter((x) => x.kind === k); return some.map((x, i) => drawnShape(x, deeper, i, k === 'fault' || i === some.length - 1)); })],
     series: new Map(series.map((x) => [x.of, x])), charted: series[0] ?? null,
   };
 }
 
 const PIECE = 50_000; // metres: a long line is cut up to follow the curve of the earth, which over this much is 50 m. Shorter, and rounding to pixels puts kinks in it
 /** A line, section or area as a thing: its course in short pieces, and a picture hung from it when its depth is known. */
-function drawnShape(s: MapShape, deeper: number): Thing {
+function drawnShape(s: MapShape, deeper: number, layer: number, solid: boolean): Thing {
   const top = s.wall ? -s.wall.top_m * deeper : 0, given_in = typeof s.properties.source_crs === 'string' ? s.properties.source_crs : null;
   const put = ([lon, lat]: [number, number]): Position => ({ lon, lat, height: s.wall ? { m: -s.wall.top_m, from: 'sea level' } : null, ground_m: null, z: top, accuracy_m: null, given_in });
   const path = s.points.slice(1).flatMap((b, i) => { const a = s.points[i], n = Math.max(1, Math.ceil(between(a, b).metres / PIECE)); return Array.from({ length: n }, (_, k) => put(along(a, b, k / n))); }).concat(put(s.points.at(-1)!));
   const north = path.reduce((m, p) => (p.lat > m.lat ? p : m));
   const middle = put(along(s.points[0], s.points.at(-1)!, 0.5)), foot = s.wall ? { ...middle, height: { m: -s.wall.bottom_m, from: 'sea level' as const }, z: -s.wall.bottom_m * deeper } : middle; // so what is said about a section goes under it
-  return { id: s.id, kind: s.kind, label: s.label, at: s.kind === 'area' ? north : s.kind === 'section' ? foot : path[0], path, time: null, facts: s.properties, ...(s.wall ? { wall: { top, bottom: -s.wall.bottom_m * deeper, picture: s.wall.picture } } : {}) };
+  return { id: s.id, kind: s.kind, label: s.label, at: s.kind === 'area' || s.mesh ? north : s.kind === 'section' ? foot : path[0], path, time: null, facts: s.properties, ...(s.wall ? { wall: { top, bottom: -s.wall.bottom_m * deeper, picture: s.wall.picture } } : {}), ...(s.mesh ? { sheet: { doc_id: s.mesh.doc_id, top: -s.mesh.top_m * deeper, bottom: -s.mesh.bottom_m * deeper, deeper, layer, solid } } : {}) };
 }
 /** Sections run for hundreds of kilometres and go down a few, so at true scale they'd be a hair's breadth. A round number that makes them about a sixth as high as the map is wide. */
 function depthScale(v: MapView): number {
-  const deepest = Math.max(0, ...(v.shapes ?? []).map((s) => s.wall?.bottom_m ?? 0)), b = v.bbox; if (!deepest || !b) return 1;
+  const deepest = Math.max(0, ...(v.shapes ?? []).map((s) => s.wall?.bottom_m ?? (s.kind === 'surface' ? s.mesh?.bottom_m : 0) ?? 0)), b = v.bbox; if (!deepest || !b) return 1;
   const want = between([b[0], b[1]], [b[2], b[3]]).metres / 1.4 / 6 / deepest;
   return [10, 5, 2].find((k) => k <= want * 1.2) ?? 1;
 }
 /** The same scene with depth drawn another number of times deeper. */
 export function deepened(s: Scene, deeper: number): Scene {
   const k = deeper / s.deeper, move = (p: Position): Position => ({ ...p, z: p.z * k });
-  return { ...s, deeper, things: s.things.map((t) => ({ ...t, at: move(t.at), path: t.path && t.path.map(move), ...(t.wall ? { wall: { ...t.wall, top: t.wall.top * k, bottom: t.wall.bottom * k } } : {}) })) };
+  return { ...s, deeper, things: s.things.map((t) => ({ ...t, at: move(t.at), path: t.path && t.path.map(move), ...(t.wall ? { wall: { ...t.wall, top: t.wall.top * k, bottom: t.wall.bottom * k } } : {}), ...(t.sheet ? { sheet: { ...t.sheet, top: t.sheet.top * k, bottom: t.sheet.bottom * k, deeper } } : {}) })) };
 }
 
 /** "1 well, 23 survey lines and 2 sections". */
 export function countsOf(v: Pick<MapView, 'summary' | 'shapes'>): string {
-  const n = (k: MapShape['kind']) => v.shapes?.filter((s) => s.kind === k).length ?? 0, say = (c: number, one: string) => (c ? [`${c} ${one}${c === 1 ? '' : 's'}`] : []);
-  const all = [...say(v.summary.wells, 'well'), ...say(n('line'), 'survey line'), ...say(n('section'), 'section'), ...say(n('area'), 'area')];
+  const n = (k: MapShape['kind']) => v.shapes?.filter((s) => s.kind === k).length ?? 0, say = (c: number, one: string, many = `${one}s`) => (c ? [`${c} ${c === 1 ? one : many}`] : []);
+  const all = [...say(v.summary.wells, 'well'), ...say(n('line'), 'survey line'), ...say(n('section'), 'section'), ...say(n('area'), 'area'), ...say(n('surface'), 'surface'), ...say(n('fault'), 'set of faults', 'sets of faults')];
   return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0] ?? '0 wells';
 }

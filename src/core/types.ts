@@ -52,6 +52,8 @@ export interface Evidence {
   depth: { top: number; bottom: number; unit: 'm' | 'ft'; reference: 'MD' | 'TVD' | 'TVDSS' } | null;
   /** A picture in the file, with what it says. Left out for everything else. */
   figure?: Figure;
+  /** A surface or fault from a 3D model: what its vertical axis is, and its range, positive down. */
+  surface?: { axis: 'depth' | 'two-way time'; unit: 'm' | 's'; top: number; bottom: number };
   measure: { mnemonic: string; description: string; unit: string | null; count: number; min: number; max: number; mean: number } | null;
 }
 
@@ -137,6 +139,6 @@ export interface Resolved {
   interfaces: InterfaceName[];
   /** Interfaces this type supports and did not pass, and why. */
   gaps: Array<{ interface: InterfaceName; reason: string }>;
-  figure: Figure | null;
+  figure: Figure | null; surface?: Evidence['surface'];
   spatial: Spatial | null; vertical: Vertical | null; temporal: Temporal | null; measured: Measured | null;
 }

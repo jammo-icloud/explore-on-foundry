@@ -31,7 +31,7 @@ export function checkLink(raw: string): string {
 /** A file name safe for the inbox: the original name, without folders or odd characters. */
 export function inboxName(name: string): string {
   const base = name.split(/[\\/]/).pop()!.replace(/[^\w.\- ()]/g, '_').trim();
-  if (!/\.(pdf|las)$/i.test(base)) throw new InputError(`only PDF files and LAS well logs can be imported: ${name}`);
+  if (!/\.(pdf|las|ts)$/i.test(base)) throw new InputError(`only PDF files, LAS well logs and GOCAD surfaces (.ts) can be imported: ${name}`);
   return base.slice(0, 120);
 }
 

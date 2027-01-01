@@ -5,11 +5,12 @@
  * Heights. There is no terrain, so the ground drawn is the smooth ellipsoid, at height 0. The core gives each place
  * its height above that ground (Position.z), whatever its source measured from, so nothing is converted here.
  */
-import { MaterialAppearance, ArcType, BlendingState, CameraEventType, ColorGeometryInstanceAttribute, CullFace, GeometryInstance, PerInstanceColorAppearance, PolylineColorAppearance, PolylineGeometry, Primitive, PrimitiveCollection, Rectangle, RectangleGeometry, BoundingSphere, ComponentDatatype, Geometry, GeometryAttribute, PrimitiveType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
+import { MaterialAppearance, ArcType, BlendingState, CameraEventType, ColorGeometryInstanceAttribute, CullFace, GeometryInstance, PerInstanceColorAppearance, PolylineColorAppearance, PolylineGeometry, Primitive, PrimitiveCollection, Rectangle, RectangleGeometry, BoundingSphere, ComponentDatatype, Geometry, GeometryAttribute, PrimitiveType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, IntersectionTests, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
 import type { Block } from '../../../../src/map/block';
 import { changes, type Mark } from '../../../../src/map/frame';
-import type { Box4, Position } from '../../../../src/map/scene';
-import { EARTH, EDGE, ICONS, OPACITY, PLANS, STROKES, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
+import { isPlan, type Box4, type Position } from '../../../../src/map/scene';
+import type { Skin } from '../../../../src/map/skin';
+import { EARTH, EDGE, ICONS, OPACITY, PLANS, SEE_THROUGH, STROKES, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
 import type { Basemap, MakeRenderer, Renderer, Stage } from '../contract';
 import { ready } from './workers';
 
@@ -51,7 +52,7 @@ function picture(m: Mark, theme: Theme): HTMLCanvasElement {
 const cesium: MakeRenderer = (): Renderer => {
   let stage: Stage, theme: Theme, scene: View | null = null, canvas: HTMLCanvasElement, tiles: ImageryLayer | null = null, spots: BillboardCollection, lines: PolylineCollection, earth: PrimitiveCollection, walls: PrimitiveCollection, block: Block | null = null;
   let before = new Map<string, Mark>(), frame = 0, seen = new Matrix4(), refit: { box: Box4; padding: number } | null = null;
-  const drawn = new Map<string, { spot: Billboard | null; lines: Polyline[]; walls: unknown[]; at: Point }>(), off: Array<() => void> = [];
+  const drawn = new Map<string, { spot: Billboard | null; lines: Polyline[]; walls: unknown[]; at: Point; skin?: Skin }>(), off: Array<() => void> = [];
   const frustum = () => scene!.camera.frustum as InstanceType<typeof PerspectiveFrustum>;
 
   /** Where a point falls in the view, in pixels, whether or not anything is in front of it. Null behind the camera. */
@@ -81,14 +82,37 @@ const cesium: MakeRenderer = (): Renderer => {
       d.walls.push(walls.add(new Primitive({ geometryInstances: new GeometryInstance({ geometry, id: m.key }), appearance: appearance as never, asynchronous: false }))); scene.requestRender();
     }, (err) => stage.onProblem(`a section's picture: ${(err as Error).message}`));
   };
+  /** A surface underground, in its tone times the light at each point. See-through ones are drawn after the solid ones and hide nothing. */
+  const spread = (m: Mark, d: { lines: Polyline[]; walls: unknown[]; skin?: Skin }) => {
+    void stage.skin(m.sheet!).then((skin) => {
+      if (!scene || drawn.get(m.key) !== d) return;
+      const n = skin.light.length, values = new Float64Array(n * 3), colours = new Uint8Array(n * 4), tone = css(TONES[theme][m.tone]), alpha = Math.round(255 * (m.sheet!.solid ? 1 : SEE_THROUGH)), all: Point[] = [];
+      for (let i = 0; i < n; i++) {
+        const p = Cartesian3.fromDegrees(skin.points[i * 3], skin.points[i * 3 + 1], skin.points[i * 3 + 2]), l = skin.light[i] * 255; all.push(p);
+        values.set([p.x, p.y, p.z], i * 3); colours.set([tone.red * l, tone.green * l, tone.blue * l, alpha], i * 4);
+      }
+      const geometry = new Geometry({ attributes: { position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values }), color: new GeometryAttribute({ componentDatatype: ComponentDatatype.UNSIGNED_BYTE, componentsPerAttribute: 4, normalize: true, values: colours }) } as never, indices: skin.triangles as never, primitiveType: PrimitiveType.TRIANGLES, boundingSphere: BoundingSphere.fromPoints(all) });
+      const appearance = new PerInstanceColorAppearance({ flat: true, translucent: !m.sheet!.solid, closed: false, renderState: { depthTest: { enabled: true }, depthMask: m.sheet!.solid, cull: { enabled: false }, ...(m.sheet!.solid ? {} : { blending: BlendingState.ALPHA_BLEND }) } });
+      d.skin = skin; d.walls.push(walls.add(new Primitive({ geometryInstances: new GeometryInstance({ geometry, id: m.key }), appearance: appearance as never, asynchronous: false }))); scene.requestRender();
+    }, (err) => { if (scene && drawn.get(m.key) === d) d.lines.push(line(m.path!.map(at), m, 2, 1)); stage.onProblem(`a surface: ${(err as Error).message}`); });
+  };
+  /** Where a click meets a surface: the nearest of its triangles along the line of sight. */
+  const meets = (skin: Skin, p: { x: number; y: number }) => {
+    const ray = scene!.camera.getPickRay(p as never); if (!ray) return null;
+    const spot = (i: number) => Cartesian3.fromDegrees(skin.points[i * 3], skin.points[i * 3 + 1], skin.points[i * 3 + 2]), all = Array.from({ length: skin.light.length }, (_, i) => spot(i)), t = skin.triangles; let best = Infinity;
+    for (let k = 0; k < t.length; k += 3) { const far = IntersectionTests.rayTriangleParametric(ray, all[t[k]], all[t[k + 1]], all[t[k + 2]]); if (far !== undefined && far > 0 && far < best) best = far; }
+    if (best === Infinity) return null;
+    const q = Cartographic.fromCartesian(Cartesian3.add(ray.origin, Cartesian3.multiplyByScalar(ray.direction, best, new Cartesian3()), new Cartesian3()));
+    return { lon: CMath.toDegrees(q.longitude), lat: CMath.toDegrees(q.latitude), z: q.height };
+  };
   // A picture faces the camera, so at the surface its lower half would dip under the ground: those are drawn over it.
   const add = (m: Mark) => {
-    const p = at(m.at), plan = m.kind === 'line' || m.kind === 'section' || m.kind === 'area', mine: Polyline[] = [], pen = STROKES[m.kind];
+    const p = at(m.at), plan = isPlan(m.kind), mine: Polyline[] = [], pen = STROKES[m.kind];
     if (plan) {
       // A section whose depth is known hangs below its line; one without is the stretch of the line it covers.
-      if (!m.wall) mine.push(line(m.path!.map(at), m, pen.width, pen.alpha));
+      if (!m.wall && !m.sheet) mine.push(line(m.path!.map(at), m, pen.width, pen.alpha));
       const dot = m.size ? spots.add({ position: p, id: m.key, disableDepthTestDistance: Infinity }) : null; if (dot) look(m, dot);
-      const d = { spot: dot, lines: mine, walls: [], at: p }; drawn.set(m.key, d); if (m.wall) hang(m, d); return;
+      const d = { spot: dot, lines: mine, walls: [], at: p }; drawn.set(m.key, d); if (m.wall) hang(m, d); if (m.sheet) spread(m, d); return;
     }
     const spot = spots.add({ position: p, id: m.key, horizontalOrigin: HorizontalOrigin.CENTER, verticalOrigin: VerticalOrigin.CENTER, disableDepthTestDistance: m.at.z < 0 ? 0 : Infinity });
     look(m, spot);
@@ -189,7 +213,8 @@ const cesium: MakeRenderer = (): Renderer => {
       const lift = (e: PointerEvent) => {
         const p = spot(e), was = down; down = null; if (!was || Math.hypot(p.x - was.x, p.y - was.y) > 4) return;
         const hit = scene!.pick(p as never, 7, 7); const g = scene!.camera.pickEllipsoid(p as never), q = g && Cartographic.fromCartesian(g);
-        s.onPick(typeof hit?.id === 'string' ? hit.id : null, q ? { lon: CMath.toDegrees(q.longitude), lat: CMath.toDegrees(q.latitude), z: 0 } : undefined);
+        const key = typeof hit?.id === 'string' ? hit.id : null, skin = key && drawn.get(key)?.skin, on = skin && meets(skin, p);
+        s.onPick(key, on ? on : q ? { lon: CMath.toDegrees(q.longitude), lat: CMath.toDegrees(q.latitude), z: 0 } : undefined);
       };
       const lost = () => { cancelAnimationFrame(frame); s.onProblem('the browser took its WebGL context away'); };
       canvas.addEventListener('pointerdown', press); canvas.addEventListener('pointerup', lift); canvas.addEventListener('webglcontextlost', lost);

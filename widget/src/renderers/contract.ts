@@ -7,7 +7,8 @@
  */
 import type { Block } from '../../../src/map/block';
 import type { Mark } from '../../../src/map/frame';
-import type { Box4, Picture } from '../../../src/map/scene';
+import type { Box4, Picture, Sheet } from '../../../src/map/scene';
+import type { Skin } from '../../../src/map/skin';
 import type { SymbolBook, Theme } from '../../../src/map/style';
 
 /** The background map, from the core: it signs the requests, renews the token and remembers recent tiles. */
@@ -24,7 +25,9 @@ export interface Stage {
   token: (() => Promise<string>) | null;
   /** A section's picture, cut to its plot. Kept by the page, so ask as often as you like. Rejects when it can't be had. */
   picture(p: Picture): Promise<HTMLCanvasElement>;
-  /** The user clicked a mark, or empty map. `where`: the place on the ground under the click, since a line is long and its popup belongs where it was clicked. */
+  /** A surface ready to draw: its points, how bright each is, and its triangles. Kept by the page too. */
+  skin(s: Sheet): Promise<Skin>;
+  /** The user clicked a mark, or empty map. `where`: the place on the ground under the click, since a line is long and its popup belongs where it was clicked. On a surface underground, the point on it that was hit, with its height. */
   onPick(key: string | null, where?: Spot): void;
   /** The view moved, so anything tied to a mark has to be placed again. */
   onMove(): void;
@@ -44,7 +47,8 @@ export interface Renderer {
   mount(stage: Stage): Promise<void>;
   /**
    * Everything on the map now. A mark's `path` is drawn as STROKES says. One with a `wall` also hangs its picture, in an
-   * engine with `deep`: from `wall.top` to `wall.bottom` along the path, its left side at the path's start, and clickable. Called for
+   * engine with `deep`: from `wall.top` to `wall.bottom` along the path, its left side at the path's start, and clickable.
+   * One with a `sheet` is drawn there as its skin, in its tone times each point's light, solid or see-through as it says, and clickable. Called for
    * each step of the scrubber: use changes() and touch only what changed.
    */
   draw(marks: Mark[]): void;

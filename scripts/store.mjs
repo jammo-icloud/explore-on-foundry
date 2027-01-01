@@ -1,7 +1,7 @@
 // The company's store, for its data steward: put files in a collection, see what a load would involve,
 // start it, stop it. Runs against the Copilot app as the signed-in user (az login).
 //
-//   node scripts/store.mjs put <folder> <collection>    upload every .las and .pdf in a folder
+//   node scripts/store.mjs put <folder> <collection>    upload every .las, .pdf and .ts (GOCAD surface) in a folder
 //   node scripts/store.mjs status|start|stop <collection>
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { connect, target } from './mcp-client.mjs';
 const [cmd, a, b] = process.argv.slice(2);
 if (cmd === 'put' && a && b) {
   const t = target('viewer', 'copilot'), base = t.url.replace(/\/mcp$/, '/store');
-  const files = readdirSync(a).filter((f) => /\.(las|pdf)$/i.test(f));
+  const files = readdirSync(a).filter((f) => /\.(las|pdf|ts)$/i.test(f));
   let bad = 0;
   for (let i = 0; i < files.length; i += 4) {
     await Promise.all(files.slice(i, i + 4).map(async (f) => {

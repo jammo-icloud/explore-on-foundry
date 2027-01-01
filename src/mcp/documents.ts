@@ -48,8 +48,8 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
 
   server.registerTool('import_documents', {
     title: 'Import documents',
-    description: `Import PDF documents and LAS well logs from SharePoint or OneDrive links the user gives, fetched as that user. Each is private to them until they share it (share_document). Up to ${MAX_IMPORT} at a time. Reading runs in the background: seconds for a log, about a minute for a PDF. A report\'s figures are then looked at one by one, about 5 a minute. list_documents shows progress.`,
-    inputSchema: { links: z.string().describe('Comma-separated SharePoint or OneDrive for Business links to PDF or LAS files.') },
+    description: `Import PDF documents, LAS well logs and GOCAD surfaces (.ts) from SharePoint or OneDrive links the user gives, fetched as that user. Each is private to them until they share it (share_document). Up to ${MAX_IMPORT} at a time. Reading runs in the background: seconds for a log, about a minute for a PDF. A report\'s figures are then looked at one by one, about 5 a minute. list_documents shows progress.`,
+    inputSchema: { links: z.string().describe('Comma-separated SharePoint or OneDrive for Business links to PDF, LAS or GOCAD surface (.ts) files.') },
     annotations: ACTION,
   }, (a) => run(env, 'import_documents', async () => {
     const links = String(a.links ?? '').split(',').map((s) => s.trim()).filter(Boolean).map(checkLink);

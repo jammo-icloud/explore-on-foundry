@@ -3,12 +3,12 @@
  * hidden, how big it is and what it says can't differ between engines. A renderer only draws the marks. Pure.
  */
 import { depthText } from '../lib/depths';
-import type { Kind, Position, Scene, Series, Thing, Wall } from './scene';
-import { LINE_START, PLAIN_WELL, quakeSize, STROKES, wellSize, type Tone } from './style';
+import { isPlan, type Kind, type Position, type Scene, type Series, type Sheet, type Thing, type Wall } from './scene';
+import { LAYERS, LINE_START, PLAIN_WELL, quakeSize, STROKES, wellSize, type Tone } from './style';
 import { DAY } from './timeline';
 
 export interface Mark {
-  key: string; kind: Kind; at: Position; path: Position[] | null; wall?: Wall;
+  key: string; kind: Kind; at: Position; path: Position[] | null; wall?: Wall; sheet?: Sheet;
   size: number;            // radius, screen pixels. 0: no dot, only its path
   tone: Tone; focus: boolean;
   /** Its depth wasn't measured. An engine that shows depth draws it hollow. */
@@ -30,19 +30,21 @@ const fromFiles = (scene: Scene, t: Thing) => t.kind === 'well' && (scene.about 
 export const wellRate = (scene: Scene, t: Thing, w: Span) => rateIn(scene.series.get(t.id), w) ?? Number(t.facts.rate_bbl_per_day ?? 0);
 export const shown = (t: Thing, w: Span) => t.time === null || (t.time >= w.from && t.time <= w.to);
 
+export const toneOf = (t: Thing): Tone => (t.kind === 'fault' ? 'fault' : LAYERS[(t.sheet?.layer ?? 0) % LAYERS.length]);
+
 /** Builds frames for one scene. A mark that hasn't changed is the same object as last time, so comparing is cheap. */
 export class Frames {
   private kept = new Map<string, Mark>();
   constructor(readonly scene: Scene) {}
   at(w: Span): Mark[] {
-    // A map of survey lines is read by their names, and so are the few wells on it. The page leaves out a name that has no room.
-    const { scene } = this, out: Mark[] = [], named = scene.things.some((t) => t.kind === 'line');
+    // A map of survey lines or surfaces is read by names, and so are the few wells on it. The page leaves out a name that has no room.
+    const { scene } = this, out: Mark[] = [], named = scene.things.some((t) => t.kind === 'line' || t.sheet);
     for (const t of scene.things) {
       if (!shown(t, w)) continue;
-      const key = keyOf(t), plan = t.kind === 'line' || t.kind === 'section' || t.kind === 'area', size = plan ? (t.kind === 'line' ? LINE_START : 0) : t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
+      const key = keyOf(t), plan = isPlan(t.kind), size = plan ? (t.kind === 'line' ? LINE_START : 0) : t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
       if (old && old.size === size) { out.push(old); continue; }
       const focus = t.id === scene.focus;
-      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, ...(t.wall ? { wall: t.wall } : {}), size, focus, guess: t.facts.depth_set === true, label: focus || t.kind === 'line' || t.kind === 'area' || (named && t.kind === 'well') ? t.label : null, tone: plan ? (t.kind === 'area' ? 'idle' : 'survey') : t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
+      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, ...(t.wall ? { wall: t.wall } : {}), ...(t.sheet ? { sheet: t.sheet } : {}), size, focus, guess: t.facts.depth_set === true, label: focus || t.kind === 'line' || t.kind === 'area' || (named && t.kind === 'well') ? t.label : null, tone: t.sheet ? toneOf(t) : plan ? (t.kind === 'area' ? 'idle' : 'survey') : t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
       this.kept.set(key, m); out.push(m);
     }
     return out;
@@ -63,11 +65,13 @@ export function windowStats(scene: Scene, w: Span): string {
 }
 
 const km = (m: number) => `${Math.round(m / 100) / 10} km`;
-/** What a popup says about a line, a section or an area. */
-function planned(t: Thing): { title: string; lines: string[] } {
+const deep = (m: number) => `${Math.round(m).toLocaleString('en-US')} m`;
+/** What a popup says about a line, a section, an area or a surface. */
+function planned(t: Thing, here: string[]): { title: string; lines: string[] } {
   const f = t.facts, from = f.source ? [`Source: ${f.source}`] : [], long = typeof f.length_km === 'number' ? `, ${f.length_km} km` : '', shots = f.first_shot === null ? '' : `, shots ${f.first_shot} to ${f.last_shot}`;
   if (t.kind === 'line') return { title: t.label, lines: [`Survey line${long}${shots}`, `${f.location_status}: ${f.basis}`, ...from] };
   if (t.kind === 'area') return { title: t.label, lines: [`Area (from ${f.source_crs})`, `${f.location_status}: ${f.basis}`, ...from] };
+  if (t.sheet) return { title: t.label, lines: [...here, `${t.kind === 'fault' ? 'Interpreted faults' : 'Interpreted surface'} from a 3D model, ${deep(Number(f.top))} to ${deep(Number(f.bottom))} below sea level`, `${f.location_status}: ${f.basis}`, ...from] };
   return {
     title: t.label, lines: [
       `Interpreted section${long} of ${f.line}${shots}`,
@@ -76,9 +80,11 @@ function planned(t: Thing): { title: string; lines: string[] } {
   };
 }
 
+/** What lies under the point picked on a surface: that one first, then the others there, from the top down. `m`: metres below sea level. */
+export const depthsHere = (picked: number, others: Array<{ label: string; m: number }>) => [`Here: ${deep(picked)} below sea level`, ...(others.length ? [`Also here: ${[...others].sort((a, b) => a.m - b.m).map((o) => `${o.label} at ${deep(o.m)}`).join(', ')}`] : [])];
 /** What a popup says, as text. The page builds the elements, so a name from a file can never become markup. */
-export function popup(scene: Scene, t: Thing, w: Span): { title: string; lines: string[] } {
-  if (t.kind === 'line' || t.kind === 'section' || t.kind === 'area') return planned(t);
+export function popup(scene: Scene, t: Thing, w: Span, here: string[] = []): { title: string; lines: string[] } {
+  if (isPlan(t.kind)) return planned(t, here);
   const f = t.facts, near = t.at.accuracy_m ? `, within ${t.at.accuracy_m} m` : '';
   if (fromFiles(scene, t)) return { title: t.label, lines: [`${t.at.lat.toFixed(5)}, ${t.at.lon.toFixed(5)}${near} (from ${t.at.given_in})`, `${f.location_status}: ${f.basis}`, ...(f.source ? [`Source: ${f.source}`] : [])] };
   if (t.kind === 'well') return { title: t.id, lines: [`${f.status}, ${f.rate_bbl_per_day} bbl/day now`, `${Math.round(wellRate(scene, t, w))} bbl/day in window`] };
@@ -100,7 +106,7 @@ export function nearestMark(marks: Iterable<Mark>, at: (p: Position) => XY, p: X
   const dots: Array<[number, number, string]> = [], paths: typeof dots = [];
   for (const m of marks) {
     if (m.size) { const q = at(m.at), d = Math.hypot(q.x - p.x, q.y - p.y); dots.push([Math.max(0, d - m.size), d, m.key]); }
-    if (m.path && (m.kind === 'line' || m.kind === 'section' || m.kind === 'area')) { const d = off(m.path.map(at), p), half = STROKES[m.kind].width / 2; paths.push([Math.max(0, d - half), m.kind === 'section' ? -1 : d, m.key]); }
+    if (m.path && isPlan(m.kind)) { const d = off(m.path.map(at), p), half = STROKES[m.kind].width / 2; paths.push([Math.max(0, d - half), m.kind === 'section' ? -1 : d, m.key]); }
   }
   for (const list of [dots, paths]) { const best = list.filter((x) => x[0] <= reach).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]; if (best) return best[2]; }
   return null;

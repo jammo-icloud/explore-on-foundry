@@ -1,6 +1,6 @@
 /** What floats over the map, the same over every engine: the popup, the labels and the legend. */
 import type { Block } from '../../../src/map/block';
-import type { Mark } from '../../../src/map/frame';
+import { keyOf, toneOf, type Mark } from '../../../src/map/frame';
 import type { Kind, Scene } from '../../../src/map/scene';
 import { ICONS, type Shape, type SymbolBook, type Tone } from '../../../src/map/style';
 
@@ -44,17 +44,25 @@ export function overlay(over: HTMLElement, legend: HTMLElement, close: () => voi
       open = says ? key : null; box.hidden = !open;
       if (says) { box.setAttribute('aria-label', says.title); box.replaceChildren(make('b', '', says.title), ...says.lines.map((l) => make('div', '', l))); }
     },
-    legend(scene: Scene, book: SymbolBook, deep: boolean, block: Block | null, below = deep) {
+    /** `hidden`: the surfaces switched off. Each has a button here, since one covers another. */
+    legend(scene: Scene, hidden: ReadonlySet<string>, flip: (key: string) => void, book: SymbolBook, deep: boolean, block: Block | null, below = deep) {
       // Over a flat map it sits in a corner. In 3D that is where the block's foot is, so it goes under the map.
       const stage = over.parentElement!; if (below) stage.after(legend); else stage.append(legend);
       const rows: Array<[Kind, Tone, string]> = scene.about === 'subsurface' ? plans(scene) : [['well', 'well', 'well (size: injection in window)'], ['earthquake', 'quake', 'earthquake (size: magnitude)'], ['well', 'idle', 'shut in']];
       legend.replaceChildren(...rows.map(([kind, tone, text]) => { const r = make('span', 'key'); r.append(swatch(book[kind], tone), text); return r; }));
-      if (!deep || !scene.things.some((t) => t.at.height)) return;
+      const layers = scene.things.filter((t) => t.sheet);
+      if (layers.length) {
+        const row = make('div', 'layers', deep ? 'Underground: ' : 'Area covered: ');
+        for (const t of layers) { const b = make('button', '', ''), k = keyOf(t); b.setAttribute('type', 'button'); b.setAttribute('aria-pressed', String(!hidden.has(k))); b.append(swatch(book[t.kind], toneOf(t)), t.label); b.addEventListener('click', () => flip(k)); row.append(b); }
+        legend.prepend(row);
+      }
+      if (!deep || !scene.things.some((t) => t.at.height || t.sheet)) return;
       if (scene.things.some((t) => t.facts.depth_set === true)) { const r = make('span', 'key'), s = swatch({ shape: 'circle' }, 'quake'), c = s.firstElementChild!; c.setAttribute('r', '9'); c.setAttribute('fill', 'none'); c.setAttribute('stroke', 'var(--quake)'); c.setAttribute('stroke-width', '4'); r.append(s, 'depth not measured'); legend.append(r); }
       if (block) { const r = make('span', 'key'), s = make('i', 'turf'); r.append(s, `${block.top.toLowerCase()} (${block.grid.km} km squares)`); legend.append(r); }
       legend.append(make('span', 'key', 'Tilt to see depth: right-drag, or Ctrl and drag'));
       if (scene.deeper > 1) legend.append(make('span', 'key', `Depth is drawn ${scene.deeper} times deeper than it is`));
-      if (scene.things.some((t) => t.wall)) legend.append(make('div', '', 'Depths start at sea level. Sections are interpreted pictures from reports, hung where they were shot.'));
+      const walls = scene.things.some((t) => t.wall);
+      if (walls || layers.length) legend.append(make('div', '', `Depths start at sea level.${walls ? ' Sections are interpreted pictures from reports, hung where they were shot.' : ''}${layers.length ? ' Surfaces are interpretations from a 3D model; darker is deeper. Click one for its depth.' : ''}`));
       else if (scene.level === 'sea level') legend.append(make('div', '', 'Depths start at sea level. The ground is drawn there too, though it is higher.'));
     },
   };
@@ -65,8 +73,8 @@ function plans(scene: Scene): Array<[Kind, Tone, string]> {
   return ['line', 'section', 'area'].some((k) => has(k as Kind)) ? rows.filter(([k]) => has(k)) : [];
 }
 function swatch(s: Shape, tone: Tone): SVGElement {
-  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), icon = s.shape === 'icon', flat = s.shape === 'line' || s.shape === 'band' || s.shape === 'area', m = document.createElementNS(ns, icon ? 'path' : flat || s.shape === 'column' ? 'rect' : 'circle');
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), icon = s.shape === 'icon', flat = s.shape === 'line' || s.shape === 'band' || s.shape === 'area' || s.shape === 'sheet', m = document.createElementNS(ns, icon ? 'path' : flat || s.shape === 'column' ? 'rect' : 'circle');
   svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
-  for (const [k, v] of Object.entries(icon ? { d: ICONS[s.icon], fill: 'none', stroke: `var(--${tone})`, 'stroke-width': 2.5 } : s.shape === 'line' ? { x: 0, y: 9, width: 24, height: 6, fill: `var(--${tone})` } : s.shape === 'band' ? { x: 0, y: 2, width: 24, height: 20, fill: `var(--${tone})`, opacity: 0.45 } : s.shape === 'area' ? { x: 2, y: 2, width: 20, height: 20, fill: 'none', stroke: `var(--${tone})`, 'stroke-width': 4 } : s.shape === 'column' ? { x: 7, y: 2, width: 10, height: 20, fill: `var(--${tone})` } : { cx: 12, cy: 12, r: 10, fill: `var(--${tone})` })) m.setAttribute(k, String(v));
+  for (const [k, v] of Object.entries(icon ? { d: ICONS[s.icon], fill: 'none', stroke: `var(--${tone})`, 'stroke-width': 2.5 } : s.shape === 'line' ? { x: 0, y: 9, width: 24, height: 6, fill: `var(--${tone})` } : s.shape === 'band' ? { x: 0, y: 2, width: 24, height: 20, fill: `var(--${tone})`, opacity: 0.45 } : s.shape === 'area' ? { x: 2, y: 2, width: 20, height: 20, fill: 'none', stroke: `var(--${tone})`, 'stroke-width': 4 } : s.shape === 'sheet' ? { x: 1, y: 1, width: 22, height: 22, rx: 4, fill: `var(--${tone})` } : s.shape === 'column' ? { x: 7, y: 2, width: 10, height: 20, fill: `var(--${tone})` } : { cx: 12, cy: 12, r: 10, fill: `var(--${tone})` })) m.setAttribute(k, String(v));
   svg.append(m); return svg;
 }
