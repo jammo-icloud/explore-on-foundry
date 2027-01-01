@@ -15,7 +15,8 @@ The scripts do the work. This skill puts them in order and explains failures. Th
    - the tenant (`TENANT_ID`);
    - the subscription;
    - the resource group and region;
-   - `DEVELOPER_URL`.
+   - `DEVELOPER_URL`;
+   - `COMPANY_PROFILE`: whose files it will read. `capel-faust` can add the public starter set; `otway` is the default.
 
    `demo.env` is never committed; never print it in full.
 2. **Sign-in.** The user runs `az login --tenant <TENANT_ID>` and `az account set --subscription "<name or id>"` themselves. Don't pick a subscription or tenant for them.
@@ -36,7 +37,7 @@ The scripts do the work. This skill puts them in order and explains failures. Th
    - Run it again: it builds `.deploy/copilot/explore-sideload.zip`.
    - The user uploads the package in Teams (Apps > Manage your apps > Upload a custom app) and opens https://m365.cloud.microsoft/chat.
 7. **Show it.**
-   - **In Copilot:** the conversation starters. Research goes through `ask_advisor` to the Foundry agent; the map appears in the chat; permits are imported from SharePoint links.
+   - **In Copilot:** choose **Get started** first. On an empty install, the data steward can add the public starter set there, after seeing its source, licence, size and cost. Research goes through `ask_advisor` to the Foundry agent; the map appears in the chat; permits are imported from SharePoint links.
    - **Without Copilot:** `node scripts/demo.mjs`, or the viewer (`node viewer/server.mjs`, then http://127.0.0.1:8797).
    - **Documents:** the user downloads RRC PDFs by hand ([corpus/DOWNLOAD.md](../../../corpus/DOWNLOAD.md)) into a SharePoint library. Never fetch them with a robot.
 8. **Take it down,** only when the user asks: `./scripts/down.sh --confirm`. It deletes everything in the group. The app registration, the Developer Portal registration and the uploaded app are removed by hand (the guide, step 8).

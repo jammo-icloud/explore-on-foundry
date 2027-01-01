@@ -97,6 +97,7 @@ test('no tool lets anyone else reach a private file, an anonymous agent and a st
   assert.match((await ann.call('publish_well_record', { well_id: 'SWD-034', reason: 'testing' })).message, /no shared documents/, 'a private permit never feeds a company record');
   assert.equal((await ann.call('list_documents')).subsurface.files[0].private_to_you, true);
   assert.equal((await ann.call('search_subsurface', { query: 'gamma ray', well: 'PETREL-9' })).results.length > 0, true);
+  assert.match((await ann.call('search_subsurface', { query: 'gamma ray', well: 'PETREL-9' })).results.map((r: any) => r.depth?.measured_from).join(), /a point \d+(\.\d+)? m above \w+/, 'in words, so nobody reads it as depth below the level itself');
   assert.equal((await ann.call('get_document', { doc_id: doc.doc_id })).wells[0], 'Petrel 9');
   for (const who of [BOB, SUE, null]) {
     const x = await as(core, who, undefined, more), seen: string[] = [];

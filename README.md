@@ -10,7 +10,8 @@ Ask a question about the subsurface in Microsoft 365 Copilot. Get an answer with
 
 It has:
 - a **Copilot agent** that passes research to a Foundry agent, shows the map in the chat, and imports files from SharePoint as the signed-in user;
-- an **interactive map** of wells, earthquakes, survey lines and seismic sections, and of surfaces and faults underground;
+- a **first run that shows what it can do:** Get started says what the install holds and suggests only questions it can answer. An empty install can add a public starter set;
+- an **interactive map** of wells, earthquakes, survey lines and seismic sections, and of surfaces and faults underground. Ask for the look you want, and save it as a style;
 - **documents a person brings** (PDF, LAS well logs, GOCAD surfaces), searched with citations and private until shared;
 - **reports** in Word, PDF, HTML, and Markdown with SVG figures;
 - **Foundry agents for a disposal-well fleet** in Texas, the first example. One of them can change wells, with a Foundry approval on every action.
@@ -53,7 +54,7 @@ There are two ways in. Pick one first, because they need different things.
 1. Get `explore-sideload.zip` from whoever runs the install. Ask them which files are shared in it.
 2. In Teams: Apps > Manage your apps > Upload an app > **Upload a custom app**. Choose the zip. Don't submit it to your organization's catalog: tools don't load from there.
 3. Open https://m365.cloud.microsoft/chat and pick **Explore sideload**.
-4. Ask a question, and choose **Allow** when Copilot asks to connect to "Explore tools".
+4. Choose **Get started**, and **Allow** when Copilot asks to connect to "Explore tools".
 
 No access group or app assignment is needed by default. Anyone who can sign in to the tenant can use the tools and see the shared files.
 
@@ -75,6 +76,7 @@ The script also builds `explore-copilot.zip`, for an organization's catalog. Don
 | 300 Texas disposal wells. Real locations, a fictional operator, invented rates | Yes |
 | USGS earthquakes for the Permian Basin, two years, copied about once a day | Yes |
 | Permits, well logs, reports | No. Someone imports or loads them |
+| Public starter set: two Geoscience Australia reports on the Capel and Faust basins | When a data steward approves it in Get started, on an install with `COMPANY_PROFILE=capel-faust`. Not yet tried in Azure |
 | Otway Basin, Australia: 28 well logs and 2 PDFs | Only in our own live install |
 | Capel and Faust basins: reports, sections, surfaces and faults | No, and not in our live install either. Only run on a laptop |
 
@@ -84,8 +86,10 @@ Use public or invented files. This is a prototype, so don't import anything conf
 
 | Try | A good result |
 |---|---|
+| "Get started" | What this install holds, and questions it can answer. Each one you pick gets a real answer |
 | "How many M2+ earthquakes were within 15 km of SWD-087 over the last 24 months, and what was the largest?" | A count with its radius, period and smallest magnitude, and the largest event |
 | "Show SWD-087 on a map with M2+ earthquakes within 15 km over the last 24 months." | A map in the chat with a time scrubber. Its count and largest event agree with the answer above |
+| "Make the earthquakes blue, color them by magnitude from #440000 to #AA0040, and save it as my style." | The map redrawn that way, with a legend that matches. The next map can use it by name |
 | "Which disposal wells are closest to the largest earthquake in the last 30 days near 31.9, -103.5?" | Wells near the event it names, not near the point you gave |
 | "Import this, just for me: `<SharePoint or OneDrive link>`" (PDF, LAS or `.ts`, 50 MB at most) | A Confirm, then a note that it's being read. Ask again in a minute or two |
 | A question only that file can answer | The answer cites the file and page, or the curve, and says the file is private to you |
@@ -95,10 +99,9 @@ Use public or invented files. This is a prototype, so don't import anything conf
 
 ### Not working, or not tested
 
-- **Not live yet:** surfaces and faults from a 3D model, and the latest fixes. Our live install was last deployed before both.
 - **Only one person has used Explore inside Copilot.** You may be the second.
-- **The agent's instructions are still about Texas disposal wells,** so it may lean that way on other questions.
-- **Deleting isn't complete in two cases.** Some rows of a deleted file may stay in search, and a permit can come back if it is deleted while being imported again.
+- **Answers can miss things.** On 29 test questions about two Australian basins, the agent gave 67% of what we expected ([how we measured](docs/strategy.md#what-a-good-answer-is)). It is weakest at derived values and at bringing several sources together.
+- **Map styles and Get started** are new and haven't been tried in Copilot.
 - **Read permit figures yourself.** A number read from a picture can be marked as confirmed when it isn't.
 - **Each research question stands alone.** The Foundry agent doesn't remember the last one, so give the well, place and dates again.
 - **Large section pictures and surfaces** haven't been tried in Copilot, nor has a phone.
@@ -205,7 +208,7 @@ node scripts/store.mjs start "<collection>"
 
 Each file is then read, identified and indexed. Permits are also checked against the regulator's data. The agent answers with the file name and page.
 
-**The company profile** says how to read a company's files. It is `otway` unless `companyProfile` in `infra/main.bicep` says otherwise; the choices are the files in `profiles/`.
+**The company profile** says how to read a company's files. It also tells the research agent what those files cover, and holds the questions Get started suggests. Choose one with `COMPANY_PROFILE` in `demo.env`: `otway` (the default), `capel-faust` or `midland`. A file the profile doesn't describe can still be searched, but no facts are taken from it.
 
 **From the command line:** `node scripts/docs.mjs list | search "…" | get <doc_id>` looks things up too.
 
@@ -276,6 +279,8 @@ The same tools, with Copilot as the experience and Foundry as the agent:
 
 Copilot's plugin uses the endpoint's `copilot` profile (`PROFILES` in `src/mcp/server.ts`). The actions on wells stay with the Foundry operator agent, where each one needs an approval.
 
+The package carries four skills that Copilot reads when they're needed: `get-started`, `map-style`, `permit-review` and `store-secrets` (`copilot/appPackage/skills/`).
+
 With Claude Code, the skill `explore-test` walks a tester through it. To install it yourself, see [Test it in Microsoft 365 Copilot](#test-it-in-microsoft-365-copilot).
 
 **Where the map has been seen:** in Microsoft 365 Copilot, with Leaflet (2026-12-29) and Cesium (2026-12-31), and in VS Code 1.148 with Leaflet. Microsoft doesn't document what Copilot's page allows, so that can change.
@@ -290,7 +295,8 @@ With Claude Code, the skill `explore-test` walks a tester through it. To install
 | `show_map` (+ app-only `map_data`, `map_picture`, `map_mesh`) | The interactive map: wells and earthquakes with a time scrubber, or survey lines, seismic sections from reports, and surfaces and faults from a 3D model. Its look can be changed in plain words: colors, gradients, sizes, icons, layers, background, legend ([map styles](docs/plan-maps.md#map-styles)) |
 | `save_map_style`, `list_map_styles`, `delete_map_style` | The user's own map styles, kept by name; each can be given to someone else as a JSON file |
 | `list_documents`, `search_documents`, `get_document` | Imported documents: hybrid search with file, page and box citations; facts and their checks |
-| `search_subsurface`, `subsurface_wells` | Well logs and reports, each item with its place, depth, time and meaning, or why it has none |
+| `search_subsurface`, `subsurface_wells` | Well logs and reports, each item with its place, depth, time and meaning, or why it has none. Searches up to four wordings at once |
+| `read_pages`, `calculate` | For the research agent: read whole pages of a report, and do arithmetic exactly |
 | `remove_shared_document` | Takes a shared file out of the store for everyone, with a reason that's logged; for a data steward or the person who shared it |
 | `import_documents`, `share_document`, `delete_document` | Imports PDF, LAS and GOCAD surface (.ts) files from SharePoint or OneDrive links as the signed-in user, private until shared; at most 10 a request, read by a queue worker. A report is searchable first; its figures are then looked at in the background, one by one |
 | `create_report` | Writes a cited report from saved findings into the user's own OneDrive: Word, PDF, HTML, and a zip of Markdown with SVG figures |
