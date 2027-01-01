@@ -6,7 +6,7 @@ import { toWgs84 } from '../core/geo';
 import { Refused, type Core } from '../core/ingest';
 import { Library } from '../core/library';
 import type { Rule } from '../core/profile';
-import type { Principal, Resolved } from '../core/types';
+import type { Principal, Resolved, Vertical } from '../core/types';
 import { liveCore } from '../lib/live';
 import { forgetPermit, getPermit, removePermit, sharePermit } from '../lib/permits';
 import { collectionName, loadStatus, needSteward, startLoad, stopLoad } from '../lib/store-load';
@@ -32,6 +32,8 @@ async function checkName(env: ToolEnv, id: string, name: string): Promise<void> 
 
 /** A passage is at most 1,400 characters (lib/documents.ts). Cutting them at 700, as this once did, hid half of what was found. */
 const MOST = 1500;
+/** In words: given the height and the level apart, the agent wrote "below LAT" for depths that start 25 m above it. */
+const from = (m: Vertical['measured_from']) => m && (m.elevation === 0 ? m.datum : `a point ${Math.abs(m.elevation)} ${m.unit} ${m.elevation > 0 ? 'above' : 'below'} ${m.datum}`);
 /** What the model needs from an item, with what could not be established said plainly. */
 export const brief = (r: Resolved) => ({
   cite: { doc_id: r.doc_id, source_name: r.source_name, at: r.locator }, type: r.type, wells: r.entities.filter((e) => e.type === 'well').map((e) => e.name),
@@ -39,7 +41,7 @@ export const brief = (r: Resolved) => ({
   ...(r.figure ? { evidence_id: r.id, figure: { label: r.figure.label, kind: r.figure.kind ?? 'not described', doubts: r.figure.doubts, ...(r.figure.section ? { section_of: r.figure.section.line.name } : {}) } } : {}), private_to_you: r.access.scope === 'private',
   section: r.section, text: r.text.length > MOST ? `${r.text.slice(0, MOST)}…` : r.text,
   place: r.spatial && { latitude: r.spatial.wgs84[1], longitude: r.spatial.wgs84[0], source_crs: r.spatial.crs, status: r.spatial.status, ...(r.spatial.length_km !== undefined ? { ends: r.spatial.shape.type === 'LineString' ? r.spatial.shape.coordinates : undefined, length_km: r.spatial.length_km, shots: r.spatial.shots, within_km: r.spatial.within_km } : {}) },
-  depth: r.vertical, time: r.temporal, measured: r.measured, not_established: r.gaps.map((g) => `${g.interface}: ${g.reason}`),
+  depth: r.vertical && { ...r.vertical, measured_from: from(r.vertical.measured_from) }, time: r.temporal, measured: r.measured, not_established: r.gaps.map((g) => `${g.interface}: ${g.reason}`),
 });
 
 /** A steward's decision on one proposal from review_data, as the rule it makes. */

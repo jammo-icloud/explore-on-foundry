@@ -125,7 +125,8 @@ An example is the Capel and Faust basement. Seismic, gravity and magnetics each 
 - **Still weak:** derived values, and bringing several sources together. One answer gave a water depth of up to 6,000 m, which is wrong.
 - **What it costs:** about 29,000 tokens a question, and typically 18 seconds, 51 at most.
 - **How far to trust it:** one run, small groups, and the same AI-written questions and AI graders as above. Some of the gain is from no longer answering about Texas.
-- **Not done:** the text-only comparison, and the Texas question sets with the new agent.
+- **Nothing lost on Texas:** the deployed agent passes its six questions about Texas wells and earthquakes, three times each.
+- **Not done:** the text-only comparison.
 
 ## Where it stands
 
@@ -136,11 +137,11 @@ An example is the Capel and Faust basement. Seismic, gravity and magnetics each 
 - cited reports in the four formats;
 - survey lines, figures and sections underground. This code is deployed, but no Capel and Faust file is loaded there. The background job that looks at figures hasn't yet run on a file in Azure.
 
-**Built, not deployed:**
-- surfaces and faults from a 3D model;
-- the fixes from the last round of testing.
+- surfaces and faults from a 3D model, the new research agent, Get started, map styles, and deletions that finish. None of these has been tried in Copilot yet.
 
-The merged code passes 163 tests, with none skipped when both real data sets are present.
+**Built, not run in Azure:** adding a public starter set.
+
+The code passes 191 tests, with none skipped when both real data sets are present.
 
 **Planned:** everything in the next section.
 
@@ -148,7 +149,7 @@ The merged code passes 163 tests, with none skipped when both real data sets are
 
 1. **Answers** (step 5 of [plan-capel-faust.md](plan-capel-faust.md)): a neutral research agent with no Texas operator in its instructions. It should say what was measured, derived or interpreted, and show conflicts and ranges. It should search more than once, calculate with a tool and correct false premises. Built, and it beats the old agent (above); the comparison with a text-only baseline is still to do.
 2. **A second install** (step 6): the same build with another profile and no change to the core. This is the test of "general purpose".
-3. **Tuning as a repeatable run:** propose a profile, have an expert review it, measure, and publish only if it wins ([plan-ingestion.md](plan-ingestion.md)).
+3. **An ontology that builds itself:** notice what the profile can't explain, propose a rule with examples, have a steward approve it, measure, and keep it only if it wins. The first test is to start from an empty profile and see how much of the handwritten Capel and Faust one it finds ([plan-ingestion.md](plan-ingestion.md)).
 4. **Seismic and core encoders** (step 7 and after): each ships only if it beats a simple baseline.
 5. **Later, with no order agreed between them:** showing the page or figure behind an answer in the chat, sessions that remember, formulas over all wells, projects and scheduled flags ([plan-future-state.md](plan-future-state.md)).
 
@@ -163,19 +164,18 @@ The merged code passes 163 tests, with none skipped when both real data sets are
 
 **The answers**
 - **Two models sit between the evidence and the reader.** Copilot can shorten the agent's answer or lose a citation. Only reports are checked by code; chat answers aren't.
-- **Answers are incomplete.** The baseline above is the first measure of it. A search returns a few passages, ranked by wording. It doesn't know which is deepest, and the answer may not say what was missed.
-- **The research agent still thinks it works for a Texas disposal-well operator.** So do Copilot's instructions.
+- **Answers are incomplete.** The new agent still misses about a third of what we expect. A search returns a few passages, ranked by wording. It doesn't know which is deepest, and the answer may not say what was missed.
 - **A permit figure's value is called "confirmed" too easily.** The check looks for the digits anywhere in the text, so 150 matches 13150.
 - **Few pictures can be placed.** Of 54 seismic sections found, 7 sit on a line and 3 hang underground.
 
 **Privacy and access**
-- **Search may keep some rows of a deleted file.** We find the rows to erase by searching, and search can lag behind.
-- **A permit can come back** if it is deleted while being imported again.
+- **Deletion has two small gaps.** When the hourly job finishes removing a shared file, the company's log doesn't say so. And a file removed just as a bulk load starts on it can still be loaded.
 - **Sharing is all or nothing.** Groups don't arrive at sign-in yet, so a shared file is open to everyone in the company who can use Explore. By default that is anyone who can sign in to the tenant.
 - **Country is recorded but never enforced.**
 - **The tools' address is on the public internet,** behind Entra sign-in. We know of no documented private route from Copilot.
 
 **Generality and scale**
+- **Explore doesn't learn a new kind of data by itself.** It asks the steward about two things: an unknown curve name and a missing coordinate system. Document types, naming patterns and facts are written by hand in the profile. We want it to notice what it can't recognize, propose a rule with examples, test it, and ask.
 - **"General purpose" isn't proved.** Three profiles exist, but only one install has run. The permit reader, wells and earthquakes are specific to Texas.
 - **It hasn't been tried at size.** Most requests read the whole list of documents. The free search tier holds 50 MB. A 110 MB report needs about all the memory the app has.
 - **Large pictures and surfaces in Copilot are untested:** sections of about 1 MB and surfaces of up to 0.6 MB.
