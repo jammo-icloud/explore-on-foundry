@@ -10,7 +10,7 @@
   :root[data-theme="dark"] { --bg:#15191e; --fg:#e8ecf1; --muted:#9aa6b4; --line:#2c333c; --panel:#1c2128; --accent:#5aa9ff; --win:rgba(90,169,255,.18); --winedge:#5aa9ff; }
   * { box-sizing:border-box; }
   html, body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.4 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif; }
-  #app { display:flex; flex-direction:column; height:560px; border-radius:8px; overflow:hidden; }
+  #app { display:flex; flex-direction:column; min-height:560px; /* grows when the legend or sources wrap, so nothing is cut off */ border-radius:8px; overflow:hidden; }
   header { padding:10px 12px 8px; border-bottom:1px solid var(--line); }
   header h1 { margin:0; font-size:15px; font-weight:600; }
   header .sub { color:var(--muted); font-size:12px; margin-top:2px; }
@@ -45,7 +45,11 @@
   button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
   #winlabel { font-weight:600; }
   #stats { color:var(--muted); font-size:12px; margin-top:2px; min-height:16px; }
-  #track { position:relative; height:64px; margin-top:6px; user-select:none; touch-action:none; }
+  #chart { display:flex; flex-wrap:wrap; gap:2px 14px; margin:10px 0 6px; color:var(--muted); font-size:11px; }
+  #chart span::before { content:""; display:inline-block; width:12px; margin-right:5px; }
+  #chart .line::before { height:2px; vertical-align:3px; background:var(--well); }
+  #chart .bars::before { width:8px; height:9px; vertical-align:-1px; background:var(--quake); opacity:.75; }
+  #track { position:relative; height:64px; user-select:none; touch-action:none; }
   #track canvas { position:absolute; inset:0; width:100%; height:100%; }
   #win { position:absolute; top:0; bottom:0; background:var(--win); border-left:2px solid var(--winedge); border-right:2px solid var(--winedge); cursor:grab; }
   #win:active { cursor:grabbing; }
@@ -54,7 +58,7 @@
   #win .h::after { content:""; position:absolute; top:22px; left:4px; width:4px; height:20px; border-radius:2px; background:var(--winedge); }
   .ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:2px; }
   .src { color:var(--muted); font-size:11px; margin-top:4px; }
-  .subsurface .row, .subsurface #stats, .subsurface #track, .subsurface .ticks { display:none; }
+  .subsurface .row, .subsurface #stats, .subsurface #chart, .subsurface #track, .subsurface .ticks { display:none; }
 </style>
 </head>
 <body>
@@ -77,6 +81,7 @@
       <span class="spans"><button data-span="1">1M</button><button data-span="3">3M</button><button data-span="6">6M</button><button data-span="0">All</button></span>
     </div>
     <div id="stats"></div>
+    <div id="chart"><span class="line" id="charted" hidden></span><span class="bars">earthquakes a week</span></div>
     <div id="track" aria-label="Time window: drag to move, drag an edge to resize">
       <canvas id="hist"></canvas>
       <div id="win" role="slider" tabindex="0"><div class="h l"></div><div class="h r"></div></div>

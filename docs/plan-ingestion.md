@@ -213,7 +213,7 @@ The map tool already sends neutral data; only the page that draws it is tied to 
 
 - **Copilot allows** background workers, WebGL 2, WebAssembly, and a full-screen view that opens beside the chat. VS Code blocks the workers. Microsoft doesn't document this, so it can change.
 - **Copilot blocks WebRTC,** which NVIDIA's streaming needs, so that one can't run in the chat (read in its script, not tried).
-- **Copilot sends no referrer,** which Mapbox's address-restricted tokens rely on. How to protect the token is still open.
+- **Copilot sends no referrer,** which Mapbox's address-restricted tokens rely on. So the server hands out short-lived ones instead: see [map-providers.md](map-providers.md).
 - The real build bundles each engine into our own page. The test loaded them from a public site, which a private install shouldn't.
 - **If an engine can't run,** the page falls back to Leaflet, then to a picture.
 - Outside map services see which area is being viewed. A company must be able to turn them off.

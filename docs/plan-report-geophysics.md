@@ -131,3 +131,5 @@ Drawn from data on hand and checked by eye, in both the SVG and the PNG that old
 ## Not read
 
 Sites that refused our reader, or files too large for it: the GWPC's 2021 induced-seismicity guide, the National Research Council chapter, Zhai et al., the SEG and AAPG wikis, PetroWiki and Australia's data-submission guideline. We did not fetch the Railroad Commission's pages, because its policy doesn't allow robots; someone should read its Seismicity Review page and current score sheet by hand. We found no SPWLA report standard.
+
+**When wiring the figures in:** the PNG font in `raster.ts` is wider than Helvetica (6 points a character at size 9) and prints `±` as `?`. Check labels for overlap in Word.
