@@ -10,6 +10,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { STATE } from './install.mjs';
 import { fileURLToPath } from 'node:url';
 
 const at = (p) => new URL(`../${p}`, import.meta.url);
@@ -42,9 +44,9 @@ function ask(prompt) {
 }
 
 async function main([command, name]) {
-  const out = JSON.parse(readFileSync(at('.deploy/outputs.json'), 'utf8')), get = (k) => out[k]?.value;
+  const out = JSON.parse(readFileSync(join(STATE, 'outputs.json'), 'utf8')), get = (k) => out[k]?.value;
   const az = (...a) => execFileSync('az', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
-  const settings = Object.fromEntries(readFileSync(at('.deploy/settings.env'), 'utf8').split('\n').map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m[1], m[2].replace(/^["']|["']$/g, '')]));
+  const settings = Object.fromEntries(readFileSync(join(STATE, 'settings.env'), 'utf8').split('\n').map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m[1], m[2].replace(/^["']|["']$/g, '')]));
   const sub = az('account', 'show', '--subscription', settings.SUBSCRIPTION, '--query', 'id', '-o', 'tsv'), rg = settings.RG;
   const token = az('account', 'get-access-token', '--subscription', sub, '--query', 'accessToken', '-o', 'tsv');
   const arm = async (method, path, version, body) => {

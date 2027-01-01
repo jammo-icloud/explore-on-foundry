@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { STATE } from './install.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const out = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
+const out = JSON.parse(readFileSync(join(STATE, 'outputs.json'), 'utf8'));
 const { ensureIndex } = createRequire(import.meta.url)(join(root, 'dist/src/lib/azure-ai.js'));
 const env = { ...process.env, SEARCH_ENDPOINT: out.searchEndpoint.value, SEARCH_INDEX: 'passages' };
 // A fresh role assignment can take a few minutes to reach the search service.

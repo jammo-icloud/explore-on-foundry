@@ -930,6 +930,34 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Tried and dropped:** telling the agent in every search result to look again (55% on the practice questions, against 61% without), and 'medium' reasoning (too slow).
 - **Deletions are finished.** A deletion leaves a mark for about an hour. An import that was running sees it and takes everything back out, and the hourly job erases marked files again, so one that failed halfway is completed. Passages are also deleted by their own ids, because a search may not list new ones yet. This covers permits and core files. Still open: when removing a shared file fails halfway and the hourly job finishes it, the company's log never says so; and a file removed just as a bulk load starts on it can still be loaded.
 - **Deployed 2027-01-01:** both apps, `explore-advisor` version 10, package 1.0.6 built. All 35 live checks pass, `evals/advisor.json` 18 of 18 (three runs of six), `evals/seismic.json` 9 of 9. Get started and a styled map answer correctly on the live install.
-- **Found after deploying:** the agent called Thylacine 1's depths "below LAT". They start 25 m above it. The tool gave it the height and the level as separate fields; it now says "a point 25 m above LAT", and three answers in three were right. This fix isn't deployed yet.
-- **Otway's coordinate system isn't as clear as we thought:** 1 file states GDA 94, and 22 logs give their grid as `UTM84-54S`, which suggests WGS 84. The two differ by about a metre or two. The data steward decides.
-- **Not done:** nothing here has been seen in Copilot, and no starter set has been added in Azure.
+- **Found after deploying:** the agent called Thylacine 1's depths "below LAT". They start 25 m above it. The tool gave it the height and the level as separate fields; it now says "a point 25 m above LAT", and three answers in three were right. Deployed the same day, and right on the live install too; 35 of 35 live checks pass.
+- **Otway's wells are in GDA 94, by the publisher's own composites.** The logs don't say, and 22 name their grid `UTM84-54S`. So we read the header of all 32 composite PDFs: every one states GDA 94, and for all 28 wells with a log, the latitude and longitude are the same in both. That matters because some wells date from 1968, when Australia used a datum about 200 m away. It doesn't show how accurately the old positions were converted. The data steward approved it on 2027-01-01 (rule version 1), and all 28 wells are now placed on the live install.
+- **Copilot kept showing the old starters,** even after 1.0.6 was uploaded. Microsoft's server still listed the installed agent as version 1.0.3, so 1.0.4 had never replaced it either, though we logged it as installed. Check the version, not the upload message: in the browser's network list, the agent's icon address ends in `version=`.
+- **Seen in Copilot by the user, with package 1.0.6:** Get started works, and the map shows all 28 Otway wells.
+- **Map styles too:** the user recolored the wells on a satellite map, and the colors and legend were right.
+- **To improve:** asked for Capel and Faust lines on the Otway install, it rightly said it had none, but cited two unrelated wells and never said that the install covers another basin.
+- **Not done:** saving a style hasn't been tried in Copilot, and no starter set has been added in Azure.
+
+### A second, empty install for demos (2027-01-01)
+
+- **Why:** Get started shows best on an install with no documents. It's also the first test of one build serving another company's data.
+- **How:** `INSTALL=demo` in front of any script uses its own settings (`demo.demo.env`) and state (`.deploy-demo/`). Two installs can't share a resource group. `AGENT_NAME` gives each its own name in Copilot.
+- **The first build failed:** both Function apps joined the private network's subnet at the same moment, and Azure refused one ("Failed to acquire ServiceAssociationLinkLease"). The tools app now waits for the other. Any new install could have hit this.
+- **Built, and empty:** it has no documents, and offers both public sets to its data steward. The Developer Portal step and the Copilot package are next.
+- **One live check assumed the Texas fleet,** so it failed here. It now asks each install something its own setup covers.
+
+### A second public set, from inside an archive (2027-01-01)
+
+- **What:** "3D model and survey lines": eight surfaces from Geoscience Australia's 3D model, and Record 2010/03, which says where the seismic lines run. With the first set, it gives the view of sections, basement and faults.
+- **The model is in a 2 GB zip.** Explore asks for each file's own byte range, unpacks it and checks its size and hash: 2.5 MB downloaded instead of 2 GB. Checked against the real archive; all eight match.
+- **Record 2010/03 is 110 MB,** and reading it takes about 500 MB of memory. `APP_MEMORY_MB` sets the app's memory. Below 2048, Get started says why this set can't be added, and doesn't try.
+- **Questions wait for places too.** The view with sections is suggested only once both lines are on the map, which needs a steward to approve their datum.
+- **Not done:** the set hasn't been added in Azure, and its questions haven't been asked live.
+
+### Decision: ingestion should ask (2027-01-01)
+
+- **The product owner's point:** if a file doesn't say what its depths are measured from, ask the person who brought it. Explore finds about 30 kinds of gap and asks about two.
+- **Built the same day:** [plan-questions.md](plan-questions.md) says how it works, what was checked and what it can't do. New tools `file_questions` and `answer_question`, a new Copilot skill `import-files`, and two new rules for the steward (`grid-system`, `depth-origin`). Package 1.0.7.
+- **An answer counts only for its owner's private copy.** Once shared, it's evidence for the steward, and what depended on it stays off the map until they approve.
+- **Deployed** to both installs; 35 of 35 live checks pass on each. The checks don't import a file, so the questions haven't been asked live yet.
+- **Not done:** nobody has used it in Copilot.

@@ -15,6 +15,10 @@ param packageContainer string
 param subnetId string = ''
 @description('At most this many instances. You pay for use, so this caps a runaway, not the idle cost. At 2, calls waited up to a minute (docs/plan-and-log.md, 2026-12-28).')
 param maxInstances int
+
+@description('Memory of each instance, in MB.')
+@allowed([ 512, 2048, 4096 ])
+param instanceMemoryMB int = 512
 param userAssignedIdentityId string = ''
 @description('Settings on top of storage, telemetry and the role.')
 param settings array
@@ -73,7 +77,7 @@ resource app 'Microsoft.Web/sites@2024-04-01' = {
           authentication: { type: 'SystemAssignedIdentity' }
         }
       }
-      scaleAndConcurrency: { maximumInstanceCount: maxInstances, instanceMemoryMB: 512 }
+      scaleAndConcurrency: { maximumInstanceCount: maxInstances, instanceMemoryMB: instanceMemoryMB }
       runtime: { name: 'node', version: '24' }
     }
   }

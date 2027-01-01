@@ -55,6 +55,7 @@ export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown;
   const doc: DocRecord = {
     doc_id: id, sha256, source_name, source_url: f.source_url ?? before?.source_url ?? null, collection: before?.collection ?? f.collection, kind: component.kind, type: s.type,
     access, reader: component.reader, entities: s.entities, evidence: s.evidence.length, claims: s.claims.length, notes: s.notes,
+    ...(before?.answers ? { answers: before.answers } : {}),
     ...(left ? { later: { left, of: left + Object.keys(learned).length, tries: 0, since: before?.later?.since ?? new Date().toISOString() } } : {}),
   };
 

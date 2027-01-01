@@ -12,7 +12,7 @@ const Facts = z.array(z.object({ property: z.string(), pattern: Regex, unit: z.s
 /** Questions to suggest to someone new. Each was asked and its answer checked, and is offered only while this install still holds what it needs. */
 const Questions = z.array(z.object({
   ask: z.string(), shows: z.enum(['answer', 'map']),
-  needs: z.object({ files: z.array(z.string()).default([]), permit_for: z.string().nullable().default(null), fleet: z.boolean().default(false), wells_on_map: z.number().int().default(0) }).default({ files: [], permit_for: null, fleet: false, wells_on_map: 0 }),
+  needs: z.object({ files: z.array(z.string()).default([]), permit_for: z.string().nullable().default(null), fleet: z.boolean().default(false), wells_on_map: z.number().int().default(0), places: z.array(z.string()).default([]) }).default({ files: [], permit_for: null, fleet: false, wells_on_map: 0, places: [] }),
 }));
 
 export const ProfileSchema = z.object({
@@ -58,6 +58,9 @@ export type Profile = z.infer<typeof ProfileSchema>;
 
 export type Rule =
   | { kind: 'coordinate-system'; collection: string; crs: string }
+  /** For numbers in grid metres: a datum and a zone. */
+  | { kind: 'grid-system'; collection: string; crs: string }
+  | { kind: 'depth-origin'; collection: string; from: 'sea level' }
   | { kind: 'curve-alias'; mnemonic: string; family: string };
 export interface ApprovedRule { version: number; rule: Rule; by: string; at: string; reason: string; undone?: { by: string; at: string } }
 
@@ -67,11 +70,13 @@ export class Rulebook {
   get version(): number { return this.history.length + this.history.filter((r) => r.undone).length; }
   private active() { return this.history.filter((r) => !r.undone); }
 
-  crsFor(collection: string | null): { crs: string; by: string; at: string } | null {
-    if (!collection) return null;
-    for (const r of [...this.active()].reverse()) if (r.rule.kind === 'coordinate-system' && r.rule.collection === collection) return { crs: r.rule.crs, by: r.by, at: r.at };
-    return null;
+  private forCollection<K extends Rule['kind']>(kind: K, collection: string | null) {
+    const r = collection === null ? undefined : [...this.active()].reverse().find((x) => x.rule.kind === kind && 'collection' in x.rule && x.rule.collection === collection);
+    return r ? { rule: r.rule as Extract<Rule, { kind: K }>, by: r.by, at: r.at } : null;
   }
+  crsFor(collection: string | null): { crs: string; by: string; at: string } | null { const r = this.forCollection('coordinate-system', collection); return r && { crs: r.rule.crs, by: r.by, at: r.at }; }
+  gridFor(collection: string | null): { crs: string; by: string; at: string } | null { const r = this.forCollection('grid-system', collection); return r && { crs: r.rule.crs, by: r.by, at: r.at }; }
+  depthsFor(collection: string | null): { from: 'sea level'; by: string; at: string } | null { const r = this.forCollection('depth-origin', collection); return r && { from: r.rule.from, by: r.by, at: r.at }; }
   curve(mnemonic: string): { variable: string; label: string; nature: Profile['curves'][string]['nature']; approved: boolean } | null {
     const m = mnemonic.toUpperCase();
     for (const [variable, c] of Object.entries(this.profile.curves)) if (c.aliases.some((a) => a.toUpperCase() === m)) return { variable, label: c.label, nature: c.nature, approved: false };

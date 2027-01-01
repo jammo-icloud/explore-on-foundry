@@ -15,5 +15,30 @@
       { "name": "Rec2011_013.pdf", "url": "https://d28rz98at9flks.cloudfront.net/70618/Rec2011_013.pdf", "page": "https://pid.geoscience.gov.au/dataset/ga/70618", "bytes": 7392806, "sha256": "ce4d344c87c0c3ede1e8502fa9d9688078959c571f338bed95408f6410409ad0" },
       { "name": "Rec2011_042.pdf", "url": "https://d28rz98at9flks.cloudfront.net/71844/Rec2011_042.pdf", "page": "https://pid.geoscience.gov.au/dataset/ga/71844", "bytes": 5323954, "sha256": "25f78197bd721e84b674568c0db37451a8a3cd6023f145f06db98aa3deeffb8e" }
     ]
+  },
+  {
+    "id": "capel-faust-3d",
+    "title": "Capel and Faust basins: 3D model and survey lines",
+    "about": "The faults, the seafloor and six horizons from the publisher's 3D geological model, and the report that says where each seismic line was shot. With the basement set, seismic sections can be hung on their lines, among the faults.",
+    "profile": "capel-faust",
+    "collection": "Capel and Faust 3D model",
+    "publisher": "Geoscience Australia",
+    "licence": "CC BY 4.0, as listed in the publisher's catalogue. The model's own readme says CC BY 2.5 Australia",
+    "credit": "© Commonwealth of Australia (Geoscience Australia), Record 2010/03 and the Capel and Faust 3D geological model (Record 2011/01)",
+    "pages": 73,
+    "cost_usd": 1,
+    "minutes": { "text": 10, "figures": 10 },
+    "needs_memory_mb": 2048,
+    "files": [
+      { "name": "Rec2010_003.pdf", "url": "https://d28rz98at9flks.cloudfront.net/69470/Rec2010_003.pdf", "page": "https://pid.geoscience.gov.au/dataset/ga/69470", "bytes": 110626937, "sha256": "e9e79cd3596bb2d4bbd754e44ec771f6d4f6dca24139d602985a81237ba0e377" },
+      { "name": "depth_Fault_Surfaces_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 394523, "sha256": "139bdcaa25391ad522c62cb972eb55f118e6c4b2deb89bfc525d0b674f50d1f6", "part": {"at": 1905802663, "packed": 134443} },
+      { "name": "depth_Horizon1_Seafloor_Surface_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 161901, "sha256": "2677f8de731cdd46f99fcdb6afbb9468193e814e0bfa81b72218a2a287ce70d1", "part": {"at": 1934001656, "packed": 50818} },
+      { "name": "depth_Horizon2_Eocene-Oligocene_Surface_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 832721, "sha256": "e3b0bd13f35add84ca241398a96f75d0f7cda0cff469bbd4f1425d88a06a1b42", "part": {"at": 1934569935, "packed": 248719} },
+      { "name": "depth_Horizon3_Paleocene-Eocene_Surface_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 1491975, "sha256": "eb7861435129040a94ce0445b3b48888a2b19bf732525718d13fbb1953ac0d8b", "part": {"at": 1935962435, "packed": 426243} },
+      { "name": "depth_Horizon4_Top_Lower_Sag_Surface_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 2790310, "sha256": "dbb62dee5688a00e421e8163a91e7d88d4a400df5e5aa814f04f6ebac6a7e62c", "part": {"at": 1938619803, "packed": 780446} },
+      { "name": "depth_Horizon5_Top_Synrift_2_Surface_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 1016198, "sha256": "fc692a854cb463c1bc7ae77b2fd8b3a710a0b59bfa45b421ee7684780a4022ca", "part": {"at": 1940637745, "packed": 296059} },
+      { "name": "depth_Horizon6_Top_Synrift_1_Surface_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 884732, "sha256": "4a91d6286a5dc236b2215d9174556482e64ba6b105e294ae9e7849589f590d07", "part": {"at": 1942233339, "packed": 261508} },
+      { "name": "depth_Horizon7_Top_Pre-rift_Surface_gm.ts", "url": "https://d28rz98at9flks.cloudfront.net/70174/Capel_Faust_3D_Geology_Model_Part2.zip", "page": "https://pid.geoscience.gov.au/dataset/ga/70174", "bytes": 897346, "sha256": "cf39f7c8760d20240a1be81daf1edd78a74588c81a5312eba0bfc4e55b635839", "part": {"at": 1943575258, "packed": 267327} }
+    ]
   }
 ]

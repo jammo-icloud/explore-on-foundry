@@ -137,7 +137,7 @@ An example is the Capel and Faust basement. Seismic, gravity and magnetics each 
 - cited reports in the four formats;
 - survey lines, figures and sections underground. This code is deployed, but no Capel and Faust file is loaded there. The background job that looks at figures hasn't yet run on a file in Azure.
 
-- surfaces and faults from a 3D model, the new research agent, Get started, map styles, and deletions that finish. None of these has been tried in Copilot yet.
+- surfaces and faults from a 3D model, the new research agent, Get started, map styles, and deletions that finish. Get started, the map of all 28 wells and map styles have been used in Copilot; surfaces and faults haven't.
 
 **Built, not run in Azure:** adding a public starter set.
 
@@ -149,7 +149,7 @@ The code passes 191 tests, with none skipped when both real data sets are presen
 
 1. **Answers** (step 5 of [plan-capel-faust.md](plan-capel-faust.md)): a neutral research agent with no Texas operator in its instructions. It should say what was measured, derived or interpreted, and show conflicts and ranges. It should search more than once, calculate with a tool and correct false premises. Built, and it beats the old agent (above); the comparison with a text-only baseline is still to do.
 2. **A second install** (step 6): the same build with another profile and no change to the core. This is the test of "general purpose".
-3. **An ontology that builds itself:** notice what the profile can't explain, propose a rule with examples, have a steward approve it, measure, and keep it only if it wins. The first test is to start from an empty profile and see how much of the handwritten Capel and Faust one it finds ([plan-ingestion.md](plan-ingestion.md)).
+3. **An ontology that builds itself:** notice what the profile can't explain, propose a rule with examples, have a steward approve it, measure, and keep it only if it wins. The first test is to start from an empty profile and see how much of the handwritten Capel and Faust one it finds ([plan-ingestion.md](plan-ingestion.md)). It starts with [ingestion that asks](plan-questions.md): when a file leaves something out, ask the person who brought it.
 4. **Seismic and core encoders** (step 7 and after): each ships only if it beats a simple baseline.
 5. **Later, with no order agreed between them:** showing the page or figure behind an answer in the chat, sessions that remember, formulas over all wells, projects and scheduled flags ([plan-future-state.md](plan-future-state.md)).
 
@@ -175,7 +175,7 @@ The code passes 191 tests, with none skipped when both real data sets are presen
 - **The tools' address is on the public internet,** behind Entra sign-in. We know of no documented private route from Copilot.
 
 **Generality and scale**
-- **Explore doesn't learn a new kind of data by itself.** It asks the steward about two things: an unknown curve name and a missing coordinate system. Document types, naming patterns and facts are written by hand in the profile. We want it to notice what it can't recognize, propose a rule with examples, test it, and ask.
+- **Explore doesn't learn a new kind of data by itself.** It asks about three things: a missing coordinate system or grid, what depths are measured from, and an unknown curve name. It asks the person who brought the file first, then the steward. Document types, naming patterns and facts are written by hand in the profile. We want it to notice what it can't recognize, propose a rule with examples, test it, and ask.
 - **"General purpose" isn't proved.** Three profiles exist, but only one install has run. The permit reader, wells and earthquakes are specific to Texas.
 - **It hasn't been tried at size.** Most requests read the whole list of documents. The free search tier holds 50 MB. A 110 MB report needs about all the memory the app has.
 - **Large pictures and surfaces in Copilot are untested:** sections of about 1 MB and surfaces of up to 0.6 MB.

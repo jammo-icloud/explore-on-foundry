@@ -36,7 +36,7 @@ The scripts do the work. This skill puts them in order and explains failures. Th
    - The first run prints one Teams Developer Portal step. The user does it, since it's their sign-in, and puts the two values it gives into `demo.env` (`COPILOT_SSO_REFERENCE_ID`, `COPILOT_APP_ID_URI`).
    - Run it again: it builds `.deploy/copilot/explore-sideload.zip`.
    - The user uploads the package in Teams (Apps > Manage your apps > Upload a custom app) and opens https://m365.cloud.microsoft/chat.
-7. **Show it.**
+7. **Show it.** To show it from scratch, build a second, empty install with `INSTALL=demo` (the guide, "An empty install for a demo").
    - **In Copilot:** choose **Get started** first. On an empty install, the data steward can add the public starter set there, after seeing its source, licence, size and cost. Research goes through `ask_advisor` to the Foundry agent; the map appears in the chat; permits are imported from SharePoint links.
    - **Without Copilot:** `node scripts/demo.mjs`, or the viewer (`node viewer/server.mjs`, then http://127.0.0.1:8797).
    - **Documents:** the user downloads RRC PDFs by hand ([corpus/DOWNLOAD.md](../../../corpus/DOWNLOAD.md)) into a SharePoint library. Never fetch them with a robot.

@@ -86,6 +86,9 @@ export interface SectionScale {
   plot: { x0: number; y0: number; x1: number; y1: number };
 }
 
+/** What a person said when the file left it out (questions.ts). */
+export interface Answer { question: string; value: string; by: string; at: string }
+
 export interface DocRecord {
   doc_id: string;
   sha256: string;
@@ -100,6 +103,8 @@ export interface DocRecord {
   evidence: number;
   claims: number;
   notes: string[];             // what the reader could not use
+  /** Its owner's answers to what it leaves out. They count for a private file only. */
+  answers?: Answer[];
   /** Still being looked at (later.ts): steps left, of how many, and failed tries at the present one. Gone when finished. */
   later?: { left: number; of: number; tries: number; since: string };
 }
@@ -128,9 +133,11 @@ export interface Vertical {
   top: number; bottom: number; unit: 'm' | 'ft' | 's'; reference: 'MD' | 'TVD' | 'TVDSS' | 'TWT';
   measured_from: { elevation: number; unit: string; datum: string } | null;
   status: Status;
+  /** Where it comes from, when not from the file. */
+  basis?: string;
 }
 export interface Temporal { start: string; end: string; precision: 'day' | 'range'; what: string; status: Status }
-export interface Measured { variable: string; label: string; unit: string | null; nature: 'measured' | 'derived' | 'interpreted' | 'predicted'; count: number; min: number; max: number; mean: number; status: Status }
+export interface Measured { variable: string; label: string; unit: string | null; nature: 'measured' | 'derived' | 'interpreted' | 'predicted'; count: number; min: number; max: number; mean: number; status: Status; basis?: string }
 
 export interface Resolved {
   id: string; doc_id: string; source_name: string; type: string; section: string; text: string; locator: Locator;

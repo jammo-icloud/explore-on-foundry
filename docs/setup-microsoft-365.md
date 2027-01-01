@@ -74,7 +74,7 @@ Fill in at least these:
 - **`COMPANY_PROFILE`:** whose files these are. Use `capel-faust` to start with a public set of two reports, which Explore offers on its first run.
 - **`DEVELOPER_URL`:** an https page about the app; the package needs one.
 
-The comments in `demo.env.example` explain every setting. `DEMO_ENV=/path/to/file` lets you keep more than one build.
+The comments in `demo.env.example` explain every setting. For a second install beside this one, see [An empty install for a demo](#an-empty-install-for-a-demo).
 
 ## 5. Check, then build Azure
 
@@ -116,11 +116,23 @@ Save it. Copy the **registration ID** and the **Application ID URI** it gives in
 
 **Upload it:** in Teams, go to Apps > Manage your apps > Upload an app > Upload a custom app. Then open https://m365.cloud.microsoft/chat and pick **Explore sideload**.
 
+**For each new package, remove the old agent first, then upload the new zip.** Uploading over it left the old version running for us. Deploying to Azure doesn't update the one you installed either. Uploading the zip under **Apps in the Developer Portal doesn't either:** it makes a separate copy with another app ID.
+
 ## 7. The demo's documents
 
 1. Download a few RRC permit PDFs by hand ([corpus/DOWNLOAD.md](../corpus/DOWNLOAD.md) lists the wells). The RRC site doesn't allow automated downloads.
 2. Put them in a SharePoint library your demo users can open, and note it as `SHAREPOINT_URL` in `demo.env`.
 3. In Copilot: "Import this permit and check it against the regulator: <link>". A minute later: "What are SWD-034's permitted injection interval and maximum pressure, and are they verified?"
+
+## An empty install for a demo
+
+Get started is at its best on an install with no documents: someone sees it's empty, approves a public set, and asks about it. Build a second install for that, beside the first:
+
+1. Copy `demo.env.example` to `demo.demo.env`. Give it its own `RG`, `COMPANY_PROFILE=capel-faust`, `SEARCH_SKU=basic` (the free search is taken by the first) and `AGENT_NAME="Explore demo"`.
+2. Put `INSTALL=demo` in front of every command: `INSTALL=demo ./scripts/up.sh`, `INSTALL=demo ./scripts/copilot-up.sh`, and so on. Its state is in `.deploy-demo/`. Two installs can't share a resource group.
+3. Do the Developer Portal step again for it, with its own two values in `demo.demo.env`. Then upload `.deploy-demo/copilot/explore-sideload.zip`.
+
+It costs about $3 a day while it exists. Once the set is approved, its text can be searched after about 10 minutes, so for a live demo start it early or keep a loaded install ready. Take it down with `INSTALL=demo ./scripts/down.sh --confirm`.
 
 ## 8. Take it down
 

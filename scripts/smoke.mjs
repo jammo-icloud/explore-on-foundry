@@ -4,6 +4,9 @@
 // Checks that the endpoint refuses anyone without an Entra token for it (no token, or a token
 // for another audience), and that the tools work for a signed-in caller.
 
+import { readFileSync } from 'node:fs';
+import { saved } from './install.mjs';
+
 const url = process.env.MCP_URL;
 const copilot = process.env.MCP_APP === 'copilot'; // which of the two apps this is
 const tokens = {
@@ -66,7 +69,7 @@ check('a GET (event stream) is refused at once, not left hanging', stream === 40
 
 const list = await rpc('tools/list', {}, keys.mcp, session);
 const names = (list.body?.result?.tools ?? []).map((t) => t.name).sort();
-const expected = copilot ? ['add_starter_set', 'approve_rule', 'ask_advisor', 'create_report', 'delete_document', 'delete_findings', 'delete_map_style', 'get_started', 'import_documents', 'list_documents', 'list_findings', 'list_map_styles', 'load_status', 'load_store', 'map_data', 'map_mesh', 'map_picture', 'remove_shared_document', 'review_data', 'save_findings', 'save_map_style', 'share_document', 'show_map', 'undo_rule'] : ['calculate', 'get_document', 'get_earthquake', 'get_well', 'increase_injection_rate', 'list_documents', 'map_data', 'map_mesh', 'map_picture', 'publish_well_record', 'read_pages', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'search_subsurface', 'show_map', 'shut_in_well', 'subsurface_wells', 'wells_near'];
+const expected = copilot ? ['add_starter_set', 'answer_question', 'approve_rule', 'ask_advisor', 'create_report', 'delete_document', 'delete_findings', 'delete_map_style', 'file_questions', 'get_started', 'import_documents', 'list_documents', 'list_findings', 'list_map_styles', 'load_status', 'load_store', 'map_data', 'map_mesh', 'map_picture', 'remove_shared_document', 'review_data', 'save_findings', 'save_map_style', 'share_document', 'show_map', 'undo_rule'] : ['calculate', 'get_document', 'get_earthquake', 'get_well', 'increase_injection_rate', 'list_documents', 'map_data', 'map_mesh', 'map_picture', 'publish_well_record', 'read_pages', 'reduce_injection_rate', 'search_documents', 'search_earthquakes', 'search_subsurface', 'show_map', 'shut_in_well', 'subsurface_wells', 'wells_near'];
 check(copilot ? "only Copilot's tools" : 'only the tools for agents, and nothing done in a person\'s name', expected.join() === names.join(), names.join(', '));
 const tools = list.body?.result?.tools ?? [];
 const unlabelled = tools.filter((t) => typeof t.annotations?.readOnlyHint !== 'boolean').map((t) => t.name);
@@ -131,10 +134,12 @@ check('wells_near reads the synthetic fleet (and its action log)', Array.isArray
 } else {
   // The whole path: this app, the Foundry agent, and its tools in the other app.
   const started = Date.now();
-  const asked = await rpc('tools/call', { name: 'ask_advisor', arguments: { question: 'List the three disposal wells closest to Pecos.' } }, keys.mcp, session);
+  // Only some installs know about disposal wells. The others are asked something their agent needs a tool for too.
+  const profile = process.env.COMPANY_PROFILE || saved('COMPANY_PROFILE') || 'otway', fleet = JSON.parse(readFileSync(new URL(`../profiles/${profile}.json`, import.meta.url), 'utf8')).assistant.packs.includes('disposal-wells');
+  const asked = await rpc('tools/call', { name: 'ask_advisor', arguments: { question: fleet ? 'List the three disposal wells closest to Pecos.' : 'Which subsurface files do we have? Look them up.' } }, keys.mcp, session);
   let answer = null;
   try { answer = JSON.parse(asked.body?.result?.content?.[0]?.text ?? 'null'); } catch { /* reported below */ }
-  check('ask_advisor answers through Foundry and the tools app', /SWD-\d{3}/.test(answer?.answer ?? '') && answer.tools_used?.some((t) => t.name === 'wells_near' && !t.error),
+  check('ask_advisor answers through Foundry and the tools app', fleet ? /SWD-\d{3}/.test(answer?.answer ?? '') && answer.tools_used?.some((t) => t.name === 'wells_near' && !t.error) : (answer?.answer ?? '').length > 20 && answer.tools_used?.some((t) => /^(list_documents|search_subsurface|subsurface_wells)$/.test(t.name) && !t.error),
     answer?.answer ? `${Date.now() - started} ms, ${answer.tools_used.map((t) => t.name).join(' > ')}` : JSON.stringify(answer ?? asked.body).slice(0, 200));
 }
 

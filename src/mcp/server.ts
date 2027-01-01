@@ -30,13 +30,13 @@ const INSTRUCTIONS =
 // (import, share, and the data steward's work); actions on wells stay with the Foundry operator agent.
 export const PROFILES: Record<string, readonly string[]> = {
   copilot: [
-    'ask_advisor', 'show_map', 'map_data', 'map_picture', 'map_mesh', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
+    'ask_advisor', 'show_map', 'map_data', 'map_picture', 'map_mesh', 'import_documents', 'list_documents', 'file_questions', 'answer_question', 'share_document', 'delete_document', 'remove_shared_document',
     'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store',
     'save_findings', 'list_findings', 'delete_findings', 'create_report', 'save_map_style', 'list_map_styles', 'delete_map_style', 'get_started', 'add_starter_set',
   ],
 };
 /** Never on the tools app: asking the advisor from inside itself, and anything done in a person's own name. */
-const COPILOT_ONLY = ['ask_advisor', 'import_documents', 'share_document', 'delete_document', 'remove_shared_document', 'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store', 'save_findings', 'list_findings', 'delete_findings', 'create_report', 'save_map_style', 'list_map_styles', 'delete_map_style', 'get_started', 'add_starter_set'];
+const COPILOT_ONLY = ['ask_advisor', 'import_documents', 'file_questions', 'answer_question', 'share_document', 'delete_document', 'remove_shared_document', 'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store', 'save_findings', 'list_findings', 'delete_findings', 'create_report', 'save_map_style', 'list_map_styles', 'delete_map_style', 'get_started', 'add_starter_set'];
 
 // The deployed app's role (APP_ROLE, infra/function-app.bicep). It outranks the URL, so neither app can
 // be asked for the other's tools: the Copilot app offers only Copilot's, and the tools app none of

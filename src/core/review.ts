@@ -5,6 +5,7 @@
  */
 import { entityId } from './component';
 import { parseAngle } from './geo';
+import { curveQuestion, familyNamed, noOrigin, unplaced } from './questions';
 import type { Rulebook, Rule } from './profile';
 import type { Claim, DocRecord, Evidence } from './types';
 
@@ -43,6 +44,17 @@ export function review(rules: Rulebook, docs: DocRecord[], claims: Claim[], evid
     });
   }
 
+  // What the people who shared a file said about it. Evidence for these questions, never an answer to them.
+  const said = (question: string, among: DocRecord[]) => among.flatMap((d) => (d.answers ?? []).filter((a) => a.question === question).map((a) => `whoever shared ${d.source_name} said ${a.value}`));
+  const inCol = new Map<string, DocRecord[]>(); for (const d of store.values()) if (d.collection) inCol.set(d.collection, [...(inCol.get(d.collection) ?? []), d]);
+  for (const p of proposals) { const col = p.id.slice('coordinate-system:'.length); p.hints.unshift(...said('coordinate-system', inCol.get(col) ?? [])); }
+  for (const [col, files] of [...inCol].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const names = new Set(rules.gridFor(col) || rules.crsFor(col) ? [] : files.flatMap((d) => [...unplaced({ claims: cs.filter((c) => c.doc_id === d.doc_id), evidence: [] }).grid.values()]));
+    if (names.size) proposals.push({ id: `grid-system:${col}`, rule: null, affects: names.size, examples: [...names].sort().slice(0, 5), hints: said('grid-system', files), question: `Which grid are the eastings and northings in "${col}" on? ${names.size} ${names.size === 1 ? 'item stays' : 'items stay'} off the map until this is approved.` });
+    const deep = es.filter((e) => inCol.get(col)!.some((d) => d.doc_id === e.doc_id) && noOrigin(e, store.get(e.doc_id)!, rules));
+    if (deep.length) proposals.push({ id: `depth-origin:${col}`, rule: null, affects: deep.length, examples: deep.slice(0, 5).map((e) => e.section), hints: said('depth-origin', files), question: `Are the depths in the 3D surfaces and sections of "${col}" measured from sea level? ${deep.length} can't be drawn underground until this is approved.` });
+  }
+
   // Curve names nobody has explained yet.
   const unknown = new Map<string, { docs: Set<string>; about: Map<string, number> }>();
   for (const e of es) {
@@ -52,10 +64,9 @@ export function review(rules: Rulebook, docs: DocRecord[], claims: Claim[], evid
     unknown.set(m, u);
   }
   for (const [m, u] of [...unknown].sort((a, b) => b[1].docs.size - a[1].docs.size || a[0].localeCompare(b[0]))) {
-    const said = [...u.about].sort((a, b) => b[1] - a[1]).map(([d]) => d);
-    const family = Object.entries(rules.profile.curves).find(([, c]) => said.some((d) => d.toLowerCase() === c.label.toLowerCase()))?.[0];
+    const about = [...u.about].sort((a, b) => b[1] - a[1]).map(([d]) => d), family = familyNamed(rules, about);
     proposals.push({
-      id: `curve-alias:${m}`, rule: family ? { kind: 'curve-alias', mnemonic: m, family } : null, affects: u.docs.size, hints: said.slice(0, 3),
+      id: `curve-alias:${m}`, rule: family ? { kind: 'curve-alias', mnemonic: m, family } : null, affects: u.docs.size, hints: [...said(curveQuestion(m), [...u.docs].map((d) => store.get(d)!)), ...about].slice(0, 3),
       question: family ? `Does ${m} mean ${rules.profile.curves[family].label}? Seen in ${u.docs.size} logs.` : `What is ${m}? Seen in ${u.docs.size} logs.`,
       examples: [...u.docs].slice(0, 5).map((d) => store.get(d)!.source_name),
     });

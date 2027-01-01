@@ -13,5 +13,5 @@
     { "title": "How it works", "text": "How does Explore read our reports, and how is it tuned to our company?" }
   ],
   "actions": [ { "id": "explorePlugin", "file": "ai-plugin.json" } ],
-  "agent_skills": [ { "folder": "skills/get-started" }, { "folder": "skills/permit-review" }, { "folder": "skills/store-secrets" }, { "folder": "skills/map-style" } ]
+  "agent_skills": [ { "folder": "skills/get-started" }, { "folder": "skills/import-files" }, { "folder": "skills/permit-review" }, { "folder": "skills/store-secrets" }, { "folder": "skills/map-style" } ]
 }
