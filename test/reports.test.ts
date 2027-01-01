@@ -114,6 +114,14 @@ test('a number only an AI saw in a picture is marked as that, for a report\'s fi
   assert.match(r.notices.join(' '), /3 statements give a number found only in an AI's description of a picture, and are marked/);
 });
 
+test('a place in a file with nothing at it is refused, not answered from another page', async () => {
+  const words = 'The basin is 6,400 m deep.', core: Core = { ...install(), components: components({ read: async () => ({ content: words, pages: [1, 2].map((pageNumber) => ({ pageNumber, width: 8, height: 11, unit: 'inch', lines: [] })), tables: [], paragraphs: [{ content: words, boundingRegions: [{ pageNumber: 1, polygon: [1, 1, 6, 1, 6, 2, 1, 2] }], spans: [] }] }) as any }) };
+  await ingest(core, { name: 'basin.pdf', bytes: Buffer.from('x'), access: inStore(), collection: 'Otway' }); await ingest(core, { name: 'g.las', bytes: las('Gull-1'), access: inStore(), collection: 'Otway' });
+  const s = sourcesFor(core, ANN); assert.ok('ok' in await s.find('basin.pdf, page 1'));
+  for (const [cite, where] of [['basin.pdf, page 2', 'page 2'], ['basin.pdf, page 99', 'page 99'], ['basin.pdf, curve GR', 'curve GR'], ['basin.pdf, header', 'its header'], ['g.las, curve XX', 'curve XX'], ['g.las, page 1', 'page 1']]) assert.deepEqual(await s.find(cite), { gone: `"${cite.split(',')[0]}" has nothing at ${where}` });
+  const r = await buildReport('x', [{ heading: '', text: 'The basin is 6,400 m deep.', sources: ['basin.pdf, page 2'] }], s); assert.deepEqual(r.sources, []); assert.match(r.sections[0].findings[0].flags.join(), /couldn't be opened: "basin\.pdf" has nothing at page 2/);
+});
+
 async function report(core = install(), opts: Parameters<typeof buildReport>[4] = {}) {
   await ingest(core, { name: 'g.las', bytes: las('Gull-1'), access: inStore(), collection: 'Otway' });
   return buildReport('Limits & "risks" of SWD-067 – Ελ', [
