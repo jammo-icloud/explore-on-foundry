@@ -123,7 +123,9 @@ const cesium: MakeRenderer = (): Renderer => {
       const dot = m.size ? spots.add({ position: p, id: m.key, disableDepthTestDistance: Infinity }) : null; if (dot) look(m, dot);
       const d = { spot: dot, lines: mine, walls: [], at: p }; drawn.set(m.key, d); if (m.wall) hang(m, d); if (m.sheet) spread(m, d); return;
     }
-    const spot = spots.add({ position: p, id: m.key, horizontalOrigin: HorizontalOrigin.CENTER, verticalOrigin: VerticalOrigin.CENTER, disableDepthTestDistance: m.at.z < 0 ? 0 : Infinity });
+    // Seen through the ground a mark is paler. One whose colour a style gives a meaning must match the legend, so it is drawn over it, unless a surface is there that could hide it.
+    const plain = Boolean(m.color) && ![...before.values()].some((x) => x.sheet);
+    const spot = spots.add({ position: p, id: m.key, horizontalOrigin: HorizontalOrigin.CENTER, verticalOrigin: VerticalOrigin.CENTER, disableDepthTestDistance: m.at.z < 0 && !plain ? 0 : Infinity });
     look(m, spot);
     if (m.path && m.path.length > 1) mine.push(line(m.path.map(at), m, 3, 1));
     if (m.at.accuracy_m) {

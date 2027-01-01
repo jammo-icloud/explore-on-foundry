@@ -15,7 +15,7 @@ export interface Row {
   kind: Kind | null;
   shape: Shape; tone: Tone; color?: string; alpha?: number; text: string; scales: Scale[];
 }
-const WORDS: Record<By, string> = { magnitude: 'magnitude', depth_km: 'depth', days_ago: 'when', bbl_per_day: 'injection in window' };
+const WORDS: Record<By, string> = { magnitude: 'magnitude', depth_km: 'depth', days_ago: 'date', bbl_per_day: 'injection in window' };
 const TITLES: Record<By, string> = { magnitude: 'magnitude', depth_km: 'km below sea level', days_ago: 'date', bbl_per_day: 'bbl/day in window' };
 const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
 /** Past either end the look stays the same, and the end values say so. */

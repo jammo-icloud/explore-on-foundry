@@ -53,7 +53,7 @@ export function overlay(over: HTMLElement, legend: HTMLElement, close: () => voi
     legend(scene: Scene, rows: Row[], layers: Layers, book: SymbolBook, deep: boolean, block: Block | null, at: Corner, shown: boolean) {
       // Over a flat map it sits in a corner. Below, it follows the map, where it covers nothing.
       const stage = over.parentElement!; if (at === 'below') stage.after(legend); else stage.append(legend);
-      legend.dataset.at = at; legend.hidden = !shown; const button = (on: boolean) => { const b = make('button', ''); b.setAttribute('type', 'button'); b.setAttribute('aria-pressed', String(on)); return b; };
+      legend.dataset.at = at; legend.toggleAttribute('data-scales', rows.some((r) => r.scales.length)); legend.hidden = !shown; const button = (on: boolean) => { const b = make('button', ''); b.setAttribute('type', 'button'); b.setAttribute('aria-pressed', String(on)); return b; };
       // With one kind of thing there is nothing to choose between, unless a style hid it.
       const kinds = rows.filter((r) => r.kind && scene.things.some((t) => t.kind === r.kind)), choose = kinds.length > 1 || kinds.some((r) => layers.off(r.kind!)) || scene.things.some((t) => t.sheet);
       legend.replaceChildren(...rows.map((r) => {

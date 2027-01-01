@@ -2,6 +2,7 @@
 import make from '#engine';
 import { blockOf } from '../../src/map/block';
 import { Frames, type Mark } from '../../src/map/frame';
+import { readStyle } from '../../src/map/look';
 import type { Picture, Position, Scene, Thing } from '../../src/map/scene';
 import { skinOf } from '../../src/map/skin';
 import type { Basemap, Spot } from './renderers/contract';
@@ -65,6 +66,12 @@ const basemap: Basemap = { attribution: 'Test tiles', tile: async (z) => { asked
     const hit = await pickAt(ask(-103.5, 31.5, -2000)), at = spots.at(-1); ok('a click on a surface picks it, and says where on it', hit === 'surface:U1' && Math.abs(at!.z + 2000) < 30 && Math.abs(at!.lon + 103.5) < 0.01 && Math.abs(at!.lat - 31.5) < 0.01, JSON.stringify([hit, at]));
     r.draw(pile.slice(1)); await settle(300); ok('with the upper one hidden, the same click reaches the lower', await pickAt(ask(-103.5, 31.5, -6000)) === 'surface:U2' && Math.abs(spots.at(-1)!.z + 6000) < 30, JSON.stringify([picks, spots.at(-1)]));
   } else ok('a surface is its outline on a flat map', !skins.length && String(await pickAt(ask(-103.5, 31.3))).startsWith('surface:'), JSON.stringify(picks));
+  // A style: icons, a gradient, sizes by depth, and rings for depths nobody measured.
+  const style = readStyle({ well: { icon: 'square-dashed-plus', color: '#1d232b' }, earthquake: { icon: 'dot', color: { by: 'magnitude' }, size: { by: 'depth_km' }, opacity: 0.8 }, survey_line: { color: '#ff0000', width: 8 }, area: { opacity: 0.5 } });
+  const styled = new Frames({ ...scene, things: [...scene.things, ...plans], style }).at({ from: 100 * DAY, to: 130 * DAY }); r.draw(styled); await settle(600);
+  ok('styled marks are drawn, and a depth nobody measured is a ring', seen(styled) === styled.length && styled.some((m) => m.unsure === 'guess'), `${seen(styled)} of ${styled.length}`);
+  r.draw(styled.filter((m) => m.kind !== 'earthquake')); await settle(400); const w99 = r.screen('well:W99')!; ok('a click picks a styled icon', await pickAt(w99) === 'well:W99', JSON.stringify(picks));
+  const edge = ask(-103.14, 31.874), by = await pickAt({ x: edge.x, y: edge.y + 3 }); ok('a thicker line is picked by its edge', by === 'line:L1', JSON.stringify(picks));
   r.draw(few.filter((m) => m.kind === 'well')); await settle(200);
   const was = moves; r.fit([-103.7, 31.3, -103.4, 31.6], 10); await settle(); ok('moving the view is reported', moves > was);
   r.theme('dark'); await settle(300); ok('the theme can change', true);

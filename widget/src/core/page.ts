@@ -68,8 +68,9 @@ export function page(engines: MakeRenderer[]) {
   const depths = () => {
     const r = renderer!; block = r.deep && r.block ? blockOf(scene!) : null; r.block?.(block);
     const at = scene!.style?.map?.legend ?? 'auto', below = r.deep || r.background === 'own'; // in 3D a corner is where the block's foot is, and an engine's own credits may not be covered
-    over.legend(scene!, legendOf(scene!, r.symbols, r.deep), { hidden, off, flip: (k) => { if (!hidden.delete(k)) hidden.add(k); depths(); draw(); }, flipKind: (k) => { const on = off(k); for (const t of scene!.things) if (t.kind === k) { if (on) hidden.delete(keyOf(t)); else hidden.add(keyOf(t)); } depths(); draw(); } },
-      r.symbols, r.deep, block, r.background === 'own' ? 'below' : at === 'auto' || at === 'off' ? (below ? 'below' : 'bottom-left') : at, legendOn);
+    const rows = legendOf(scene!, r.symbols, r.deep), tall = rows.some((x) => x.scales.length); // with gradients it would cover a good part of a corner
+    over.legend(scene!, rows, { hidden, off, flip: (k) => { if (!hidden.delete(k)) hidden.add(k); depths(); draw(); }, flipKind: (k) => { const on = off(k); for (const t of scene!.things) if (t.kind === k) { if (on) hidden.delete(keyOf(t)); else hidden.add(keyOf(t)); } depths(); draw(); } },
+      r.symbols, r.deep, block, r.background === 'own' ? 'below' : at === 'auto' || at === 'off' ? (below || tall ? 'below' : 'bottom-left') : at, legendOn);
     key.hidden = at !== 'off'; key.setAttribute('aria-pressed', String(legendOn));
     real.hidden = !r.deep || usual === 1; real.textContent = scene!.deeper > 1 ? 'True depth' : `Depth ×${usual}`;
   };
