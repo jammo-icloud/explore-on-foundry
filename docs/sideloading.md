@@ -1,6 +1,9 @@
 # Sideloading Explore into Copilot
 
-For anyone developing or demonstrating Explore. It covers what sideloading is, which tenant you need, and what it can and can't do. The install steps are in [setup-microsoft-365.md](setup-microsoft-365.md), step 6.
+For anyone testing, developing or demonstrating Explore. It covers what sideloading is, how to join an install that exists, which tenant you need, and what it can and can't do.
+
+- **Joining someone's install?** Go to [Joining an existing install](#joining-an-existing-install).
+- **Building your own?** Follow [setup-microsoft-365.md](setup-microsoft-365.md). The package is its step 6.
 
 ## What it means
 
@@ -14,6 +17,59 @@ The package is a small zip: a manifest, the agent's instructions, its icons, and
 | Copilot | Microsoft's service, in the same tenant | No |
 | The tools, Foundry agents, maps and documents | Your Azure subscription | No |
 | Sign-in (the app registration) | The Entra tenant | No |
+
+## Joining an existing install
+
+You don't need Azure access, this repo or a command line.
+
+**What you need**
+
+| You need | Who gives it |
+|---|---|
+| A work account in the **same Microsoft 365 tenant** as the install | Your admin |
+| A Microsoft 365 Copilot licence. Microsoft's docs say Copilot Chat may do without one; not tested here | A Microsoft 365 admin |
+| "Upload a custom app" allowed for you in Teams | A Teams admin: an app setup policy with "Upload custom apps" on. It can take a while to apply |
+| The package, a `.zip` | Whoever runs the install |
+| Tenant-wide consent for SharePoint access, for imports and reports only | Once for everyone, by an admin ([setup guide](setup-microsoft-365.md), step 2) |
+
+**No access group or app assignment is needed.** The scripts don't ask for one, so anyone who can sign in to the tenant can use the tools and see every shared file.
+
+**Steps**
+
+1. In Teams: Apps > Manage your apps > Upload an app > **Upload a custom app**. Choose the zip. If you are only offered a way to submit it to your organization, stop: that is the catalog, where the tools don't load.
+2. Open https://m365.cloud.microsoft/chat and pick **Explore sideload**.
+3. Ask a question. The first time, Copilot asks to connect to "Explore tools". Choose Allow.
+4. Before an import, a share or a report, Copilot asks you to confirm.
+
+**Not verified:** these steps for a second person. Only one account has used Explore inside Copilot. A second person has used the tools directly, and saw the shared files and none of the first person's private ones.
+
+### For the person who runs the install
+
+- **The zip is for your tenant only.** `copilot-up.sh` writes this install's address, app ID and Copilot sign-in registration into it, and the app registration accepts accounts from its own tenant only. Sent to another tenant, it installs at best and then can't sign in.
+- **It holds no secret,** but it does hold those IDs. Send it privately and never commit it.
+- **The Developer Portal registration must allow the package's app ID.** "Any Teams app" does. If it is limited to one app, a package with another ID can't use it.
+- **Say what is in the install:** which files are shared, and who the data steward is. By default that is whoever ran `up.sh`.
+- **To limit who can use it:** Entra's "Assignment required" setting looks like the way, but we haven't tried it. It may also block Foundry's own identity, so test the advisor afterwards.
+- **Send `explore-sideload.zip`.** `copilot-up.sh` builds two packages. This one finds its tools when it starts, and is the kind we have tested in Copilot. `explore-copilot.zip` has the tool list inside it, for the organization's catalog, where tools don't load yet.
+
+### When it fails
+
+| What you see | Likely cause | What to do |
+|---|---|---|
+| No "Upload a custom app" | The Teams policy isn't on for you, or hasn't applied yet | Ask the Teams admin. The [Agents Toolkit command](setup-microsoft-365.md#6-the-copilot-agent) is another way in |
+| Explore opens, but says its tools aren't available | It came from the organization's catalog ([Microsoft's bug](https://github.com/OfficeDev/microsoft-365-agents-toolkit/issues/16643)), or from `explore-copilot.zip` | Remove it, and install `explore-sideload.zip` for yourself |
+| Sign-in fails, or every tool call is refused | Another tenant, or a rebuilt install with a new address | Check the tenant; ask for a new zip |
+| The first answer is slow or fails once | The app was asleep. An answer usually takes 10 to 60 seconds | Ask again |
+| An import says it can't open the file | No consent yet, or you can't open that link yourself | Open the link in a browser; then ask about the consent |
+| A file you imported isn't found | It is still being read | Ask "what documents do I have?" It also lists failures |
+| A well isn't on the map | No source states its datum, and no steward has approved one | This is by design. The reply should say so |
+| The map is missing, or has no background | Copilot's page policy, or the map token | Type `-developer on` in the chat, and note what the browser's console says |
+
+### How to report a problem
+
+Open an [issue](https://github.com/jammo-icloud/explore-on-foundry/issues) with what you asked, what you got, what you expected, the time in UTC, and whether it was Copilot in Teams or in a browser.
+
+**The repo is public.** Leave out tenant and app IDs, names, company data and private file contents, and check screenshots for them. Send anything sensitive to whoever runs the install.
 
 ## Do you still need a demo tenant?
 

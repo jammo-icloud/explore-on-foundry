@@ -1,6 +1,8 @@
 # Plan: the customer's data stays theirs (findings, 2026-12-04)
 
-> **Background.** The current plan is [plan-path.md](plan-path.md). This file holds the research and options behind it.
+> **Background.** The current strategy is [strategy.md](strategy.md). This file holds the research and options behind it, as of 2026-12-07.
+>
+> **Since then:** Copilot's questions are no longer stored in Foundry (2026-12-30), and storage has private endpoints by default (2026-12-23). Where this file says Foundry holds the session, or that every endpoint is public, it describes the earlier build.
 
 The question: when a customer uses the Explore agent, does it use only their datasets, their storage and their compute, in their own tenant, kept private? And is "Azure Containers for AI" the way to get there?
 

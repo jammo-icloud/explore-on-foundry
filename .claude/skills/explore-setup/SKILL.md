@@ -33,7 +33,7 @@ The scripts do the work. This skill puts them in order and explains failures. Th
    - If it warns that it couldn't grant consent, give the user the admin command it prints.
 6. **The Copilot agent.** Run `./scripts/copilot-up.sh`.
    - The first run prints one Teams Developer Portal step. The user does it, since it's their sign-in, and puts the two values it gives into `demo.env` (`COPILOT_SSO_REFERENCE_ID`, `COPILOT_APP_ID_URI`).
-   - Run it again: it builds `.deploy/copilot/explore-copilot.zip`.
+   - Run it again: it builds `.deploy/copilot/explore-sideload.zip`.
    - The user uploads the package in Teams (Apps > Manage your apps > Upload a custom app) and opens https://m365.cloud.microsoft/chat.
 7. **Show it.**
    - **In Copilot:** the conversation starters. Research goes through `ask_advisor` to the Foundry agent; the map appears in the chat; permits are imported from SharePoint links.

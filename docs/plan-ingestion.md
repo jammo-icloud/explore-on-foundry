@@ -1,6 +1,6 @@
 # Plan: one ingestion core, tuned to each company (2026-12-29)
 
-**Status: approved 2026-12-30. Slice 0 is done. Slice 1 is deployed to both apps, with Otway loaded by the bulk lane. A private import works in Copilot, and a second person can't see it; a shared file can be taken back out. Left to prove: a second person's own Copilot, and a Texas permit imported there. Nothing else here is built, unless a line says so.**
+**Status: approved 2026-12-30. Slice 0 is done. Slice 1 is deployed to both apps, with Otway loaded by the bulk lane. A private import works in Copilot, and a second person can't see it; a shared file can be taken back out. A Texas permit has been imported there too. Left to prove: a second person's own Copilot. Nothing else here is built, unless a line says so.** The strategy this serves: [strategy.md](strategy.md).
 
 ## What this must prove
 
@@ -184,7 +184,7 @@ The same steps in every install, run by the company in its own Azure:
 - **Sharing places it in the store.** It's an explicit action with a confirmation, and the file then follows the store's access rules. It's recorded.
 - The filter is applied by our server on every search, page view, map and report. It's never left to the model.
 
-**The gap today:** imports have no owner, so anyone who can use Explore can search all of them. And when the Foundry agent searches, it does so as itself, so our search tool doesn't know who asked.
+**The gap, closed on 2026-12-30:** imports had no owner, so anyone who could use Explore could search all of them. And when the Foundry agent searched, it did so as itself, so our search tool didn't know who asked.
 
 **The fix, tested 2026-12-30:** for each question, our Copilot app makes a random, short-lived ticket and records whose it is in the company's storage. Foundry carries it to the search tool in a request header, set from outside the conversation ([structured inputs](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/structured-inputs)). The search tool looks up the user. No ticket, no private files.
 

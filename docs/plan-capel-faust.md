@@ -1,6 +1,6 @@
 # Plan: Capel and Faust, a frontier basin (2026-12-31)
 
-**Status (2027-01-01): steps 1 to 3 are built and pass on a Mac with the real reports. Nothing is deployed or loaded into Azure. Steps 4 to 7 are not started.**
+**Status (2027-01-01): steps 1 to 4 are built and pass on a Mac with the real reports. The code for steps 1 to 3 is deployed, with the background figure job; step 4's is not. None of these files is loaded into Azure. Steps 5 to 7 are not started.** The thinking behind the whole product, for reviewers: [strategy.md](strategy.md).
 
 ## Why this set
 
@@ -139,7 +139,7 @@ Built on 2027-01-01 from Geoscience Australia's 3D model (91 text files, 27 MB; 
 
 **Before this runs in Azure**
 
-- **Looking at figures runs in the background** (built 2027-01-01, not deployed). See below.
+- **Looking at figures runs in the background** (deployed 2027-01-01, not yet run on a file in Azure). See below.
 - **Files over about 50 MB.** PDFs are now sent as they are instead of as text in JSON, and the 110 MB report went through from Node. That still took 500 MB of memory, about what the function app has (512 MB), so it needs a larger instance or sending in parts. Copilot imports stop at 50 MB; the store doesn't.
 - Whether Copilot passes pictures of 1 MB and more to the map is untested.
 
