@@ -1,0 +1,57 @@
+/** What Mapbox draws for the marks: two sources and their layers. Pure, so it can be checked without a map or a token. */
+import type { ExpressionSpecification, LayerSpecification } from 'mapbox-gl';
+import type { Mark } from '../../../../src/map/frame';
+import type { Box4 } from '../../../../src/map/scene';
+import { EDGE, OPACITY, TONES, type SymbolBook, type Theme, type Tone } from '../../../../src/map/style';
+
+/** As Leaflet draws them: a disc shows how much a well takes, and a burst differs from it in shape as well as colour. */
+export const BOOK: SymbolBook = { well: { shape: 'circle' }, earthquake: { shape: 'icon', icon: 'burst' } };
+export const MARKS = 'explore-marks', UNDER = 'explore-under';
+
+/** An icon's image: one for each look and size, so its line stays sharp. */
+export const imageOf = (m: Mark) => { const s = BOOK[m.kind]; return s.shape === 'icon' ? `explore/${s.icon}/${m.tone}/${m.focus ? 1 : 0}/${Math.round(m.size * 4) / 4}` : null; };
+
+export function feature(m: Mark): GeoJSON.Feature {
+  const icon = imageOf(m); // left out when there is none: Mapbox's `has` is true for null, and the disc would be skipped
+  // Small ones over big ones, and the one in focus over all.
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [m.at.lon, m.at.lat] }, properties: { size: m.size, tone: m.tone, focus: m.focus, over: m.focus ? 1e3 : -m.size, ...(icon ? { icon } : {}) } };
+}
+/** Metres across one screen pixel. Mapbox counts zoom in tiles of 512 pixels. */
+export const metresPerPixel = (lat: number, zoom: number) => (40_075_016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);
+/** A ring is only drawn once it is bigger than its mark. */
+export const ringed = (m: Mark, zoom: number) => m.at.accuracy_m !== null && m.at.accuracy_m > m.size * metresPerPixel(m.at.lat, zoom);
+
+/** How far out a place could be, and a well's path seen from above with a dot where it ends. */
+export function under(m: Mark, zoom: number): GeoJSON.Feature[] {
+  const out: GeoJSON.Feature[] = [], properties = { tone: m.tone, focus: m.focus };
+  if (ringed(m, zoom)) {
+    const r = m.at.accuracy_m! / 111_320, wide = r / Math.cos((m.at.lat * Math.PI) / 180);
+    const ring = Array.from({ length: 65 }, (_, i) => { const a = ((i % 64) / 32) * Math.PI; return [m.at.lon + wide * Math.cos(a), m.at.lat + r * Math.sin(a)]; });
+    out.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties });
+  }
+  if (m.path && m.path.length > 1) {
+    const line = m.path.map((p) => [p.lon, p.lat]);
+    out.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties }, { type: 'Feature', geometry: { type: 'Point', coordinates: line.at(-1)! }, properties });
+  }
+  return out;
+}
+
+const byTone = <T extends string | number>(of: Record<Tone, T>): ExpressionSpecification => ['match', ['get', 'tone'], 'well', of.well, 'quake', of.quake, of.idle];
+const byFocus = <T extends string | number>(yes: T, no: T): ExpressionSpecification => ['case', ['get', 'focus'], yes, no];
+
+export function layers(t: Theme): LayerSpecification[] {
+  const tone = byTone(TONES[t]), edge = byFocus(EDGE[t].focus, EDGE[t].plain), round = { 'line-cap': 'round', 'line-join': 'round' } as const;
+  const only = (type: string): ExpressionSpecification => ['==', ['geometry-type'], type];
+  return [
+    { id: 'explore-ring', type: 'fill', source: UNDER, filter: only('Polygon'), paint: { 'fill-color': tone, 'fill-opacity': 0.12 } },
+    { id: 'explore-ring-edge', type: 'line', source: UNDER, filter: only('Polygon'), paint: { 'line-color': tone, 'line-width': 1.5, 'line-dasharray': [3, 2] } },
+    { id: 'explore-path-edge', type: 'line', source: UNDER, filter: only('LineString'), layout: round, paint: { 'line-color': edge, 'line-width': byFocus(5, 4) } },
+    { id: 'explore-path', type: 'line', source: UNDER, filter: only('LineString'), layout: round, paint: { 'line-color': tone, 'line-width': byFocus(3, 2) } },
+    { id: 'explore-path-end', type: 'circle', source: UNDER, filter: only('Point'), paint: { 'circle-radius': byFocus(3, 2), 'circle-color': tone, 'circle-stroke-color': edge, 'circle-stroke-width': 1 } },
+    { id: 'explore-discs', type: 'circle', source: MARKS, filter: ['!', ['has', 'icon']], layout: { 'circle-sort-key': ['get', 'over'] }, paint: { 'circle-radius': ['get', 'size'], 'circle-color': tone, 'circle-opacity': byTone(OPACITY), 'circle-stroke-color': edge, 'circle-stroke-width': byFocus(3, 1) } },
+    { id: 'explore-icons', type: 'symbol', source: MARKS, filter: ['has', 'icon'], layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0, 'symbol-sort-key': ['get', 'over'] } },
+  ];
+}
+/** The box a view was asked to show, moved to the copy of the world the user is looking at. */
+export const nearest = (lon: number, centre: number) => lon + 360 * Math.round((centre - lon) / 360);
+export const boxOf = (b: { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number }): Box4 => [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];

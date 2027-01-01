@@ -55,3 +55,25 @@ test('a public token or nonsense is refused before anything is sent', async () =
   for (const bad of [secret('dan').replace('sk.', 'pk.'), 'sk.%%%', 'nonsense']) await assert.rejects(mapboxAccess(NOW, { MAPBOX_SECRET_TOKEN: bad } as NodeJS.ProcessEnv, f.fn), (x: Error) => /not a Mapbox secret token/.test(x.message) && !x.message.includes(bad));
   assert.equal(f.calls.length, 0);
 });
+
+test('map_data carries a Mapbox token only when it can get one, and the map comes back either way', async () => {
+  process.env.MAP_ENGINE = 'mapbox'; // read when the module loads, so it is loaded here
+  const { buildServer } = await import('../src/mcp/server');
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js'), { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+  const { MemoryIndex, MemoryStore } = await import('../src/core/store'), { ProfileSchema } = await import('../src/core/profile'), { default: otway } = await import('../profiles/otway.json');
+  const warned: string[] = [], core = { store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse(otway), components: {} as never };
+  const server = buildServer({ log() {}, warn: (m, d) => { warned.push(`${m} ${d ?? ''}`); }, error() {}, enqueue() {}, userToken: null, caller: null, who: null, core }, null);
+  const [a, b] = InMemoryTransport.createLinkedPair(), client = new Client({ name: 't', version: '1' }), real = globalThis.fetch;
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const ask = async () => { const r = await client.callTool({ name: 'map_data', arguments: { subsurface: true } }) as any; assert.ok(!r.isError, r.content[0].text); assert.equal(r.structuredContent.kind, 'explore.map_view'); return r; };
+  try {
+    delete process.env.MAPBOX_SECRET_TOKEN;
+    assert.equal((await ask()).structuredContent.engine_access, null); assert.match(warned.join(), /no Mapbox secret is set/);
+    process.env.MAPBOX_SECRET_TOKEN = secret('eve'); globalThis.fetch = fake(401).fn;
+    assert.equal((await ask()).structuredContent.engine_access, null); assert.match(warned.join(), /no Mapbox token/);
+    globalThis.fetch = fake().fn;
+    const good = await ask(); assert.equal(good.structuredContent.engine_access.token, 'tk.temporary.x');
+    assert.ok(!good.content[0].text.includes('tk.'), 'the model reads the text, never the token');
+    assert.ok(!`${warned.join()}${JSON.stringify(good)}`.includes(process.env.MAPBOX_SECRET_TOKEN), 'the secret stays on the server');
+  } finally { globalThis.fetch = real; delete process.env.MAPBOX_SECRET_TOKEN; delete process.env.MAP_ENGINE; await client.close(); }
+});

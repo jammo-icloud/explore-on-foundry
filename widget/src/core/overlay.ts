@@ -34,9 +34,9 @@ export function overlay(over: HTMLElement, legend: HTMLElement, close: () => voi
       open = says ? key : null; box.hidden = !open;
       if (says) { box.setAttribute('aria-label', says.title); box.replaceChildren(make('b', '', says.title), ...says.lines.map((l) => make('div', '', l))); }
     },
-    legend(scene: Scene, book: SymbolBook, deep: boolean, block: Block | null) {
+    legend(scene: Scene, book: SymbolBook, deep: boolean, block: Block | null, below = deep) {
       // Over a flat map it sits in a corner. In 3D that is where the block's foot is, so it goes under the map.
-      const stage = over.parentElement!; if (deep) stage.after(legend); else stage.append(legend);
+      const stage = over.parentElement!; if (below) stage.after(legend); else stage.append(legend);
       const rows: Array<[Kind, Tone, string]> = scene.about === 'subsurface' ? [] : [['well', 'well', 'well (size: injection in window)'], ['earthquake', 'quake', 'earthquake (size: magnitude)'], ['well', 'idle', 'shut in']];
       legend.replaceChildren(...rows.map(([kind, tone, text]) => { const r = make('span', 'key'); r.append(swatch(book[kind], tone), text); return r; }));
       if (!deep || !scene.things.some((t) => t.at.height)) return;

@@ -70,7 +70,8 @@ An install picks one with `MAP_ENGINE`. Each engine is its own page, because one
 
 ## Not done
 
-- **Mapbox can't be chosen yet.** Its renderer is built, on the branch `claude/map-mapbox-ea6d0b`, and passes the check against a stand-in library. Nobody has seen it draw: that needs a real token. Still to check then: renewing the token mid-session, themes, speed, Copilot, and that the legend never covers its credits on a narrow page. See [map-providers.md](map-providers.md) for what to settle first.
+- **Mapbox can't be chosen yet.** It has been seen drawing on a Mac with a real public token (2026-12-31): wells, earthquakes, popups, both themes, a narrow page and slow first loads, and `/check.html` passes. Still to do: Copilot, a temporary token from the server and its renewal, a phone, and the questions in [map-providers.md](map-providers.md).
+- **Mapbox's satellite pictures** were refused on the account tried (429, with a stated limit of -1). They would suit this desert best, so ask Mapbox. Its outdoors style is solid green here, which hides green wells; the light one is nearly blank.
 - Nothing sends well paths yet, so no engine has drawn a real one.
 
 **Known gaps, found while building the engines:**

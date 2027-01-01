@@ -4,6 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { buildMapView, MAP_WIDGET_URI, subsurfaceMap, summarise, summariseSubsurface } from '../lib/map';
+import { mapboxAccess } from '../lib/mapbox-token';
 import { mapsAccess } from '../lib/maps-token';
 import { InputError } from '../lib/usgs';
 import { ENGINES, engineOf } from '../map/engines';
@@ -16,7 +17,7 @@ import { libraryOf } from './library';
 // Copilot, Claude, VS Code) reads the resource, puts it in a sandboxed frame and hands it this
 // tool's result. The model reads only the short text; the widget fetches the full map with map_data.
 
-const engine = ENGINES[engineOf(process.env.MAP_ENGINE)];
+const chosen = engineOf(process.env.MAP_ENGINE), engine = ENGINES[chosen];
 const WIDGET_FILE = join(__dirname, '..', '..', 'widget', engine.file); // dist/src/mcp -> dist/widget
 const MIME = 'text/html;profile=mcp-app';
 
@@ -95,10 +96,10 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
   });
 
   // map_data: what the widget calls (MCP Apps visibility "app": hosts don't offer it to the model).
-  // The full MapView, with a short-lived Azure Maps token. Same arguments as show_map.
+  // The full MapView, with a short-lived Azure Maps token and, when Mapbox draws the map, a Mapbox one. Same arguments as show_map.
   server.registerTool('map_data', {
     title: 'Map data (for the widget)',
-    description: 'For the map widget only: the full map for show_map\'s arguments (locations, box, period, series) and an Azure Maps token. Read-only.',
+    description: 'For the map widget only: the full map for show_map\'s arguments (locations, box, period, series) and short-lived tokens to draw it with. Read-only.',
     inputSchema: mapArgs,
     annotations: READ,
     _meta: { ui: { resourceUri: MAP_WIDGET_URI, visibility: ['app'] } },
@@ -110,9 +111,16 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
       } catch (err) {
         env.warn('no Azure Maps token; the widget will say so', (err as Error).message);
       }
+      let engine_access = null;
+      if (chosen === 'mapbox') try {
+        engine_access = await mapboxAccess();
+        if (!engine_access) env.warn('no Mapbox secret is set, so Leaflet draws the map');
+      } catch (err) {
+        env.warn('no Mapbox token, so Leaflet draws the map', (err as Error).message);
+      }
       const places = a.subsurface ? await libraryOf(env).places() : null;
       const view = places ? subsurfaceMap(places.placed, places.unplaced.length, a.title, maps) : await buildMapView(a, await actionStore().list(), { maps });
-      return { content: [{ type: 'text', text: `Map data: ${view.summary.wells} wells, ${view.summary.earthquakes} earthquakes.` }], structuredContent: view as unknown as Record<string, unknown> };
+      return { content: [{ type: 'text', text: `Map data: ${view.summary.wells} wells, ${view.summary.earthquakes} earthquakes.` }], structuredContent: { ...view, engine_access } as unknown as Record<string, unknown> };
     } catch (err) {
       return failed('map_data', err);
     }
