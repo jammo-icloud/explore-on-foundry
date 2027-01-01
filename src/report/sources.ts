@@ -75,7 +75,7 @@ export class Sources {
       if (!q) return { gone: `no earthquake ${ref.id} in the saved USGS copy` };
       const label = q.magnitude === null ? q.id : `M${q.magnitude.toFixed(1)}`;
       return { ok: { key: `q:${q.id}`, name: `USGS earthquake ${q.id}`, url: web(q.url), private: false, names: [], pieces: [{ page: null, where: 'USGS catalog', notes: q.review_status === 'automatic' ? ['Not yet reviewed by a seismologist.'] : [], place: { kind: 'earthquake', label, lon: q.longitude, lat: q.latitude, magnitude: q.magnitude, at: quakeLocation(q) ?? undefined },
-        text: `${label} ${q.place}, ${q.occurred_at?.replace('T', ' ').replace(/(\.0+)?Z$/, '') ?? 'time unknown'} UTC, ${depthText(q.depth_km, q.depth_set)}, at ${q.latitude}, ${q.longitude}.` }] } };
+        text: `${label} ${q.place}, ${q.occurred_at?.replace('T', ' ').replace(/(\.\d+)?Z$/, '') ?? 'time unknown'} UTC, ${depthText(q.depth_km, q.depth_set)}${q.felt_reports ? `, ${q.felt_reports} felt ${q.felt_reports === 1 ? 'report' : 'reports'}` : ''}, at ${q.latitude}, ${q.longitude}.` }] } };
     }
     if (ref.kind === 'well') {
       const w = await this.ports.well(ref.id);
@@ -130,7 +130,7 @@ export function distances(said: string, spots: Spot[]): string[] {
 }
 /** Numbers a statement gives that none of its sources has, allowing for rounding. Names with digits don't count. */
 export function strangers(said: string, cited: Cited[]): string[] {
-  let s = said.normalize('NFC');
+  let s = said.normalize('NFC').replace(/(\d{1,2}:\d{2}:\d{2})\.\d+/g, '$1'); // sources give times to the second
   for (const n of cited.flatMap((c) => [...c.names, c.name])) s = s.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*'), 'gi'), ' ');
   s = s.replace(/\b(?!M\d)[A-Z][A-Za-z]*-?\d+[A-Za-z]*\b/g, ' ');
   const have = cited.flatMap((c) => [...c.pieces.flatMap((p) => numbers(p.text)), ...(c.permit?.facts ?? []).filter((f) => c.pieces.some((p) => p.page === f.box.page)).flatMap((f) => numbers(String(f.value)))]).map((n) => n.value);

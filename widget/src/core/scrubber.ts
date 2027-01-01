@@ -30,12 +30,14 @@ export function scrubber(time: Timeline, look: () => { scene: Scene | null; them
     counts.forEach((n, i) => { if (n) { const h = (n / most) * (r.height - 10); g.fillRect(i * bw + 1, r.height - h, Math.max(bw - 2, 1), h); } });
     g.globalAlpha = 1;
     const s = scene.charted;
-    if (s && s.points.length > 1) {
+    const line = !!s && s.points.length > 1;
+    $('charted').hidden = !line;
+    if (line) {
+      $('charted').textContent = `${s.of} injection (${s.unit})`;
       const top = Math.max(1, ...s.points.map((p) => p.v));
       g.strokeStyle = TONES[theme].well; g.lineWidth = 2; g.beginPath();
       s.points.forEach((p, i) => { const x = px(p.t + 15 * DAY), y = r.height - 4 - (p.v / top) * (r.height - 14); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
       g.stroke();
-      g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted'); g.font = '11px sans-serif'; g.fillText(`${s.of} injection (${s.unit})`, 4, 11);
     }
     $('t0').textContent = month(time.start); $('t1').textContent = month(time.end); $('tmid').textContent = month((time.start + time.end) / 2);
   };

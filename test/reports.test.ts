@@ -45,7 +45,7 @@ const PERMIT = { doc_id: 'p'.repeat(20), sha256: 'x', source_name: 'permit, 1472
   facts: [['injection_top_ft', 4800, 4800], ['injection_bottom_ft', 5850, 5850], ['max_pressure_psi', 2400, 2500]].map(([name, value, regulator]) => ({ name, value, unit: 'ft', regulator, quote: '', status: value === regulator ? 'verified' : 'mismatch', box: { page: 1, x0: 0, y0: 0, x1: 1, y1: 1 } })) } as unknown as DocumentRecord;
 const TEXT = 'Injection interval 4800 to 5850 feet. Maximum surface injection pressure 2400 PSIG <script>alert(1)</script> [x](javascript:alert(1)).';
 const READING = { content: TEXT, pages: [{ pageNumber: 1, lines: [] }], paragraphs: [{ content: TEXT, boundingRegions: [{ pageNumber: 1, polygon: [0, 0, 1, 0, 1, 1, 0, 1] }], spans: [{ offset: 0, length: TEXT.length }] }], tables: [] } as unknown as AnalyzeResult;
-const QUAKE = { id: 'tx2024abcd', place: '10 km W of Mentone, Texas', magnitude: 3.9, depth_km: 6.2, latitude: 31.7, longitude: -103.8, occurred_at: '2024-05-01T10:20:30.000Z', review_status: 'automatic', url: 'https://earthquake.usgs.gov/x' } as Earthquake;
+const QUAKE = { id: 'tx2024abcd', place: '10 km W of Mentone, Texas', magnitude: 3.9, depth_km: 6.2, latitude: 31.7, longitude: -103.8, felt_reports: 27, occurred_at: '2024-05-01T10:20:30.593Z', review_status: 'automatic', url: 'https://earthquake.usgs.gov/x' } as Earthquake;
 const sourcesFor = (core: Core, who: Principal | null) => new Sources({ who, library: new Library(core, who), permits: { list: async () => (who?.id === 'ann' ? [PERMIT] : []), reading: async () => READING }, earthquake: async (id) => (id === QUAKE.id ? QUAKE : null), well: async (id) => getWell(id, []) });
 
 /** Read a ZIP back by its central directory, checking every size and checksum. */
@@ -84,6 +84,8 @@ test('numbers a source does not have are found; names, dates and rounding are no
   const q = await s.find('earthquake tx2024abcd'); assert.ok('ok' in q);
   assert.deepEqual(strangers('An M3.9 on 1 May 2024, about 6 km deep', [q.ok]), ['6'], 'a whole number must match exactly');
   assert.deepEqual(strangers('An M3.9 at 31.7', [q.ok]), []);
+  for (const t of ['10:20:30', '10:20:30.593']) assert.deepEqual(strangers(`At ${t} UTC, with 27 felt reports`, [q.ok]), [], 'seconds match with or without their fraction, and felt reports are in the source');
+  assert.deepEqual(strangers('At 10:20:31.593 UTC, with 28 felt reports', [q.ok]), ['31', '28']);
 });
 
 test('a distance is checked against the two positions, and a wrong one is still marked', async () => {

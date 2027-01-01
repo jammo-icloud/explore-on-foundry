@@ -65,10 +65,22 @@ An install picks one with `MAP_ENGINE`. Each engine is its own page, because one
 - **A map in Word, PDF or Markdown** is a picture of the same frame over background tiles.
 - **HTML** has that picture, and the live map replaces it where scripts can run. OneDrive's preview is reported not to run them, so the picture has to stand on its own.
 - **A report file never holds a map token.** Tokens last 30 minutes and a file is forwarded, so any background it needs is inside the file.
-- **The background is USGS's** (`REPORT_BACKGROUND=usgs`, the default; `none` gives a grid). It covers the US only, and USGS sees which area each report shows. Azure Maps' terms bar saving its tiles, and Mapbox's and Cesium ion's restrict it too.
+- **The background is USGS's** (`REPORT_BACKGROUND=usgs`, the default; `none` gives a grid). It covers the US only, and USGS sees which area each report shows. Azure Maps' terms bar saving its tiles, and Mapbox's and Cesium ion's restrict it too. See [map-providers.md](map-providers.md).
 - **"Open in Explore"** is under the map in every format, for the map a report can't hold. It opens Copilot (`EXPLORE_URL`) and gives the request to paste, because Microsoft documents no link that opens an agent with a question filled in.
 
 ## Not done
 
-- Mapbox can't be chosen yet: `MAP_ENGINE` in `demo.env` takes `leaflet` (the default) or `cesium`.
+- **Mapbox can't be chosen yet.** Its renderer is built, on the branch `claude/map-mapbox-ea6d0b`, and passes the check against a stand-in library. Nobody has seen it draw: that needs a real token. Still to check then: renewing the token mid-session, themes, speed, Copilot, and that the legend never covers its credits on a narrow page. See [map-providers.md](map-providers.md) for what to settle first.
 - Nothing sends well paths yet, so no engine has drawn a real one.
+
+**Known gaps, found while building the engines:**
+
+- **Keyboard:** no engine lets a keyboard user pick a mark, and `#map` has no accessible name. Fix it once, in `core/page.ts`.
+- **An engine that never finishes starting** leaves an empty map: `page.ts` sets no time limit on `mount`. If the browser takes WebGL away later, the page logs it but doesn't switch to Leaflet.
+- **The "no background map" message** can print over an open popup (`#nomap` sits above `#over`).
+- **How sure a depth is** has no figure. A depth nobody measured is marked; one that could be kilometres out isn't.
+- **The check page times `draw()`,** not the frame that follows it.
+- **How near a click must be** to pick a mark is each engine's own number. It could be shared in `style.ts`.
+- **Cesium 1.150** drops the old maths imports we use. The version is pinned; add `@cesium/core` before upgrading.
+- **Licence notices:** nobody has confirmed the built Cesium page carries every notice it needs. Settle this before sharing it widely.
+- **Not tested:** Windows, slower graphics cards, a real phone.

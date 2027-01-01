@@ -135,3 +135,13 @@ test('named wells reflect actions already taken', async () => {
   assert.equal(v.series.find((s) => s.entity_id === RISING)!.points.at(-1)!.v, 0);
   assert.equal(getWell(RISING, [action]).status, 'shut_in');
 });
+
+test('the map opens on the last three months, or on everything when those have no earthquakes', async () => {
+  const open = async (occurred_at: string) => {
+    const search = (async () => ({ earthquakes: [{ id: 'tx9', magnitude: 3.1, depth_km: 5, latitude: swd14.latitude, longitude: swd14.longitude, occurred_at, place: '' }] })) as never;
+    return buildMapView({ focus_well: 'SWD-14', months: 12 }, [], { search, now: NOW });
+  };
+  const recent = await open(monthStart(NOW, 1) + 'T12:00:00Z'), old = await open(monthStart(NOW, 8) + 'T12:00:00Z');
+  assert.equal(recent.window[0], monthStart(NOW, 2) + 'T00:00:00Z');
+  assert.deepEqual(old.window, old.time_extent);
+});
