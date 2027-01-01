@@ -65,8 +65,9 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     const query = a.query.trim();
     if (query.length < 3) throw new InputError('query is required');
     if (a.well && a.line) throw new InputError('give a well or a line, not both');
-    const hits = await libraryOf(env).search(query, { top: 8, entity: a.well ? entityId({ type: 'well', key: nameKey(a.well), name: a.well }) : a.line ? entityId({ type: 'survey-line', key: nameKey(a.line), name: a.line }) : undefined });
-    return { query, results: hits.map(brief) };
+    const lib = libraryOf(env), hits = await lib.search(query, { top: 8, entity: a.well ? entityId({ type: 'well', key: nameKey(a.well), name: a.well }) : a.line ? entityId({ type: 'survey-line', key: nameKey(a.line), name: a.line }) : undefined });
+    const looking = (await lib.list()).filter((d) => d.later).map((d) => d.source_name);
+    return { query, results: hits.map(brief), ...(looking.length ? { figures_not_all_looked_at_yet: looking.slice(0, 10) } : {}) };
   }, 'failed'));
 
   server.registerTool('subsurface_wells', {
@@ -188,6 +189,6 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     const s = await startLoad(core, collection, who);
     env.enqueue([{ load: collection }]);
     env.log(`LOAD ${collection} ${s.files} files`);
-    return { started: true, ...s, note: 'Loading in the background. load_status shows progress.' };
+    return { started: true, ...s, note: 'Loading in the background, then looking at the figures of reports, which takes longer. load_status shows progress.' };
   }, 'failed'));
 }

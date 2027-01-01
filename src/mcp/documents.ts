@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { embed, hybridSearch } from '../lib/azure-ai';
 import { nameKey } from '../core/component';
+import type { DocRecord } from '../core/types';
 import { curatedStore } from '../lib/doc-store';
 import { liveImports } from '../lib/imports';
 import { accessOf, getPermit, listPermits } from '../lib/permits';
@@ -19,6 +20,8 @@ import { brief, libraryOf } from './library';
 // (writes a curated record). Results stay small: Foundry gives the model a tool's whole result.
 
 export const MAX_IMPORT = 10;
+/** A file can be searched before its figures have been looked at. Said, so nobody takes "no such section" for an answer too early. */
+const figuresLeft = (d: DocRecord) => (d.later ? { figures: `still being looked at in the background: ${d.later.of - d.later.left} of ${d.later.of} done. Its text can be searched now; figures are found by their captions only` } : {});
 
 export function registerDocuments(server: McpServer, env: ToolEnv): void {
   server.registerTool('list_documents', {
@@ -39,13 +42,13 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
         doc_id: d.doc_id, source_name: d.source_name, source_url: d.source_url ?? null, private_to_you: accessOf(d).scope === 'private', well_id: d.well_id, wells_named: (d.wells_mentioned ?? []).length, form: d.form, pages: d.pages, passages: d.passages,
         facts: { verified: d.facts.filter((f) => f.status === 'verified').length, mismatch: d.facts.filter((f) => f.status === 'mismatch').length, unverified: d.facts.filter((f) => f.status === 'unverified').length },
       })),
-      subsurface: { count: found.length, files: found.slice(0, 60).map((d) => ({ doc_id: d.doc_id, source_name: d.source_name, type: d.type, wells: d.entities.map((e) => e.name), collection: d.collection, private_to_you: d.access.scope === 'private', items: d.evidence, notes: d.notes.slice(0, 3) })) },
+      subsurface: { count: found.length, files: found.slice(0, 60).map((d) => ({ doc_id: d.doc_id, source_name: d.source_name, type: d.type, wells: d.entities.map((e) => e.name), collection: d.collection, private_to_you: d.access.scope === 'private', items: d.evidence, ...figuresLeft(d), notes: d.notes.slice(0, 3) })) },
     };
   }, 'failed'));
 
   server.registerTool('import_documents', {
     title: 'Import documents',
-    description: `Import PDF documents and LAS well logs from SharePoint or OneDrive links the user gives, fetched as that user. Each is private to them until they share it (share_document). Up to ${MAX_IMPORT} at a time. Reading runs in the background: seconds for a log, about a minute for a PDF. list_documents shows progress.`,
+    description: `Import PDF documents and LAS well logs from SharePoint or OneDrive links the user gives, fetched as that user. Each is private to them until they share it (share_document). Up to ${MAX_IMPORT} at a time. Reading runs in the background: seconds for a log, about a minute for a PDF. A report\'s figures are then looked at one by one, about 5 a minute. list_documents shows progress.`,
     inputSchema: { links: z.string().describe('Comma-separated SharePoint or OneDrive for Business links to PDF or LAS files.') },
     annotations: ACTION,
   }, (a) => run(env, 'import_documents', async () => {
@@ -114,7 +117,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
       if (!d) throw new InputError('no such document');
       const [said, items] = await Promise.all([lib.claims(id), lib.evidence(id)]);
       return {
-        doc_id: d.doc_id, source_name: d.source_name, source_url: d.source_url, type: d.type, wells: d.entities.map((e) => e.name), collection: d.collection, private_to_you: d.access.scope === 'private', notes: d.notes,
+        doc_id: d.doc_id, source_name: d.source_name, source_url: d.source_url, type: d.type, wells: d.entities.map((e) => e.name), collection: d.collection, private_to_you: d.access.scope === 'private', ...figuresLeft(d), notes: d.notes,
         stated: said.map((c) => ({ well: c.entity.name, property: c.property, value: c.value, unit: c.unit, as_written: c.raw, at: c.locator })),
         items: items.length, first_items: items.slice(0, 15).map(brief),
       };

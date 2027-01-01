@@ -121,9 +121,22 @@ Built once in the scene, then drawn by each engine. Leaflet and Mapbox draw the 
 
 **Before this runs in Azure**
 
-- Describing the figures of one large report takes about 10 minutes, so it needs a background job. Until then, a live import keeps the pictures but doesn't describe them or place sections.
-- Sending very large PDFs to the reader from Node failed here; curl worked.
+- **Looking at figures runs in the background** (built 2027-01-01, not deployed). See below.
+- **Files over about 50 MB.** PDFs are now sent as they are instead of as text in JSON, and the 110 MB report went through from Node. That still took 500 MB of memory, about what the function app has (512 MB), so it needs a larger instance or sending in parts. Copilot imports stop at 50 MB; the store doesn't.
 - Whether Copilot passes pictures of 1 MB and more to the map is untested.
+
+## Looking at figures in the background
+
+1. **The import** reads the file, keeps each figure's picture and makes the text searchable. Figures are found by their captions.
+2. **A wake-up on the ingest queue** starts the job. It looks at one figure at a time and saves each answer, then publishes the file again with what it learned.
+
+- **One job at a time,** held by a lease on a small blob. It works in turns of five minutes. Private files go first, then the one that has waited longest.
+- **Half of the model's allowance** (`FIGURE_TOKENS_PER_MINUTE`, set from the deployment's capacity), so people asking questions aren't slowed down.
+- **If a service is down,** the file is put aside, and an hourly check starts it again. A figure that fails five times is given up and noted. One refused for what it contains is given up at once.
+- **Deleting or sharing a file meanwhile** is safe: nothing is left of a deleted file, and a shared one carries on where the private one was.
+- **At most 200 figures** in one file.
+- **People can see it:** `list_documents`, `load_status` and search results say which files are still being looked at.
+- **No new Azure service:** the same queue, storage and worker.
 
 ## Costs
 

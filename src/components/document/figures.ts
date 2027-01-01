@@ -13,7 +13,8 @@ export interface Word { text: string; x: number; y: number } // its middle, as a
 /** What was learned by looking at one figure. `along`: small print over the plot, read again enlarged. Saved with the reading, so the same reading always gives the same evidence. */
 export interface Look { plots: Plots; said: Said | null; along: Word[]; model: string | null }
 export interface Said { kind: FigureKind; description: string; panels: number; axis: 'depth' | 'two-way time' | null; unit: string | null; top: number | null; bottom: number | null }
-export type Reading = AnalyzeResult & { looks?: Record<string, Look> };
+/** `result_id`: where the reader keeps its pictures, for a day. `unfinished`: not every figure has been looked at yet. */
+export type Reading = AnalyzeResult & { looks?: Record<string, Look>; result_id?: string; unfinished?: boolean };
 
 const KINDS: FigureKind[] = ['seismic_section', 'map', 'chart', 'diagram', 'well_log', 'table_image', 'photo', 'other'];
 const CAPTION = /^\s*((?:figure|fig\.?|plate)\s*\d+[a-z]?)\s*[.:)]?\s/i, SMALL = 4; // square inches: a logo, with no caption

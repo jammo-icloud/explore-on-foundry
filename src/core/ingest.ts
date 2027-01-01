@@ -3,7 +3,7 @@
  * they differ only in when. Register, read, standardize, embed, publish.
  */
 import { createHash } from 'node:crypto';
-import type { Component } from './component';
+import type { Component, Learned, Standardized } from './component';
 import type { Profile } from './profile';
 import type { CoreStore, SearchIndex } from './store';
 import type { Access, DocRecord } from './types';
@@ -25,7 +25,7 @@ export function docId(sha256: string, access: Access): string {
 
 export const componentFor = (core: Core, name: string) => core.components.find((c) => c.accepts(name)) ?? null;
 
-export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown } = {}): Promise<Outcome> {
+export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown; /** Its pictures are already stored. */ kept?: boolean } = {}): Promise<Outcome> {
   const component = componentFor(core, f.name);
   if (!component) throw new Refused(`${f.name}: no reader for this kind of file`);
   if (f.access.scope === 'private' && (!f.access.owner || f.collection)) throw new Refused('a private file needs an owner, and joins a collection only when it is shared');
@@ -41,17 +41,18 @@ export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown 
   await core.store.putOriginal(id, f.bytes);
 
   // Read. A saved reading is used again only for this same record.
-  let reading = opts.reading ?? await core.store.getReading(id, component.reader);
-  if (!reading) reading = await component.read(f.bytes, (name, png) => core.store.putPicture(id, name, png));
+  const saved = await core.store.getReading(id, component.reader), reading = opts.reading ?? saved ?? await component.read(f.bytes);
+  if (!saved && !opts.kept) await component.pictures?.(reading, (name, png) => core.store.putPicture(id, name, png));
   await core.store.putReading(id, component.reader, reading);
 
   // Standardize
   const source_name = before?.source_name ?? f.name;
-  const s = component.standardize(reading, { doc_id: id, source_name, profile: core.profile });
-  for (const e of s.evidence) if (!component.types[e.type]) throw new Error(`${component.kind} made evidence of a type it did not declare: ${e.type}`);
+  const learned = component.later ? await core.store.getLearned(id, component.reader) : {}, s = records(core, component, { doc_id: id, source_name }, reading, learned);
+  const left = component.later?.todo(reading, learned).length ?? 0;
   const doc: DocRecord = {
     doc_id: id, sha256, source_name, source_url: f.source_url ?? before?.source_url ?? null, collection: before?.collection ?? f.collection, kind: component.kind, type: s.type,
     access, reader: component.reader, entities: s.entities, evidence: s.evidence.length, claims: s.claims.length, notes: s.notes,
+    ...(left ? { later: { left, of: left + Object.keys(learned).length, tries: 0, since: before?.later?.since ?? new Date().toISOString() } } : {}),
   };
 
   // Embed and publish. The document record goes last: until it exists, nothing can be returned.
@@ -59,4 +60,23 @@ export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown 
   await core.index.put(doc, s.evidence);
   await core.store.putDoc(doc);
   return { doc, did: current ? 'access updated' : 'loaded' };
+}
+
+function records(core: Core, component: Component<any>, d: { doc_id: string; source_name: string }, reading: unknown, learned: Learned): Standardized {
+  const s = component.standardize(component.later ? component.later.merge(reading, learned) : reading, { ...d, profile: core.profile });
+  for (const e of s.evidence) if (!component.types[e.type]) throw new Error(`${component.kind} made evidence of a type it did not declare: ${e.type}`);
+  return s;
+}
+
+/** The same file once more, with all that was learned since. If its record changes meanwhile, e.g. who may see it, it starts over, so an old access rule is never written back. */
+export async function publishAgain(core: Core, component: Component<any>, id: string, reading: unknown, learned: Learned): Promise<void> {
+  for (;;) {
+    const d = await core.store.getDoc(id);
+    if (!d) { await core.index.remove(id); await core.store.remove(id); return; }
+    const s = records(core, component, d, reading, learned), { later: _, ...rest } = d, doc: DocRecord = { ...rest, type: s.type, entities: s.entities, evidence: s.evidence.length, claims: s.claims.length, notes: s.notes };
+    await core.store.putParts(id, { claims: s.claims, evidence: s.evidence });
+    await core.index.put(doc, s.evidence);
+    let same = false; await core.store.changeDoc(id, (now) => { same = JSON.stringify(now) === JSON.stringify(d); return same ? doc : now; });
+    if (same) return;
+  }
 }

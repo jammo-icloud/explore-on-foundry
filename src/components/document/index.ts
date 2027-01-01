@@ -8,13 +8,14 @@ import { namesIn, placeFacts, tableRows } from './things';
  * PDF documents. `read` is the reader (read.ts over Document Intelligence in Azure; a saved reading in tests).
  * What a document is, which well it is about and which facts to pull all come from the profile.
  */
-export function pdfDocument(read: Component<Reading>['read']): Component<Reading> {
+export type PdfReader = Pick<Component<Reading>, 'read' | 'pictures' | 'later'>;
+export function pdfDocument(pdf: PdfReader): Component<Reading> {
   return {
     kind: 'document',
     reader: 'prebuilt-layout 2024-11-30, figures 1',
     types: { passage: ['Citable', 'Governed', 'Spatial'], table: ['Citable', 'Governed', 'Spatial'], figure: ['Citable', 'Governed', 'Spatial', 'Vertical'] },
     accepts: (name) => /\.pdf$/i.test(name),
-    read,
+    ...pdf,
     standardize(r, { doc_id, source_name, profile }) {
       const notes: string[] = [];
       const lines = r.pages.flatMap((p) => (p.lines ?? []).map((l) => ({ page: p.pageNumber, text: l.content, box: boxOf([{ pageNumber: p.pageNumber, polygon: l.polygon }])! })));
@@ -63,7 +64,7 @@ export function pdfDocument(read: Component<Reading>['read']): Component<Reading
           figure: { id: f.id, label: f.label, caption: f.caption, kind: s?.kind ?? null, section: scale && 'scale' in scale ? scale.scale : null, no_scale: scale && 'why' in scale ? scale.why : null, doubts: doubtsOf(f, s) },
         });
       }
-      const unseen = r.looks ? figures.filter((f) => !r.looks![f.id]?.said).length : 0;
+      const unseen = r.looks && !r.unfinished ? figures.filter((f) => !r.looks![f.id]?.said).length : 0;
       if (unseen) notes.push(`${unseen} of its ${figures.length} figures could not be described, so they are found by their captions only`);
       const entities = unique([...(well ? [well] : []), ...claims.map((c) => c.entity), ...evidence.flatMap((e) => e.entities)]);
       if (!evidence.length) notes.push('no text could be read from it');

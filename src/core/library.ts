@@ -79,8 +79,12 @@ export class Library {
     await allowSharing(this.core, who, storeId);
     const there = await this.core.store.getDoc(storeId);
     if (there && !canSee(who, there.access)) throw new Refused('this file can\'t be shared; ask a data steward');
-    const doc = there ?? (await ingest(this.core, { name: d.source_name, bytes, access: inStore(to.groups, d.access.country), collection: to.collection, source_url: d.source_url }, { reading: reading ?? undefined })).doc;
-    for (const e of (await this.core.store.getParts(id))?.evidence ?? []) { const png = e.figure && await this.core.store.getPicture(id, e.figure.id); if (png) await this.core.store.putPicture(doc.doc_id, e.figure!.id, png); }
+    // What came from looking at it goes along, done or not. Before the record: it says what is left to do.
+    if (!there) {
+      for (const [step, v] of Object.entries(await this.core.store.getLearned(id, d.reader))) await this.core.store.putLearned(storeId, d.reader, step, v);
+      for (const e of (await this.core.store.getParts(id))?.evidence ?? []) { const png = e.figure && await this.core.store.getPicture(id, e.figure.id); if (png) await this.core.store.putPicture(storeId, e.figure!.id, png); }
+    }
+    const doc = there ?? (await ingest(this.core, { name: d.source_name, bytes, access: inStore(to.groups, d.access.country), collection: to.collection, source_url: d.source_url }, { reading: reading ?? undefined, kept: true })).doc;
     await noteShared(this.core, who, doc.doc_id, !there, to.collection);
     await this.core.index.remove(id); await this.core.store.remove(id);
     return doc;

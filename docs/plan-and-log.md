@@ -886,3 +886,11 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **The 3D view turns when it opens,** so that no section is seen edge on.
 - **Checked:** 131 tests pass, none skipped. `/check.html` passes in Cesium, Leaflet and Mapbox (real token). One Cesium run failed two checks (a click and the background map), then it passed three times in a row. The cause wasn't found; a hidden browser tab is the likely one.
 - **Not done:** not deployed, and not seen in Copilot. The datum for Table 2 was assumed to be WGS 84 for testing only; the steward decides.
+
+### Looking at figures in the background (2027-01-01)
+
+- **Asked for by the user.** How it works is in [plan-capel-faust.md](plan-capel-faust.md). It uses the queue, storage and worker that were already there.
+- **Found and fixed:** the live import did not keep figure pictures, though the entry above and the last commit's message suggest it did. The importer read the file itself and dropped the id the pictures are fetched with. A test now goes through the importer.
+- **Checked with the real services,** from a Mac, on Record 2011/42: searchable after 14 seconds, finished after 169, in four turns, with 15,661 tokens for 11 figures. The sections landed where they did when done by hand (302-10 to within 0.6 km, 302-03 3.7, 302-05 3.4; 302-20 not placed).
+- **Checked with made-up services:** a stop, a service that is down, a figure that always fails, deleting and sharing midway, and a change of who may see the file midway. 137 tests pass, none skipped.
+- **Not done:** not deployed, so the queue trigger, the hourly check and the wording in Copilot haven't been seen live.

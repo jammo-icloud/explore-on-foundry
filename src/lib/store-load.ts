@@ -49,7 +49,11 @@ const active = (j: Saved | null) => j?.state === 'running' && Date.now() - Date.
 
 export async function loadStatus(core: Core, collection: string) {
   const job = await readJob(collection), plan = await planBulk(core, storeSource(collection), collection, 'plan');
-  return { collection, waiting_in_store: summary(plan), last_load: job && { ...summary(job), updated_at: job.updated_at } };
+  const looking = (await core.store.listDocs()).filter((d) => d.later && d.access.scope === 'store' && d.collection === collection);
+  return {
+    collection, waiting_in_store: summary(plan), last_load: job && { ...summary(job), updated_at: job.updated_at },
+    figures_in_background: looking.length ? { files: looking.length, left: looking.reduce((n, d) => n + d.later!.left, 0) } : null,
+  };
 }
 export async function startLoad(core: Core, collection: string, who: Principal) {
   const before = await readJob(collection);
@@ -70,17 +74,17 @@ export async function stopLoad(core: Core, collection: string, who: Principal) {
   await core.store.log({ at: new Date().toISOString(), by: who.id, what: 'stopped load', detail: collection });
 }
 /** One queue message: load a few files. `more` is true when another message is needed. */
-export async function loadChunk(core: Core, collection: string, log: (m: string) => void): Promise<{ more: boolean; figures: string[] }> {
+export async function loadChunk(core: Core, collection: string, log: (m: string) => void): Promise<{ more: boolean; figures: string[]; later: boolean }> {
   const job = await readJob(collection);
-  if (!job || job.state !== 'running') return { more: false, figures: [] };
-  if (await stopBlob(collection).exists()) { await saveJob({ ...job, state: 'stopped' }); return { more: false, figures: [] }; }
-  const figures: string[] = [];
+  if (!job || job.state !== 'running') return { more: false, figures: [], later: false };
+  if (await stopBlob(collection).exists()) { await saveJob({ ...job, state: 'stopped' }); return { more: false, figures: [], later: false }; }
+  const figures: string[] = []; let later = false;
   const left = (j: BulkJob) => remaining(j) > 0;
   // Between chunks the load is still running: 'stopped' means a person stopped it.
   const save = (j: BulkJob) => saveJob(j.state === 'stopped' && left(j) ? { ...j, state: 'running' } : j);
-  const after = await runBulk(core, storeSource(collection), job, save, { limit: CHUNK, load: async (f) => { const r = await importFile(core, f, log); if (r.figures) figures.push(r.doc_id); return r; } });
+  const after = await runBulk(core, storeSource(collection), job, save, { limit: CHUNK, load: async (f) => { const r = await importFile(core, f, log); if (r.figures) figures.push(r.doc_id); later ||= r.later; return r; } });
   // A failed file is tried again in a later chunk, so a pass that reached the end may still have work.
   const more = left(after);
   if (more) await saveJob({ ...after, state: 'running' });
-  return { more, figures };
+  return { more, figures, later };
 }

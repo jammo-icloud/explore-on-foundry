@@ -2,7 +2,7 @@
  * The core's store in the company's own storage account: Blob storage for files, readings and what each
  * file said; Tables for document records, approved rules and the audit log. No database.
  *
- *   core/<doc_id>/original, reading/<reader>.json, picture/<figure>.png, parts.json     tables: coredocs, corerules, coreevents, coremarks
+ *   core/<doc_id>/original, reading/<reader>.json, picture/<figure>.png, learned/<reader>/<step>.json, parts.json     tables: coredocs, corerules, coreevents, coremarks
  */
 import { randomUUID } from 'node:crypto';
 import type { ContainerClient } from '@azure/storage-blob';
@@ -41,12 +41,27 @@ export class AzureStore implements CoreStore {
   getPicture(id: string, name: string) { return this.read(`core/${id}/picture/${safe(name)}.png`); }
   putReading(id: string, reader: string, r: unknown) { return this.put(`core/${id}/reading/${safe(reader)}.json`, Buffer.from(JSON.stringify(r)), true); }
   getReading(id: string, reader: string) { return this.json(`core/${id}/reading/${safe(reader)}.json`); }
+  /** The step's own name is inside: as a path it may have lost a character. */
+  putLearned(id: string, reader: string, step: string, value: unknown) { return this.put(`core/${id}/learned/${safe(reader)}/${safe(step)}.json`, Buffer.from(JSON.stringify({ step, value })), false); }
+  async getLearned(id: string, reader: string) {
+    await (this.ready ??= this.blobs.createIfNotExists());
+    const names: string[] = [], out: Record<string, unknown> = {}; for await (const b of this.blobs.listBlobsFlat({ prefix: `core/${id}/learned/${safe(reader)}/` })) names.push(b.name);
+    for (let i = 0; i < names.length; i += 10) for (const s of await Promise.all(names.slice(i, i + 10).map((n) => this.json<{ step: string; value: unknown }>(n)))) if (s) out[s.step] = s.value;
+    return out;
+  }
   putParts(id: string, p: Parts) { return this.put(`core/${id}/parts.json`, Buffer.from(JSON.stringify(p)), false); }
   getParts(id: string) { return this.json<Parts>(`core/${id}/parts.json`); }
 
   async putDoc(d: DocRecord) { await (await this.t('coredocs')).upsertEntity({ partitionKey: 'doc', rowKey: d.doc_id, json: JSON.stringify(d) }, 'Replace'); }
   async getDoc(id: string) {
     try { return JSON.parse((await (await this.t('coredocs')).getEntity<{ json: string }>('doc', id)).json) as DocRecord; } catch (e) { if (status(e) === 404) return null; throw e; }
+  }
+  async changeDoc(id: string, change: (d: DocRecord) => DocRecord): Promise<DocRecord | null> {
+    const t = await this.t('coredocs');
+    for (let i = 0; ; i++) try {
+      const e = await t.getEntity<{ json: string }>('doc', id), d = change(JSON.parse(e.json));
+      await t.updateEntity({ partitionKey: 'doc', rowKey: id, json: JSON.stringify(d) }, 'Replace', { etag: e.etag }); return d;
+    } catch (e) { if (status(e) === 404) return null; if (status(e) !== 412 || i > 8) throw e; }
   }
   async listDocs() {
     const out: DocRecord[] = [];

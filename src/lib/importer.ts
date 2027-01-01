@@ -8,22 +8,22 @@ import { analyzeLayout, type Reading } from './azure-ai';
 import { getReading, getRecord } from './doc-store';
 import { importPermit, isPermit, PERMIT_READER } from './ingest';
 
-export interface Imported { doc_id: string; did: 'loaded' | 'already there' | 'access updated'; kind: string; figures: number; notes: string[] }
+export interface Imported { doc_id: string; did: 'loaded' | 'already there' | 'access updated'; kind: string; figures: number; /** Its figures are still to be looked at, in the background. */ later: boolean; notes: string[] }
 
-export async function importFile(core: Core, f: Incoming, log: (m: string) => void = () => {}, read: (pdf: Buffer) => Promise<Reading> = analyzeLayout): Promise<Imported> {
-  const intoCore = async (reading?: unknown): Promise<Imported> => { const { doc, did } = await ingest(core, f, { reading }); return { doc_id: doc.doc_id, did, kind: doc.type, figures: 0, notes: doc.notes }; };
+export async function importFile(core: Core, f: Incoming, log: (m: string) => void = () => {}, read: (pdf: Buffer) => Promise<Reading> = analyzeLayout, permits = { record: getRecord, reading: getReading }): Promise<Imported> {
+  const intoCore = async (reading?: unknown): Promise<Imported> => { const { doc, did } = await ingest(core, f, { reading }); return { doc_id: doc.doc_id, did, kind: doc.type, figures: 0, later: Boolean(doc.later), notes: doc.notes }; };
   if (!/\.pdf$/i.test(f.name)) return intoCore();
   const id = docId(createHash('sha256').update(f.bytes).digest('hex'), f.access);
-  const permit = await getRecord(id);
+  const permit = await permits.record(id);
   if (permit && permit.reader !== PERMIT_READER) {
-    const saved = await getReading(id);
-    if (saved) { const rec = await importPermit({ name: permit.source_name, bytes: f.bytes, access: f.access, source_url: f.source_url ?? permit.source_url ?? null }, { result: saved, resultId: '' }, log, id); return { doc_id: id, did: 'loaded', kind: rec.form, figures: 0, notes: [] }; }
+    const saved = await permits.reading(id);
+    if (saved) { const rec = await importPermit({ name: permit.source_name, bytes: f.bytes, access: f.access, source_url: f.source_url ?? permit.source_url ?? null }, { result: saved, resultId: '' }, log, id); return { doc_id: id, did: 'loaded', kind: rec.form, figures: 0, later: false, notes: [] }; }
   }
-  if (permit) return { doc_id: id, did: 'already there', kind: permit.form, figures: 0, notes: [] };
+  if (permit) return { doc_id: id, did: 'already there', kind: permit.form, figures: 0, later: false, notes: [] };
   const reader = core.components.find((c) => c.accepts(f.name))?.reader;
   if (reader && await core.store.getReading(id, reader)) return intoCore(); // read before: no second charge
   const r = await read(f.bytes);
-  if (!isPermit(r.result)) return intoCore(r.result);
+  if (!isPermit(r.result)) return intoCore({ ...r.result, result_id: r.resultId });
   const rec = await importPermit({ name: f.name, bytes: f.bytes, access: f.access, source_url: f.source_url ?? null }, r, log);
-  return { doc_id: rec.doc_id, did: 'loaded', kind: rec.form, figures: rec.figures ?? 0, notes: [] };
+  return { doc_id: rec.doc_id, did: 'loaded', kind: rec.form, figures: rec.figures ?? 0, later: false, notes: [] };
 }

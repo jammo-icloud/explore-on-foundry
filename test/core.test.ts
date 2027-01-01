@@ -57,7 +57,7 @@ const profile = (over: Partial<Profile> = {}): Profile => ProfileSchema.parse({
 });
 function install(p = profile(), report = REPORT) {
   const store = new MemoryStore(), index = new MemoryIndex(), reads: string[] = [];
-  const cs = components(async () => { reads.push('pdf'); return page(report); }).map((c) => ({ ...c, read: async (b: Buffer) => { if (c.kind !== 'document') reads.push(c.kind); return c.read(b); } }));
+  const cs = components({ read: async () => { reads.push('pdf'); return page(report); } }).map((c) => ({ ...c, read: async (b: Buffer) => { if (c.kind !== 'document') reads.push(c.kind); return c.read(b); } }));
   const core: Core = { store, index, profile: p, components: cs };
   return { core, store, index, reads, as: (who: { id: string; groups: string[] } | null) => new Library(core, who) };
 }

@@ -23,11 +23,16 @@ export interface CoreStore {
   /** Pictures from the file, by the name its evidence gives them. */
   putPicture(docId: string, name: string, png: Buffer): Promise<void>;
   getPicture(docId: string, name: string): Promise<Buffer | null>;
+  /** What a slower look found, step by step (later.ts). */
+  putLearned(docId: string, reader: string, step: string, value: unknown): Promise<void>;
+  getLearned(docId: string, reader: string): Promise<Record<string, unknown>>;
   /** Replaces everything this file said. The document record is saved last, by the caller: it is the commit. */
   putParts(docId: string, parts: Parts): Promise<void>;
   getParts(docId: string): Promise<Parts | null>;
   putDoc(doc: DocRecord): Promise<void>;
   getDoc(docId: string): Promise<DocRecord | null>;
+  /** Changes a record that is still there, and never brings back one that was removed: then it returns null. `change` may run again if someone else got in between. */
+  changeDoc(docId: string, change: (d: DocRecord) => DocRecord): Promise<DocRecord | null>;
   listDocs(): Promise<DocRecord[]>;
   remove(docId: string): Promise<void>;
   /** Approved rules, oldest first. addRule fails if another approval got there first. */
@@ -51,7 +56,7 @@ export interface SearchIndex {
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export class MemoryStore implements CoreStore {
-  originals = new Map<string, Buffer>(); pictures = new Map<string, Buffer>(); readings = new Map<string, unknown>(); parts = new Map<string, Parts>(); docs = new Map<string, DocRecord>();
+  originals = new Map<string, Buffer>(); pictures = new Map<string, Buffer>(); readings = new Map<string, unknown>(); learned = new Map<string, unknown>(); parts = new Map<string, Parts>(); docs = new Map<string, DocRecord>();
   approved: ApprovedRule[] = []; events: Event[] = []; marks = new Map<string, Mark>();
   async putOriginal(id: string, b: Buffer) { if (!this.originals.has(id)) this.originals.set(id, b); }
   async getOriginal(id: string) { return this.originals.get(id) ?? null; }
@@ -59,12 +64,15 @@ export class MemoryStore implements CoreStore {
   async getPicture(id: string, name: string) { return this.pictures.get(`${id}/${name}`) ?? null; }
   async putReading(id: string, reader: string, r: unknown) { const k = `${id}/${reader}`; if (!this.readings.has(k)) this.readings.set(k, r); }
   async getReading(id: string, reader: string) { return this.readings.get(`${id}/${reader}`) ?? null; }
+  async putLearned(id: string, reader: string, step: string, v: unknown) { this.learned.set(`${id}/${reader}/${step}`, copy(v)); }
+  async getLearned(id: string, reader: string) { const at = `${id}/${reader}/`; return Object.fromEntries([...this.learned].filter(([k]) => k.startsWith(at)).map(([k, v]) => [k.slice(at.length), copy(v)])); }
   async putParts(id: string, p: Parts) { this.parts.set(id, copy(p)); }
   async getParts(id: string) { const p = this.parts.get(id); return p ? copy(p) : null; }
   async putDoc(d: DocRecord) { this.docs.set(d.doc_id, copy(d)); }
   async getDoc(id: string) { const d = this.docs.get(id); return d ? copy(d) : null; }
+  async changeDoc(id: string, change: (d: DocRecord) => DocRecord) { const d = this.docs.get(id); if (!d) return null; const n = copy(change(copy(d))); this.docs.set(id, n); return copy(n); }
   async listDocs() { return [...this.docs.values()].map(copy).sort((a, b) => a.doc_id.localeCompare(b.doc_id)); }
-  async remove(id: string) { this.docs.delete(id); this.parts.delete(id); this.originals.delete(id); for (const m of [this.readings, this.pictures]) for (const k of [...m.keys()]) if (k.startsWith(`${id}/`)) m.delete(k); }
+  async remove(id: string) { this.docs.delete(id); this.parts.delete(id); this.originals.delete(id); for (const m of [this.readings, this.pictures, this.learned]) for (const k of [...m.keys()]) if (k.startsWith(`${id}/`)) m.delete(k); }
   async rules() { return copy(this.approved); }
   async addRule(expected: number, rule: Rule, by: string, reason: string) {
     if (this.approved.length !== expected) throw new Error('the profile changed while you were deciding; look again');

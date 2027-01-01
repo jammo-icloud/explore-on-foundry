@@ -15,10 +15,24 @@ export interface Component<R = unknown> {
   /** Each type of evidence it makes, and the interfaces that type can support. */
   types: Record<string, ReadonlyArray<InterfaceName>>;
   accepts(name: string): boolean;
-  /** `keep` stores a picture from the file under a name its evidence uses. */
-  read(bytes: Buffer, keep?: (name: string, png: Buffer) => Promise<void>): Promise<R>;
+  read(bytes: Buffer): Promise<R>;
+  /** Stores the file's pictures, each under the name its evidence uses. Called once, for a new reading. */
+  pictures?(reading: R, keep: (name: string, png: Buffer) => Promise<void>): Promise<void>;
+  /** A slower look, after the file is already searchable (later.ts). */
+  later?: Later<R>;
   /** Pure: the same reading and profile always give the same records. */
   standardize(reading: R, ctx: StandardizeContext): Standardized;
+}
+
+/** What the steps found so far, by step. One that failed for good is `{ failed: why }`. */
+export type Learned = Record<string, unknown>;
+export interface Later<R> {
+  /** The steps still to do, in order. Pure. */
+  todo(reading: R, learned: Learned): string[];
+  /** Does one. Its answer is saved, so it is never paid for twice. Throws Lasting when trying again can't help. */
+  step(name: string, c: { reading: R; learned: Learned; picture(name: string): Promise<Buffer | null>; original(): Promise<Buffer | null> }): Promise<unknown>;
+  /** The reading with what was learned added. Pure. */
+  merge(reading: R, learned: Learned): R;
 }
 
 export const entityId = (e: EntityRef) => `${e.type}:${e.key}`;

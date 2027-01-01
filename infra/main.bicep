@@ -273,6 +273,7 @@ var copilotSettings = [
   // The import worker: reading PDFs, and one vision call per figure on the demo's own model.
   { name: 'DOCINTEL_ENDPOINT', value: docIntel.properties.endpoint }
   { name: 'CHAT_DEPLOYMENT', value: modelName }
+  { name: 'FIGURE_TOKENS_PER_MINUTE', value: string(modelCapacity * 500) } // half the model's allowance (capacity is in thousands): the rest is for people asking questions
   // ask_advisor (src/lib/advisor.ts): the Foundry research agent, called as this app's identity.
   { name: 'FOUNDRY_PROJECT_ENDPOINT', value: 'https://${foundryName}.services.ai.azure.com/api/projects/${namePrefix}' }
   { name: 'ADVISOR_AGENT', value: advisorAgent }

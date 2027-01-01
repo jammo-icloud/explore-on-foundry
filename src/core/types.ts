@@ -98,6 +98,8 @@ export interface DocRecord {
   evidence: number;
   claims: number;
   notes: string[];             // what the reader could not use
+  /** Still being looked at (later.ts): steps left, of how many, and failed tries at the present one. Gone when finished. */
+  later?: { left: number; of: number; tries: number; since: string };
 }
 
 // ---------- the interfaces, as returned ----------

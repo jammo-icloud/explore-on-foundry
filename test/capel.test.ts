@@ -9,20 +9,23 @@ import { PNG } from 'pngjs';
 import profile from '../profiles/capel-faust.json';
 import { components } from '../src/components';
 import { comb, figuresIn, said, type Reading } from '../src/components/document/figures';
-import { readPdf } from '../src/components/document/read';
+import { keepPictures, lookLater, readPdf, type Services } from '../src/components/document/read';
 import { inStore, privateTo } from '../src/core/access';
 import { between } from '../src/core/geo';
 import { ingest, type Core } from '../src/core/ingest';
+import { Lasting, lookFurther, TRIES, waiting } from '../src/core/later';
 import { Library } from '../src/core/library';
 import { ProfileSchema } from '../src/core/profile';
 import { sides } from '../src/core/resolve';
 import { MemoryIndex, MemoryStore } from '../src/core/store';
 import type { Resolved, SectionScale } from '../src/core/types';
+import { importFile } from '../src/lib/importer';
+import { lookNow, paced, type Gate } from '../src/lib/looking';
 import { subsurfaceMap, summariseSubsurface } from '../src/lib/map';
 import { findPlots } from '../src/lib/plot';
 
 const dir = process.env.CAPEL_DIR ?? '', RECORDS = ['Rec2010_003', 'Rec2010_006', 'Rec2011_001', 'Rec2011_013', 'Rec2011_042'];
-const install = (read: (b: Buffer) => Promise<Reading>): Core => ({ store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...profile, stewards: ['sue'] }), components: components(read) });
+const install = (read: (b: Buffer) => Promise<Reading>): Core => ({ store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...profile, stewards: ['sue'] }), components: components({ read }) });
 const page = (r: { locator: unknown }) => (r.locator as { page: number }).page;
 /** Where two lines cross, as fractions along each. Flat is close enough over 300 km for a check to half a kilometre. */
 function crossing([a, b]: number[][], [c, d]: number[][]) { const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], q = [c[0] - a[0], c[1] - a[1]], k = r[0] * s[1] - r[1] * s[0]; return [(q[0] * s[1] - q[1] * s[0]) / k, (q[0] * r[1] - q[1] * r[0]) / k]; }
@@ -82,9 +85,10 @@ const reading = (caption: string | null, more: object[] = []): any => ({
 });
 const LOOKS = { kind: 'seismic_section', description: 'A section. It is deepest in the middle.', panels: 1, vertical_axis: { measure: 'depth', unit: 'km', top: 0, bottom: 4 } };
 const services = (r: any, answer: unknown = LOOKS) => ({ analyze: async () => ({ result: r, resultId: 'r' }), crop: async () => drawing(), ask: async () => ({ text: typeof answer === 'string' ? answer : JSON.stringify(answer), model: 'm' }) });
+const reader = (s: Services) => components({ read: readPdf(s), pictures: keepPictures(s, 2, 0), later: lookLater(s) }), GO = { stop: () => false, log: () => {} };
 async function one(r: any, answer?: unknown, who = privateTo('ann')): Promise<{ core: Core; fig: Resolved; doc: string }> {
-  const core = install(async () => ({} as Reading)); core.components = components(readPdf(services(r, answer)) as never);
-  const { doc } = await ingest(core, { name: 'r.pdf', bytes: Buffer.from('x'), access: who, collection: null });
+  const core = install(async () => ({} as Reading)); core.components = reader(services(r, answer));
+  const { doc } = await ingest(core, { name: 'r.pdf', bytes: Buffer.from('x'), access: who, collection: null }); await lookFurther(core, GO);
   const fig = (await new Library(core, { id: 'ann', groups: [] }).search('section deepest middle', { top: 20 })).find((h) => h.type === 'figure')!;
   return { core, fig, doc: doc.doc_id };
 }
@@ -126,4 +130,78 @@ test('a section\'s ends come from numbers that agree, with a margin where they d
   assert.deepEqual(sides(f([[0.2, 1200], [0.6, 1620]]), L, true)!.off, 20, 'two that disagree by a little give the margin');
   assert.equal(sides(f([[0.2, 1200], [0.5, 1400]]), L, false), null); const part = sides(f([[0, 1200], [0.5, 1400], [1, 1600]]), L, false)!; assert.deepEqual([Math.round(part.left), Math.round(part.right)], [1200, 1600]);
   assert.equal(sides(f([[0, 200], [0.5, 400], [1, 600]]), L, false), null, 'not on the line at all');
+});
+
+// ---------- looking at figures in the background ----------
+
+/** A report with n figures. What the services were asked is counted, and `down` makes the model fail. */
+function report(n = 3) {
+  const r = reading('Figure 1. Section along line GA302-10.'); r.figures = Array.from({ length: n }, (_, i) => ({ id: `1.${i + 1}`, boundingRegions: [AT], caption: { content: `Figure ${i + 1}. Section along line GA302-10.` } }));
+  const t = { asked: 0, read: 0, cropped: 0, sharp: 0, down: null as Error | null, during: null as (() => Promise<unknown>) | null };
+  const s: Services = {
+    analyze: async () => { t.read++; return { result: r, resultId: 'r' }; }, crop: async () => { t.cropped++; return drawing(); },
+    ask: async () => { t.asked++; if (t.down) throw t.down; await t.during?.(); return { text: JSON.stringify(LOOKS), model: 'm' }; },
+    sharp: async (pdf, pages) => { t.sharp++; assert.deepEqual([pdf.toString(), pages], ['x', [1]]); return []; },
+  };
+  const core = install(async () => ({} as Reading)); core.components = reader(s);
+  const store = core.store as MemoryStore, index = core.index as MemoryIndex, file = (access = privateTo('ann')) => ({ name: 'r.pdf', bytes: Buffer.from('x'), access, collection: access.scope === 'store' ? 'capel-faust' : null });
+  const kinds = async (id: string) => (await core.store.getParts(id))!.evidence.filter((e) => e.figure).map((e) => e.figure!.kind);
+  return { t, s, core, store, index, file, kinds, ann: new Library(core, { id: 'ann', groups: [] }) };
+}
+const noPermits = { record: async () => null, reading: async () => null };
+
+test('a live import keeps the pictures and is searchable at once; its figures follow', async () => {
+  const x = report(), load = () => importFile(x.core, x.file(), () => {}, x.s.analyze, noPermits), got = await load();
+  assert.deepEqual([got.later, x.store.pictures.size, x.t.asked, await x.kinds(got.doc_id)], [true, 3, 0, [null, null, null]]);
+  const d = (await x.ann.get(got.doc_id))!; assert.deepEqual([d.later!.left, d.later!.of], [3, 3]); assert.ok(!d.notes.some((n) => /could not be described/.test(n)), 'not finished is not failed');
+  assert.ok((await x.ann.search('section along line', {})).some((h) => h.type === 'figure'), 'found by its caption meanwhile');
+  assert.equal((await load()).later, true, 'imported again meanwhile: it still waits'); assert.equal(x.t.read, 1, 'and isn\'t read twice');
+  assert.equal((await lookFurther(x.core, GO)).size, 0);
+  assert.deepEqual([await x.kinds(got.doc_id), (await x.ann.get(got.doc_id))!.later, x.t.asked, x.t.sharp, x.t.cropped], [['seismic_section', 'seismic_section', 'seismic_section'], undefined, 3, 1, 3]);
+  assert.ok((await x.ann.search('deepest in the middle', {})).some((h) => h.figure?.section), 'and then by what it shows');
+  // What was learned is used again when the file's access changes or a later build reads it differently.
+  await ingest(x.core, x.file()); await lookFurther(x.core, GO); assert.equal(x.t.asked, 3);
+});
+
+test('a stop costs nothing, a service that is down is waited for, and a figure that can\'t work is given up', async () => {
+  const x = report(), { doc } = await ingest(x.core, x.file()), id = doc.doc_id, left = async () => (await x.store.getDoc(id))!.later;
+  let n = 0; await lookFurther(x.core, { ...GO, stop: () => n++ >= 2 }); assert.deepEqual([x.t.asked, (await left())!.left, (await left())!.of], [1, 2, 3]);
+  x.t.down = new Error('HTTP 503'); assert.deepEqual([...await lookFurther(x.core, GO)], [id], 'put aside, not retried in a loop'); assert.deepEqual([x.t.asked, (await left())!.tries, (await left())!.left], [2, 1, 2]);
+  x.t.down = null; await lookFurther(x.core, GO); assert.deepEqual([x.t.asked, await left()], [4, undefined], 'only what was missing is asked for');
+
+  const y = report(2), b = (await ingest(y.core, y.file())).doc.doc_id; y.t.down = new Error('HTTP 500');
+  for (let i = 0; i < TRIES; i++) await lookFurther(y.core, GO); assert.equal(y.t.asked, TRIES);
+  y.t.down = null; await lookFurther(y.core, GO); assert.deepEqual(await y.kinds(b), [null, 'seismic_section'], 'the next one still gets its turn');
+  assert.match((await y.store.getDoc(b))!.notes.join(), /1 of its 2 figures could not be described/);
+
+  const z = report(1); await ingest(z.core, z.file()); z.t.down = new Lasting('HTTP 400'); await lookFurther(z.core, GO); assert.deepEqual([z.t.asked, waiting(await z.store.listDocs())], [1, []], 'refused for good: once is enough');
+});
+
+test('a file deleted or shared while it is being looked at leaves nothing behind', async () => {
+  const x = report(), { doc } = await ingest(x.core, x.file());
+  x.t.during = async () => { x.t.during = null; await x.ann.forget(doc.doc_id); }; await lookFurther(x.core, GO);
+  assert.deepEqual([x.store.docs.size, x.store.pictures.size, x.store.learned.size, x.store.readings.size, x.store.parts.size, x.index.rows.size], [0, 0, 0, 0, 0, 0]); assert.equal(x.t.asked, 1);
+
+  const y = report(), mine = (await ingest(y.core, y.file())).doc; let shared = '';
+  y.t.during = async () => { if (y.t.asked === 2) shared = (await y.ann.share(mine.doc_id, { collection: 'capel-faust' })).doc_id; }; await lookFurther(y.core, GO);
+  assert.deepEqual([[...y.store.docs.keys()], await y.kinds(shared)], [[shared], Array(3).fill('seismic_section')]); assert.equal(y.t.asked, 4, 'the first was carried over, and the one in progress was done again');
+  assert.ok([...y.store.pictures.keys(), ...y.store.learned.keys(), ...[...y.index.rows.values()].map((r) => r.doc.doc_id)].every((k) => k.startsWith(shared)), 'nothing of the private copy');
+});
+
+test('who may see a file is never set back by the background job', async () => {
+  const x = report(1), { doc } = await ingest(x.core, x.file(inStore())), put = x.index.put.bind(x.index); let once = true;
+  x.index.put = async (d, e) => { await put(d, e); if (once && !d.later) { once = false; await ingest(x.core, x.file(inStore(['geologists']))); } };
+  await lookFurther(x.core, GO);
+  assert.deepEqual([(await x.store.getDoc(doc.doc_id))!.access.groups, [...x.index.rows.values()].every((r) => r.doc.access.groups[0] === 'geologists')], [['geologists'], true]);
+  assert.deepEqual([await x.kinds(doc.doc_id), waiting(await x.store.listDocs())], [['seismic_section'], []]);
+});
+
+test('one job at a time, private files first, and a file added at the last moment is not forgotten', async () => {
+  const x = report(1); await ingest(x.core, x.file(inStore())); await ingest(x.core, x.file()); assert.deepEqual(waiting(await x.store.listDocs()).map((d) => d.access.scope), ['private', 'store']);
+  let inside = false, late = async () => {}; const gate: Gate = { enter: async () => { if (inside) return null; inside = true; return { lost: () => false, leave: async () => { await late(); inside = false; } }; } };
+  let second: unknown; x.t.during = async () => { second ??= await lookNow(x.core, gate, () => {}); };
+  late = async () => { await ingest(x.core, x.file(privateTo('bob'))); };
+  assert.deepEqual([await lookNow(x.core, gate, () => {}), second], [{ more: true }, { more: false }]);
+  late = async () => {}; assert.deepEqual(await lookNow(x.core, gate, () => {}, -1), { more: true }, 'out of time: another turn'); assert.deepEqual(await lookNow(x.core, gate, () => {}), { more: false });
+  let at = 0; const call = paced(async () => { at += 1000; return { tokens: 2000 }; }, 10_000, async (ms) => { at += ms; }, () => at); for (let i = 0; i < 5; i++) await call(); assert.equal(at, 49_000, '2,000 tokens every 12 seconds');
 });

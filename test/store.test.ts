@@ -8,6 +8,7 @@ import { TableClient } from '@azure/data-tables';
 import { inStore } from '../src/core/access';
 import { MemoryStore, type CoreStore } from '../src/core/store';
 import { AzureStore } from '../src/core/store-azure';
+import { BlobGate } from '../src/lib/looking';
 import type { DocRecord } from '../src/core/types';
 
 const DEV = 'UseDevelopmentStorage=true';
@@ -20,9 +21,13 @@ async function contract(s: CoreStore) {
   assert.equal((await s.getOriginal(A))!.toString(), 'one', 'an original never changes');
   await s.putReading(A, 'r 1', { v: 1 }); await s.putReading(A, 'r 1', { v: 2 }); await s.putReading(A, 'r 2', { v: 3 });
   assert.deepEqual([await s.getReading(A, 'r 1'), await s.getReading(A, 'r 2')], [{ v: 1 }, { v: 3 }]);
+  await s.putLearned(A, 'r 1', 'look 1.1', { v: 1 }); await s.putLearned(A, 'r 1', 'look 1.1', { v: 2 }); await s.putLearned(A, 'r 1', 'look 1.2', null); await s.putLearned(A, 'r 2', 'x', 1);
+  assert.deepEqual(await s.getLearned(A, 'r 1'), { 'look 1.1': { v: 2 }, 'look 1.2': null }); assert.deepEqual(await s.getLearned(B, 'r 1'), {});
   await s.putParts(A, { claims: [], evidence: [] }); await s.putDoc(doc(A)); await s.putDoc(doc(B)); await s.putDoc({ ...doc(A), notes: [] });
   assert.deepEqual((await s.listDocs()).map((d) => [d.doc_id, d.notes.length]), [[A, 0], [B, 1]]);
-  await s.remove(A);
+  const note = (n: string) => s.changeDoc(A, (d) => ({ ...d, notes: [...d.notes, n] })); await Promise.all([note('p'), note('q'), note('r')]);
+  assert.deepEqual([...(await s.getDoc(A))!.notes].sort(), ['p', 'q', 'r'], 'no change is lost');
+  await s.remove(A); assert.deepEqual([await note('s'), await s.getLearned(A, 'r 1')], [null, {}], 'a removed record stays removed');
   assert.deepEqual([await s.getDoc(A), await s.getOriginal(A), await s.getReading(A, 'r 2'), await s.getParts(A)], [null, null, null, null]);
   assert.ok(await s.getDoc(B)); await s.remove(A);
   const rule = { kind: 'coordinate-system', collection: 's', crs: 'GDA94' } as const;
@@ -40,4 +45,8 @@ test('store contract: memory', () => contract(new MemoryStore()));
 test('store contract: Azure storage (Azurite)', { skip: !process.env.AZURITE && 'AZURITE is not set' }, async () => {
   const run = randomUUID().replace(/-/g, '').slice(0, 12);
   await contract(new AzureStore(BlobServiceClient.fromConnectionString(DEV).getContainerClient(`t${run}`), (n) => TableClient.fromConnectionString(DEV, `${n}${run}`)));
+});
+test('only one job passes the gate (Azurite)', { skip: !process.env.AZURITE && 'AZURITE is not set' }, async () => {
+  const c = BlobServiceClient.fromConnectionString(DEV).getContainerClient(`g${randomUUID().slice(0, 8)}`), a = new BlobGate(c), b = new BlobGate(c), held = await a.enter();
+  assert.ok(held && !held.lost()); assert.equal(await b.enter(), null); await held.leave(); const next = await b.enter(); assert.ok(next); await next.leave();
 });
