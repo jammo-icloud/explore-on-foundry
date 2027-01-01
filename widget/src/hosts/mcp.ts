@@ -2,7 +2,7 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import type { MapView } from '../../../src/lib/map';
 import { sceneOf } from '../../../src/map/scene';
-import { azureBasemap, renewing } from '../core/basemap';
+import { backgroundFor, renewing } from '../core/basemap';
 import type { Page } from '../core/page';
 
 export function mcpHost(page: Page) {
@@ -13,8 +13,8 @@ export function mcpHost(page: Page) {
     if (r?.isError || r?.structuredContent?.kind !== 'explore.map_view') throw new Error(r?.content?.[0]?.text ?? 'no map data');
     return r.structuredContent;
   };
-  const show = (v: MapView, args: Record<string, unknown> | null) => page.show(sceneOf(v),
-    v.maps && azureBasemap(v.maps, async () => (args ? (await load(args)).maps : null)),
+  const show = async (v: MapView, args: Record<string, unknown> | null) => page.show(sceneOf(v),
+    await backgroundFor(v, async () => (args ? (await load(args)).maps : null)),
     v.engine_access ? renewing(v.engine_access, async () => (args ? (await load(args)).engine_access ?? null : null)) : null, undefined,
     async (p) => {
       const r: any = await app.callServerTool({ name: 'map_picture', arguments: { doc_id: p.doc_id, figure: p.figure } }), img = r?.content?.find((c: any) => c.type === 'image');

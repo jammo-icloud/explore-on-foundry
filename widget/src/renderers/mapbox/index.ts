@@ -9,8 +9,9 @@
  */
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { changes, nearestMark, type Mark } from '../../../../src/map/frame';
-import { EDGE, ICONS, TONES, type IconName, type Theme, type Tone } from '../../../../src/map/style';
+import { changes, nearestMark, shapeOf, type Mark } from '../../../../src/map/frame';
+import { stamp, STAMP_ROOM } from '../../../../src/map/stamp';
+import type { Theme } from '../../../../src/map/style';
 import type { MakeRenderer, Renderer, Stage } from '../contract';
 import { BOOK, boxOf, feature, imageOf, layers, MARKS, nearest, ringed, under, UNDER } from './layers';
 import { inTime, workersRun } from './start';
@@ -25,20 +26,20 @@ const plain = (e: unknown) => String((e as Error)?.message ?? e).replace(/access
 const mapbox: MakeRenderer = (): Renderer => {
   let map: mapboxgl.Map | undefined, stage: Stage, theme: Theme, wanted: Theme, before = new Map<string, Mark>(), styled = false, dressed = false, bare = false, gone = false, renewing = false;
   const features = new Map<string, GeoJSON.Feature>(), rings = new Set<string>();
+  /** Its own background: the one a style asks for, or the one for the theme. It has no satellite one here. */
+  const ground = () => (stage.background === 'none' ? BARE : STYLES[stage.background === 'road' ? 'light' : stage.background === 'dark' ? 'dark' : theme]);
   const source = (id: string) => map!.getSource(id) as mapboxgl.GeoJSONSource | undefined;
   const all = (f: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: f });
 
   /** An icon at the size it is drawn, in its colour over an edge, as Leaflet draws it. */
-  const addIcon = (id: string) => {
-    const [, icon, tone, focus, px] = id.split('/') as [string, IconName, Tone, string, string], size = Number(px), sharp = Math.min(3, Math.max(2, Math.ceil(devicePixelRatio || 1)));
-    const c = document.createElement('canvas'), g = c.getContext('2d')!, k = size / 12, path = new Path2D(ICONS[icon]), line = Math.max(2.5, 1.5 / k), on = focus === '1'; // never thinner than 1.5 pixels
-    c.width = c.height = Math.ceil(2 * (size + 5) * sharp); g.translate(c.width / 2, c.width / 2); g.scale(k * sharp, k * sharp); g.translate(-12, -12); g.lineCap = g.lineJoin = 'round';
-    g.strokeStyle = on ? EDGE[theme].focus : EDGE[theme].plain; g.lineWidth = line + (on ? 5 : 2) / k; g.stroke(path); g.strokeStyle = TONES[theme][tone]; g.lineWidth = line; g.stroke(path);
+  const addIcon = (id: string, m: Mark) => {
+    const sharp = Math.min(3, Math.max(2, Math.ceil(devicePixelRatio || 1))), c = document.createElement('canvas'), g = c.getContext('2d')!;
+    c.width = c.height = Math.ceil(2 * (Math.round(m.size * 4) / 4 + STAMP_ROOM) * sharp); g.translate(c.width / 2, c.width / 2); g.scale(sharp, sharp); stamp(g, shapeOf(m, BOOK), m, theme);
     map!.addImage(id, g.getImageData(0, 0, c.width, c.width), { pixelRatio: sharp });
   };
   /** What each source holds now. The icons its marks need are added on the way. */
   const marksNow = () => {
-    for (const m of before.values()) { const id = imageOf(m); if (id && !map!.hasImage(id)) addIcon(id); }
+    for (const [k, m] of before) { const id = m.size ? imageOf(m, theme) : null; if (!id) continue; if (!map!.hasImage(id)) addIcon(id, m); if (features.get(k)!.properties!.icon !== id) features.set(k, feature(m, theme)); } // the theme is part of the name
     return all([...features.values()]);
   };
   const underNow = () => {
@@ -86,7 +87,7 @@ const mapbox: MakeRenderer = (): Renderer => {
       await inTime(freshen(), 8000, 'the Mapbox token');
       if (!mapboxgl.accessToken) throw new Error('no Mapbox token was given');
       map = new mapboxgl.Map({
-        container: s.el, style: STYLES[theme], center: [-103.5, 31.5], zoom: 6, minZoom: 0.5, maxZoom: 19, maxPitch: 60, projection: 'mercator',
+        container: s.el, style: ground(), center: [-103.5, 31.5], zoom: 6, minZoom: 0.5, maxZoom: 19, maxPitch: 60, projection: 'mercator',
         logoPosition: 'top-left',
       });
       const m = map;
@@ -101,7 +102,7 @@ const mapbox: MakeRenderer = (): Renderer => {
     draw(marks) {
       const c = changes(before, marks); before = c.next;
       for (const k of c.remove) features.delete(k);
-      for (const m of [...c.change, ...c.add]) if (m.size) features.set(m.key, feature(m));
+      for (const m of [...c.change, ...c.add]) if (m.size) features.set(m.key, feature(m, theme));
       if (!dressed && styled) { dress(); return; }
       if (!dressed || !(c.add.length || c.change.length || c.remove.length)) return;
       paintMarks(); if ([...before].some(([k, m]) => m.path || ringed(m, map!.getZoom()) !== rings.has(k)) || c.remove.length) paintUnder();
@@ -109,7 +110,7 @@ const mapbox: MakeRenderer = (): Renderer => {
     theme(t) {
       if (t === wanted) return;
       wanted = t;
-      void freshen().catch(() => {}).then(() => { if (gone || wanted !== t || theme === t) return; theme = t; styled = dressed = bare = false; map!.setStyle(STYLES[t], { diff: false } as Parameters<mapboxgl.Map['setStyle']>[1]); });
+      void freshen().catch(() => {}).then(() => { if (gone || wanted !== t || theme === t) return; theme = t; styled = dressed = bare = false; map!.setStyle(ground(), { diff: false } as Parameters<mapboxgl.Map['setStyle']>[1]); });
     },
     fit(b, padding) { map!.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding, animate: false, pitch: 0, bearing: 0, retainPadding: false }); /* kept, it would shrink getBounds() */ },
     bounds() { const b = map?.getBounds(); return b ? boxOf(b) : null; },

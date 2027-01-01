@@ -2,9 +2,10 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import './leaflet.css';
-import { changes, nearestMark, type Mark } from '../../../../src/map/frame';
+import { changes, inkOf, nearestMark, shapeOf, solidOf, strokeOf, type Mark } from '../../../../src/map/frame';
 import type { Position } from '../../../../src/map/scene';
-import { EDGE, ICONS, OPACITY, PLANS, STROKES, TONES, type IconName, type SymbolBook, type Theme } from '../../../../src/map/style';
+import { stamp as sign, STAMP_ROOM, stampKey } from '../../../../src/map/stamp';
+import { EDGE, PLANS, type Shape, type SymbolBook, type Theme } from '../../../../src/map/style';
 import type { MakeRenderer, Renderer, Stage } from '../contract';
 
 /**
@@ -28,11 +29,10 @@ const leaflet: MakeRenderer = (): Renderer => {
   const still = { renderer: canvas, interactive: false };
 
   /** An icon drawn once for each look and size, then copied: without a GPU, outlining 500 of them takes 8 ms and copying them takes 1. */
-  const stamp = (icon: IconName, m: Mark) => {
-    const size = Math.round(m.size * 4) / 4, key = `${icon}/${theme}/${m.tone}/${m.focus}/${size}`, had = stamps.get(key); if (had) return had;
-    const c = document.createElement('canvas'), g = c.getContext('2d')!, k = size / 12, path = new Path2D(ICONS[icon]), line = Math.max(2.5, 1.5 / k); // never thinner than 1.5 pixels
-    c.width = c.height = Math.ceil(2 * (size + 5) * SHARP); g.translate(c.width / 2, c.width / 2); g.scale(k * SHARP, k * SHARP); g.translate(-12, -12); g.lineCap = g.lineJoin = 'round';
-    g.strokeStyle = edge(m); g.lineWidth = line + (m.focus ? 5 : 2) / k; g.stroke(path); g.strokeStyle = TONES[theme][m.tone]; g.lineWidth = line; g.stroke(path);
+  const stamp = (s: Shape, m: Mark) => {
+    const key = stampKey(s, m, theme), had = stamps.get(key); if (had) return had;
+    const c = document.createElement('canvas'), g = c.getContext('2d')!;
+    c.width = c.height = Math.ceil(2 * (Math.round(m.size * 4) / 4 + STAMP_ROOM) * SHARP); g.translate(c.width / 2, c.width / 2); g.scale(SHARP, SHARP); sign(g, s, m, theme);
     stamps.set(key, c); return c;
   };
 
@@ -41,14 +41,14 @@ const leaflet: MakeRenderer = (): Renderer => {
     constructor(public mark: Mark) { super(at(mark.at), { ...still, radius: mark.size, weight: 8 }); } // weight: room around it to repaint
     show(m: Mark) { this.mark = m; this.setRadius(m.size); }
     _updatePath() {
-      const g = pen(), { _point: p } = this as unknown as Inside, m = this.mark, s = BOOK[m.kind]; if (!g || !m.size) return;
-      if (s.shape !== 'icon') {
+      const g = pen(), { _point: p } = this as unknown as Inside, m = this.mark, s = shapeOf(m, BOOK); if (!g || !m.size) return;
+      if (s.shape !== 'icon' && s.shape !== 'ring') {
         g.beginPath(); g.arc(p.x, p.y, m.size, 0, 2 * Math.PI);
-        g.globalAlpha = OPACITY[m.tone]; g.fillStyle = TONES[theme][m.tone]; g.fill();
+        g.globalAlpha = solidOf(m); g.fillStyle = inkOf(m, theme); g.fill();
         g.globalAlpha = 1; g.strokeStyle = edge(m); g.lineWidth = m.focus ? 3 : 1; g.stroke(); return;
       }
-      const img = stamp(s.icon, m), w = img.width / SHARP, snap = (v: number) => Math.round((v - w / 2) * SHARP) / SHARP;
-      g.globalAlpha = 1; g.drawImage(img, snap(p.x), snap(p.y), w, w);
+      const img = stamp(s, m), w = img.width / SHARP, snap = (v: number) => Math.round((v - w / 2) * SHARP) / SHARP;
+      g.globalAlpha = m.alpha ?? 1; g.drawImage(img, snap(p.x), snap(p.y), w, w); g.globalAlpha = 1;
     }
   }
   /** How far out the place could be, in metres on the ground. Only drawn once it is bigger than the mark. */
@@ -56,22 +56,22 @@ const leaflet: MakeRenderer = (): Renderer => {
     constructor(public mark: Mark) { super(at(mark.at), { ...still, radius: mark.at.accuracy_m!, weight: 1.5, dashArray: '4 3', fillOpacity: 0.12 }); }
     _updatePath() {
       if ((this as unknown as Inside)._radius <= this.mark.size) return;
-      this.options.color = this.options.fillColor = TONES[theme][this.mark.tone];
+      this.options.color = this.options.fillColor = inkOf(this.mark, theme);
       (L.Circle.prototype as unknown as { _updatePath(): void })._updatePath.call(this);
     }
   }
   /** A path seen from above: a well's, a survey line, a section's stretch of one, or an area's edge. A vertical well has none to see. */
   class Way extends L.Polyline {
-    constructor(public mark: Mark) { super(mark.path!.map(at), { ...still, weight: 14, smoothFactor: 0, noClip: STROKES[mark.kind].fill > 0 }); }
+    constructor(public mark: Mark) { super(mark.path!.map(at), { ...still, weight: 14, smoothFactor: 0, noClip: strokeOf(mark).fill > 0 }); }
     _updatePath() {
       const g = pen(), m = this.mark, parts = (this as unknown as Inside)._parts; if (!g || !parts.length) return;
-      const end = map.latLngToLayerPoint(at(m.path!.at(-1)!)), look = STROKES[m.kind], w = look.width + (m.focus ? 1 : 0);
+      const end = map.latLngToLayerPoint(at(m.path!.at(-1)!)), look = strokeOf(m), ink = inkOf(m, theme), w = look.width + (m.focus ? 1 : 0);
       g.lineCap = g.lineJoin = 'round'; g.beginPath();
       for (const part of parts) part.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-      g.strokeStyle = g.fillStyle = TONES[theme][m.tone]; if (look.fill) { g.globalAlpha = look.fill; g.fill(); }
-      g.globalAlpha = look.alpha; if (!look.casing) g.lineCap = 'butt'; else { g.strokeStyle = edge(m); g.lineWidth = w + 2; g.stroke(); g.strokeStyle = TONES[theme][m.tone]; }
+      g.strokeStyle = g.fillStyle = ink; if (look.fill) { g.globalAlpha = look.fill; g.fill(); }
+      g.globalAlpha = look.alpha; if (!look.casing) g.lineCap = 'butt'; else { g.strokeStyle = edge(m); g.lineWidth = w + 2; g.stroke(); g.strokeStyle = ink; }
       g.lineWidth = w; g.stroke(); g.globalAlpha = 1; if (!look.end) return;
-      g.beginPath(); g.arc(end.x, end.y, w, 0, 2 * Math.PI); g.fillStyle = TONES[theme][m.tone]; g.fill(); g.strokeStyle = edge(m); g.lineWidth = 1; g.stroke();
+      g.beginPath(); g.arc(end.x, end.y, w, 0, 2 * Math.PI); g.fillStyle = ink; g.fill(); g.strokeStyle = edge(m); g.lineWidth = 1; g.stroke();
     }
   }
   class Tiles extends L.GridLayer {

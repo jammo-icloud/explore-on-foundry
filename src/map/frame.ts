@@ -3,11 +3,13 @@
  * hidden, how big it is and what it says can't differ between engines. A renderer only draws the marks. Pure.
  */
 import { depthText } from '../lib/depths';
+import { looksOf, type Looks } from './look';
 import { isPlan, type Kind, type Position, type Scene, type Series, type Sheet, type Thing, type Wall } from './scene';
-import { LAYERS, LINE_START, PLAIN_WELL, quakeSize, STROKES, wellSize, type Tone } from './style';
+import { LAYERS, LINE_START, OPACITY, PLAIN_WELL, quakeSize, STROKES, TONES, wellSize, type Shape, type Stroke, type SymbolBook, type Theme, type Tone } from './style';
 import { DAY } from './timeline';
 
-export interface Mark {
+/** `color`, `alpha`, `width`, `icon` and `unsure` are there only when a style sets them. Read them through the three functions below. */
+export interface Mark extends Pick<Looks, 'color' | 'alpha' | 'width' | 'icon' | 'unsure'> {
   key: string; kind: Kind; at: Position; path: Position[] | null; wall?: Wall; sheet?: Sheet;
   size: number;            // radius, screen pixels. 0: no dot, only its path
   tone: Tone; focus: boolean;
@@ -16,6 +18,11 @@ export interface Mark {
   /** Always on screen beside the mark. The page draws it, over any engine. */
   label: string | null;
 }
+/** A mark's colour, how solid it is, its line and its shape: the style's, or the built-in ones. */
+export const inkOf = (m: Mark, t: Theme): string => m.color ?? TONES[t][m.tone];
+export const solidOf = (m: Mark): number => m.alpha ?? OPACITY[m.tone];
+export const strokeOf = (m: Mark): Stroke => { const s = STROKES[m.kind]; return m.width === undefined && m.alpha === undefined ? s : { ...s, width: m.width ?? s.width, alpha: m.alpha ?? s.alpha }; };
+export const shapeOf = (m: Mark, book: SymbolBook): Shape => (m.unsure ? { shape: 'ring', faint: m.unsure === 'guess' } : m.icon === 'dot' ? { shape: 'circle' } : m.icon ? { shape: 'icon', icon: m.icon } : book[m.kind]);
 export interface Span { from: number; to: number }
 export const keyOf = (t: Thing) => `${t.kind}:${t.id}`;
 
@@ -41,10 +48,11 @@ export class Frames {
     const { scene } = this, out: Mark[] = [], named = scene.things.some((t) => t.kind === 'line' || t.sheet);
     for (const t of scene.things) {
       if (!shown(t, w)) continue;
-      const key = keyOf(t), plan = isPlan(t.kind), size = plan ? (t.kind === 'line' ? LINE_START : 0) : t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
+      const key = keyOf(t), plan = isPlan(t.kind), usual = plan ? (t.kind === 'line' ? LINE_START : 0) : t.kind === 'earthquake' ? quakeSize(Number(t.facts.magnitude ?? 1)) : fromFiles(scene, t) ? PLAIN_WELL : wellSize(wellRate(scene, t, w)), old = this.kept.get(key);
+      const idle = t.kind === 'well' && !fromFiles(scene, t) && t.facts.status !== 'injecting', { size = usual, label, ...looks } = scene.style ? looksOf(scene, t, t.kind === 'well' && !fromFiles(scene, t) ? wellRate(scene, t, w) : null, idle) : ({} as Looks);
       if (old && old.size === size) { out.push(old); continue; }
       const focus = t.id === scene.focus;
-      const m: Mark = { key, kind: t.kind, at: t.at, path: t.path, ...(t.wall ? { wall: t.wall } : {}), ...(t.sheet ? { sheet: t.sheet } : {}), size, focus, guess: t.facts.depth_set === true, label: focus || t.kind === 'line' || t.kind === 'area' || (named && t.kind === 'well') ? t.label : null, tone: t.sheet ? toneOf(t) : plan ? (t.kind === 'area' ? 'idle' : 'survey') : t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
+      const m: Mark = { ...looks, key, kind: t.kind, at: t.at, path: t.path, ...(t.wall ? { wall: t.wall } : {}), ...(t.sheet ? { sheet: t.sheet } : {}), size, focus, guess: t.facts.depth_set === true, label: label !== undefined ? label : focus || t.kind === 'line' || t.kind === 'area' || (named && t.kind === 'well') ? t.label : null, tone: t.sheet ? toneOf(t) : plan ? (t.kind === 'area' ? 'idle' : 'survey') : t.kind === 'earthquake' ? 'quake' : fromFiles(scene, t) || t.facts.status === 'injecting' ? 'well' : 'idle' };
       this.kept.set(key, m); out.push(m);
     }
     return out;
@@ -106,7 +114,7 @@ export function nearestMark(marks: Iterable<Mark>, at: (p: Position) => XY, p: X
   const dots: Array<[number, number, string]> = [], paths: typeof dots = [];
   for (const m of marks) {
     if (m.size) { const q = at(m.at), d = Math.hypot(q.x - p.x, q.y - p.y); dots.push([Math.max(0, d - m.size), d, m.key]); }
-    if (m.path && isPlan(m.kind)) { const d = off(m.path.map(at), p), half = STROKES[m.kind].width / 2; paths.push([Math.max(0, d - half), m.kind === 'section' ? -1 : d, m.key]); }
+    if (m.path && isPlan(m.kind)) { const d = off(m.path.map(at), p), half = strokeOf(m).width / 2; paths.push([Math.max(0, d - half), m.kind === 'section' ? -1 : d, m.key]); }
   }
   for (const list of [dots, paths]) { const best = list.filter((x) => x[0] <= reach).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]; if (best) return best[2]; }
   return null;

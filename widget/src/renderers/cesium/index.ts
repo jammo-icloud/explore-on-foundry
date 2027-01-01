@@ -7,15 +7,16 @@
  */
 import { MaterialAppearance, ArcType, BlendingState, CameraEventType, ColorGeometryInstanceAttribute, CullFace, GeometryInstance, PerInstanceColorAppearance, PolylineColorAppearance, PolylineGeometry, Primitive, PrimitiveCollection, Rectangle, RectangleGeometry, BoundingSphere, ComponentDatatype, Geometry, GeometryAttribute, PrimitiveType, KeyboardEventModifier, BillboardCollection, BlendOption, Cartesian3, Cartesian4, Cartographic, Color, Credit, CreditDisplay, Ellipsoid, Event as Signal, Globe, HeadingPitchRange, HorizontalOrigin, ImageryLayer, IntersectionTests, JulianDate, Material, Math as CMath, Matrix4, PolylineCollection, Scene, Transforms, VerticalOrigin, WebMercatorTilingScheme, type Billboard, type ImageryProvider, type PerspectiveFrustum, type Polyline } from '@cesium/engine';
 import type { Block } from '../../../../src/map/block';
-import { changes, type Mark } from '../../../../src/map/frame';
+import { changes, inkOf, shapeOf, solidOf, strokeOf, type Mark } from '../../../../src/map/frame';
 import { isPlan, type Box4, type Position } from '../../../../src/map/scene';
 import type { Skin } from '../../../../src/map/skin';
-import { EARTH, EDGE, ICONS, OPACITY, PLANS, SEE_THROUGH, STROKES, TONES, type SymbolBook, type Theme } from '../../../../src/map/style';
+import { stamp, STAMP_ROOM, stampKey } from '../../../../src/map/stamp';
+import { EARTH, EDGE, ICONS, PLANS, SEE_THROUGH, type SymbolBook, type Theme } from '../../../../src/map/style';
 import type { Basemap, MakeRenderer, Renderer, Stage } from '../contract';
 import { ready } from './workers';
 
 const SYMBOLS: SymbolBook = { well: { shape: 'icon', icon: 'disposal-well' }, earthquake: { shape: 'sphere' }, ...PLANS };
-const PITCH = CMath.toRadians(-26), LOWEST = CMath.toRadians(86), GROUND = 0.4, NOW = new JulianDate(), IMAGE = 96;
+const PITCH = CMath.toRadians(-26), LOWEST = CMath.toRadians(86), GROUND = 0.4, NOW = new JulianDate(), IMAGE = 96, SHARP = 2;
 // Cesium's typings give these as values only, and leave out two members its own widget uses.
 type Point = InstanceType<typeof Cartesian3>;
 type View = Scene & { pixelRatio: number; initializeFrame(): void };
@@ -36,11 +37,15 @@ function imagery(b: Basemap, theme: Theme, problem: (m: string) => void): Imager
 /** A mark's picture: a lit ball, or the well icon on a disc so it stays readable over any background. */
 function picture(m: Mark, theme: Theme): HTMLCanvasElement {
   const c = document.createElement('canvas'), g = c.getContext('2d')!, r = IMAGE / 2, edge = m.focus ? EDGE[theme].focus : EDGE[theme].plain;
-  c.width = c.height = IMAGE; g.fillStyle = TONES[theme][m.tone]; g.strokeStyle = edge; g.lineWidth = m.focus ? 10 : 4;
+  c.width = c.height = IMAGE;
+  // A style's icon or ring is drawn at its own size, as on the flat maps: its line must not thicken with it.
+  const s = shapeOf(m, SYMBOLS); if (s.shape === 'ring' || m.icon && s.shape === 'icon') { c.width = c.height = Math.ceil(2 * (m.size + STAMP_ROOM) * SHARP); g.translate(c.width / 2, c.width / 2); g.scale(SHARP, SHARP); stamp(g, s, m, theme); return c; }
+  g.fillStyle = inkOf(m, theme); g.strokeStyle = edge; g.lineWidth = m.focus ? 10 : 4;
   g.beginPath(); g.arc(r, r, r - g.lineWidth / 2, 0, 7);
-  if (m.kind === 'earthquake' && m.guess) { g.lineWidth = m.focus ? 22 : 14; g.strokeStyle = TONES[theme][m.tone]; g.beginPath(); g.arc(r, r, r - g.lineWidth / 2 - 2, 0, 7); g.globalAlpha = 0.12; g.fill(); g.globalAlpha = 1; g.stroke(); return c; }
+  if (m.kind === 'earthquake' && m.guess) { g.lineWidth = m.focus ? 22 : 14; g.strokeStyle = inkOf(m, theme); g.beginPath(); g.arc(r, r, r - g.lineWidth / 2 - 2, 0, 7); g.globalAlpha = 0.12; g.fill(); g.globalAlpha = 1; g.stroke(); return c; }
+  if (m.icon === 'dot') { g.globalAlpha = solidOf(m); g.fill(); g.globalAlpha = 1; g.stroke(); return c; } // flat, so its colour is the legend's all over
   if (m.kind === 'earthquake') {
-    g.globalAlpha = OPACITY[m.tone]; g.fill();
+    g.globalAlpha = solidOf(m); g.fill();
     const light = g.createRadialGradient(r * 0.7, r * 0.6, 0, r, r, r); light.addColorStop(0, 'rgba(255,255,255,.75)'); light.addColorStop(0.45, 'rgba(255,255,255,0)'); light.addColorStop(1, 'rgba(0,0,0,.45)');
     g.fillStyle = light; g.fill(); if (m.focus) g.stroke(); return c;
   }
@@ -66,8 +71,12 @@ const cesium: MakeRenderer = (): Renderer => {
     frame = requestAnimationFrame(paint);
     try { scene!.initializeFrame(); scene!.render(NOW); moved(); } catch (err) { cancelAnimationFrame(frame); stage.onProblem(`it stopped drawing: ${(err as Error).message}`); }
   };
-  const line = (positions: Point[], m: Mark, width: number, alpha: number) => lines.add({ positions, width, id: m.key, material: Material.fromType('Color', { color: css(TONES[theme][m.tone], alpha) }) });
-  const look = (m: Mark, spot: Billboard) => { spot.setImage(`${m.kind}/${m.guess}/${m.tone}/${m.focus}/${theme}`, picture(m, theme)); spot.width = spot.height = m.size * 2; };
+  const line = (positions: Point[], m: Mark, width: number, alpha: number) => lines.add({ positions, width, id: m.key, material: Material.fromType('Color', { color: css(inkOf(m, theme), alpha) }) });
+  const look = (m: Mark, spot: Billboard) => {
+    const s = shapeOf(m, SYMBOLS), own = s.shape === 'ring' || Boolean(m.icon && s.shape === 'icon'); // a picture made for its size
+    spot.setImage(own ? stampKey(s, m, theme) : `${m.kind}/${m.guess}/${m.color ?? m.tone}/${m.focus}/${theme}/${m.icon ?? ''}/${m.icon === 'dot' || m.kind === 'earthquake' ? solidOf(m) : ''}`, picture(m, theme)); spot.width = spot.height = own ? (m.size + STAMP_ROOM) * 2 : m.size * 2;
+    if (own || m.kind === 'well' && m.icon !== 'dot') spot.color = Color.WHITE.withAlpha(m.alpha ?? 1);
+  };
   /** Hangs a section's picture from its path. Solid, so sections that cross cut each other where they meet. Until it comes, and if it can't, its outline shows. */
   const hang = (m: Mark, d: { lines: Polyline[]; walls: unknown[] }) => {
     const w = m.wall!, row = (z: number) => m.path!.map((p) => Cartesian3.fromDegrees(p.lon, p.lat, z)), top = row(w.top), foot = row(w.bottom), n = top.length;
@@ -86,13 +95,13 @@ const cesium: MakeRenderer = (): Renderer => {
   const spread = (m: Mark, d: { lines: Polyline[]; walls: unknown[]; skin?: Skin }) => {
     void stage.skin(m.sheet!).then((skin) => {
       if (!scene || drawn.get(m.key) !== d) return;
-      const n = skin.light.length, values = new Float64Array(n * 3), colours = new Uint8Array(n * 4), tone = css(TONES[theme][m.tone]), alpha = Math.round(255 * (m.sheet!.solid ? 1 : SEE_THROUGH)), all: Point[] = [];
+      const n = skin.light.length, values = new Float64Array(n * 3), colours = new Uint8Array(n * 4), tone = css(inkOf(m, theme)), { rgb } = skin, share = m.alpha ?? (m.sheet!.solid ? 1 : SEE_THROUGH), solid = share === 1, alpha = Math.round(255 * share), all: Point[] = [];
       for (let i = 0; i < n; i++) {
         const p = Cartesian3.fromDegrees(skin.points[i * 3], skin.points[i * 3 + 1], skin.points[i * 3 + 2]), l = skin.light[i] * 255; all.push(p);
-        values.set([p.x, p.y, p.z], i * 3); colours.set([tone.red * l, tone.green * l, tone.blue * l, alpha], i * 4);
+        values.set([p.x, p.y, p.z], i * 3); colours.set(rgb ? [rgb[i * 3] * skin.light[i], rgb[i * 3 + 1] * skin.light[i], rgb[i * 3 + 2] * skin.light[i], alpha] : [tone.red * l, tone.green * l, tone.blue * l, alpha], i * 4);
       }
       const geometry = new Geometry({ attributes: { position: new GeometryAttribute({ componentDatatype: ComponentDatatype.DOUBLE, componentsPerAttribute: 3, values }), color: new GeometryAttribute({ componentDatatype: ComponentDatatype.UNSIGNED_BYTE, componentsPerAttribute: 4, normalize: true, values: colours }) } as never, indices: skin.triangles as never, primitiveType: PrimitiveType.TRIANGLES, boundingSphere: BoundingSphere.fromPoints(all) });
-      const appearance = new PerInstanceColorAppearance({ flat: true, translucent: !m.sheet!.solid, closed: false, renderState: { depthTest: { enabled: true }, depthMask: m.sheet!.solid, cull: { enabled: false }, ...(m.sheet!.solid ? {} : { blending: BlendingState.ALPHA_BLEND }) } });
+      const appearance = new PerInstanceColorAppearance({ flat: true, translucent: !solid, closed: false, renderState: { depthTest: { enabled: true }, depthMask: solid, cull: { enabled: false }, ...(solid ? {} : { blending: BlendingState.ALPHA_BLEND }) } });
       d.skin = skin; d.walls.push(walls.add(new Primitive({ geometryInstances: new GeometryInstance({ geometry, id: m.key }), appearance: appearance as never, asynchronous: false }))); scene.requestRender();
     }, (err) => { if (scene && drawn.get(m.key) === d) d.lines.push(line(m.path!.map(at), m, 2, 1)); stage.onProblem(`a surface: ${(err as Error).message}`); });
   };
@@ -107,7 +116,7 @@ const cesium: MakeRenderer = (): Renderer => {
   };
   // A picture faces the camera, so at the surface its lower half would dip under the ground: those are drawn over it.
   const add = (m: Mark) => {
-    const p = at(m.at), plan = isPlan(m.kind), mine: Polyline[] = [], pen = STROKES[m.kind];
+    const p = at(m.at), plan = isPlan(m.kind), mine: Polyline[] = [], pen = strokeOf(m);
     if (plan) {
       // A section whose depth is known hangs below its line; one without is the stretch of the line it covers.
       if (!m.wall && !m.sheet) mine.push(line(m.path!.map(at), m, pen.width, pen.alpha));
