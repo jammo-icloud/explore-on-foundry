@@ -51,7 +51,7 @@ export function page(engines: MakeRenderer[]) {
       try { await r.mount(stage); } catch (err) { on = false; console.warn(`${r.engine} can't draw here: ${(err as Error).message}`); try { r.destroy(); } catch { /* it never started */ } el.replaceChildren(); continue; }
       if (mine !== starting) { r.destroy(); return; }
       $('nomap').textContent = r.background === 'own' ? '' : missing;
-      renderer = r; document.body.dataset.engine = r.engine; block = r.deep && r.block ? blockOf(scene!) : null; r.block?.(block); over.legend(scene!, r.symbols, r.deep, block); waiting = true; fit(); draw(); return;
+      renderer = r; document.body.dataset.engine = r.engine; block = r.deep && r.block ? blockOf(scene!) : null; r.block?.(block); over.legend(scene!, r.symbols, r.deep, block, r.deep || r.background === 'own' /* that map's credits may not be covered */); waiting = true; fit(); draw(); return;
     }
     $('nomap').textContent = 'This browser can\'t draw the map.';
   }

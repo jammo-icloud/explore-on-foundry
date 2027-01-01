@@ -12,8 +12,9 @@ export const MARKS = 'explore-marks', UNDER = 'explore-under';
 export const imageOf = (m: Mark) => { const s = BOOK[m.kind]; return s.shape === 'icon' ? `explore/${s.icon}/${m.tone}/${m.focus ? 1 : 0}/${Math.round(m.size * 4) / 4}` : null; };
 
 export function feature(m: Mark): GeoJSON.Feature {
+  const icon = imageOf(m); // left out when there is none: Mapbox's `has` is true for null, and the disc would be skipped
   // Small ones over big ones, and the one in focus over all.
-  return { type: 'Feature', geometry: { type: 'Point', coordinates: [m.at.lon, m.at.lat] }, properties: { size: m.size, tone: m.tone, focus: m.focus, over: m.focus ? 1e3 : -m.size, icon: imageOf(m) } };
+  return { type: 'Feature', geometry: { type: 'Point', coordinates: [m.at.lon, m.at.lat] }, properties: { size: m.size, tone: m.tone, focus: m.focus, over: m.focus ? 1e3 : -m.size, ...(icon ? { icon } : {}) } };
 }
 /** Metres across one screen pixel. Mapbox counts zoom in tiles of 512 pixels. */
 export const metresPerPixel = (lat: number, zoom: number) => (40_075_016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);
