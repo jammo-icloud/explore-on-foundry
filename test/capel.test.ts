@@ -21,6 +21,7 @@ import { MemoryIndex, MemoryStore } from '../src/core/store';
 import type { Resolved, SectionScale } from '../src/core/types';
 import { importFile } from '../src/lib/importer';
 import { lookNow, paced, type Gate } from '../src/lib/looking';
+import { MemoryPermits } from '../src/lib/permit-store';
 import { subsurfaceMap, summariseSubsurface } from '../src/lib/map';
 import { findPlots } from '../src/lib/plot';
 
@@ -148,10 +149,9 @@ function report(n = 3) {
   const kinds = async (id: string) => (await core.store.getParts(id))!.evidence.filter((e) => e.figure).map((e) => e.figure!.kind);
   return { t, s, core, store, index, file, kinds, ann: new Library(core, { id: 'ann', groups: [] }) };
 }
-const noPermits = { record: async () => null, reading: async () => null };
 
 test('a live import keeps the pictures and is searchable at once; its figures follow', async () => {
-  const x = report(), load = () => importFile(x.core, x.file(), () => {}, x.s.analyze, noPermits), got = await load();
+  const x = report(), load = () => importFile(x.core, x.file(), () => {}, x.s.analyze, new MemoryPermits()), got = await load();
   assert.deepEqual([got.later, x.store.pictures.size, x.t.asked, await x.kinds(got.doc_id)], [true, 3, 0, [null, null, null]]);
   const d = (await x.ann.get(got.doc_id))!; assert.deepEqual([d.later!.left, d.later!.of], [3, 3]); assert.ok(!d.notes.some((n) => /could not be described/.test(n)), 'not finished is not failed');
   assert.ok((await x.ann.search('section along line', {})).some((h) => h.type === 'figure'), 'found by its caption meanwhile');

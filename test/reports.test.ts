@@ -18,6 +18,7 @@ import { ProfileSchema } from '../src/core/profile';
 import { MemoryIndex, MemoryStore } from '../src/core/store';
 import type { Principal } from '../src/core/types';
 import type { AnalyzeResult, DocumentRecord } from '../src/lib/documents';
+import { MemoryPermits } from '../src/lib/permit-store';
 import { haversineKm, type Earthquake } from '../src/lib/usgs';
 import { getWell } from '../src/lib/wells';
 import { quakeLocation, wellLocation } from '../src/lib/ontology';
@@ -246,7 +247,7 @@ test('from the tools: save, report, and nobody else\'s files or findings', async
   const core = install(), findings = new MemoryFindings(), put: Array<{ folder: string; files: File[] }> = [];
   const { doc } = await ingest(core, { name: 'mine.las', bytes: las('Petrel-1'), access: privateTo('ann'), collection: null });
   const as = async (who: Principal | null, save = true) => {
-    const server = buildServer({ log() {}, warn() {}, error: (_, e) => { throw e; }, enqueue() {}, userToken: null, caller: null, who, core, findings, ...(save ? { save: async (folder: string, files: File[]) => { put.push({ folder, files }); return { folder: { name: folder, url: 'https://x' }, files: files.map((f) => ({ name: f.name, url: 'https://x' })) }; } } : {}) }, null, 'copilot');
+    const server = buildServer({ log() {}, warn() {}, error: (_, e) => { throw e; }, enqueue() {}, userToken: null, caller: null, who, core, permits: new MemoryPermits(), findings, ...(save ? { save: async (folder: string, files: File[]) => { put.push({ folder, files }); return { folder: { name: folder, url: 'https://x' }, files: files.map((f) => ({ name: f.name, url: 'https://x' })) }; } } : {}) }, null, 'copilot');
     const [a, b] = InMemoryTransport.createLinkedPair(), c = new Client({ name: 't', version: '1' }); await Promise.all([server.connect(a), c.connect(b)]);
     return async (name: string, args: Record<string, unknown> = {}) => JSON.parse(((await c.callTool({ name, arguments: args })) as any).content[0].text);
   };

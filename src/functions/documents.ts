@@ -4,6 +4,7 @@ import { Refused } from '../core/ingest';
 import { importFile } from '../lib/importer';
 import { liveImports } from '../lib/imports';
 import { describeFigures } from '../lib/ingest';
+import { livePermits } from '../lib/permit-store';
 import { QUEUE, queueOut } from '../lib/ingest-queue';
 import { waiting } from '../core/later';
 import { liveCore, liveGate } from '../lib/live';
@@ -25,7 +26,7 @@ app.storageQueue('ingestWorker', {
     const m = (msg ?? {}) as { import?: string; owner?: string; load?: string; describe?: string; force?: boolean; look?: boolean };
     const next: object[] = [];
     if (m.describe) {
-      const r = await describeFigures(String(m.describe), { force: m.force === true }, (t) => c.log(t));
+      const r = await describeFigures(livePermits, String(m.describe), { force: m.force === true }, (t) => c.log(t));
       c.log(`DESCRIBED ${m.describe} ${r.described} figures, ${r.skipped} skipped, ${r.tokens} tokens`);
     } else if (m.look) {
       if ((await lookNow(liveCore(), liveGate(), (t) => c.log(t))).more) next.push({ look: true });

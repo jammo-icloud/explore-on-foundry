@@ -19,6 +19,7 @@ import { principalFrom } from '../src/lib/identity';
 import { Imports } from '../src/lib/imports';
 import { isPermit } from '../src/lib/ingest';
 import { liveProfile } from '../src/lib/live';
+import { MemoryPermits } from '../src/lib/permit-store';
 import { collectionName } from '../src/lib/store-load';
 import { ruleFor } from '../src/mcp/library';
 import { buildServer } from '../src/mcp/server';
@@ -29,7 +30,7 @@ const las = (name: string, note = '') => Buffer.from(`~Version\nVERS . 2.0 :\nWR
 function install(): Core { return { store: new MemoryStore(), index: new MemoryIndex(), profile: ProfileSchema.parse({ ...otway, stewards: ['sue'] }), components: components({ read: async () => { throw new Error('no PDF reader here'); } }) }; }
 async function as(core: Core, who: Principal | null, role?: string) {
   const errors: unknown[] = [];
-  const server = buildServer({ log() {}, warn() {}, error: (_, e) => { errors.push(e); }, enqueue() {}, userToken: null, caller: null, who, core }, null, role);
+  const server = buildServer({ log() {}, warn() {}, error: (_, e) => { errors.push(e); }, enqueue() {}, userToken: null, caller: null, who, core, permits: new MemoryPermits(), imports: { add: async () => 'id', list: async () => [] } }, null, role);
   const [a, b] = InMemoryTransport.createLinkedPair(), client = new Client({ name: 't', version: '1' });
   await Promise.all([server.connect(a), client.connect(b)]);
   const raw = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args }) as any;

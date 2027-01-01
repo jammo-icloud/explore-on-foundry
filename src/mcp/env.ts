@@ -5,6 +5,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { Refused, type Core } from '../core/ingest';
 import type { Principal } from '../core/types';
 import type { Findings } from '../core/findings';
+import { liveImports, type Imports } from '../lib/imports';
+import { livePermits, type PermitStore } from '../lib/permit-store';
 import type { Kept } from '../lib/sharepoint';
 import { InputError } from '../lib/usgs';
 import type { File } from '../report/model';
@@ -23,10 +25,16 @@ export interface ToolEnv {
   who: Principal | null;
   /** The core to use instead of the live one (tests). */
   core?: Core;
+  /** Likewise for permits, and for files still on their way in. */
+  permits?: PermitStore;
+  imports?: Pick<Imports, 'add' | 'list'>;
   /** Likewise where findings are kept, and where a report is put. */
   findings?: Findings;
   save?: (folder: string, files: File[]) => Promise<{ folder: Kept; files: Kept[] }>;
 }
+
+export const permitsOf = (env: ToolEnv): PermitStore => env.permits ?? livePermits;
+export const importsOf = (env: ToolEnv) => env.imports ?? liveImports();
 
 // Every tool answers in one text block of JSON, as the Functions MCP extension did, so agents and
 // question sets see the same results.
