@@ -32,6 +32,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
     const [mine, permits, files] = await Promise.all([env.who ? importsOf(env).list(env.who.id) : [], well && !swd ? [] : listPermits(permitsOf(env), env.who), swd ? [] : libraryOf(env).list()]);
     const found = files.filter((d) => !well || d.entities.some((e) => nameKey(e.name) === nameKey(well)));
     // Private ones first: they're what the person just added.
+    const asks = new Map(await Promise.all((env.who ? found.filter((d) => d.access.scope === 'private').slice(0, 20) : []).map(async (d) => [d.doc_id, (await libraryOf(env).questions(d.doc_id, false)).length] as const)));
     found.sort((x, y) => x.access.scope.localeCompare(y.access.scope) || x.source_name.localeCompare(y.source_name));
     return {
       being_read: mine.filter((m) => m.state === 'waiting').map((m) => m.name),
@@ -40,7 +41,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
         doc_id: d.doc_id, source_name: d.source_name, source_url: d.source_url ?? null, private_to_you: accessOf(d).scope === 'private', well_id: d.well_id, wells_named: (d.wells_mentioned ?? []).length, form: d.form, pages: d.pages, passages: d.passages,
         facts: { verified: d.facts.filter((f) => f.status === 'verified').length, mismatch: d.facts.filter((f) => f.status === 'mismatch').length, unverified: d.facts.filter((f) => f.status === 'unverified').length },
       })),
-      subsurface: { count: found.length, files: found.slice(0, 60).map((d) => ({ doc_id: d.doc_id, source_name: d.source_name, type: d.type, wells: d.entities.map((e) => e.name), collection: d.collection, private_to_you: d.access.scope === 'private', items: d.evidence, ...figuresLeft(d), notes: d.notes.slice(0, 3) })) },
+      subsurface: { count: found.length, files: found.slice(0, 60).map((d) => ({ doc_id: d.doc_id, source_name: d.source_name, type: d.type, wells: d.entities.map((e) => e.name), collection: d.collection, private_to_you: d.access.scope === 'private', items: d.evidence, ...(asks.get(d.doc_id) ? { open_questions: asks.get(d.doc_id) } : {}), ...figuresLeft(d), notes: d.notes.slice(0, 3) })) },
     };
   }, 'failed'));
 
@@ -64,7 +65,7 @@ export function registerDocuments(server: McpServer, env: ToolEnv): void {
       } catch (err) { if (!(err instanceof InputError)) throw err; failed.push({ link, why: err.message }); }
     }
     env.log(`IMPORT queued ${queued.length}`);
-    return { queued, failed, visible_to: 'only you, until you share it', note: 'Reading in the background. list_documents shows them as they finish.' };
+    return { queued, failed, visible_to: 'only you, until you share it', note: 'Reading in the background. list_documents shows them as they finish, and whether a file leaves questions that the user could answer (file_questions).' };
   }, 'failed'));
 
   server.registerTool('search_documents', {

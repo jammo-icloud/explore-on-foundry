@@ -14,6 +14,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gateway, gatewayName, gatewayOn, gatewayToken } from './gateway-hook.mjs';
+import { STATE } from './install.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const az = (...a) => execFileSync('az', a, { encoding: 'utf8', env: { ...process.env, PYTHONWARNINGS: 'ignore' }, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -21,7 +22,7 @@ const az = (...a) => execFileSync('az', a, { encoding: 'utf8', env: { ...process
 // The build's resource group: RG, else .deploy/settings.env (written by up.sh), else the default.
 export function resourceGroup() {
   if (process.env.RG) return process.env.RG;
-  const f = join(root, '.deploy/settings.env');
+  const f = join(STATE, 'settings.env');
   const m = existsSync(f) && readFileSync(f, 'utf8').match(/^RG=(.+)$/m);
   return m ? m[1].trim() : 'rg-explore-foundry';
 }
@@ -32,7 +33,7 @@ export function target(who = 'viewer', app = 'tools') {
   const viaGateway = process.env.VIA ? process.env.VIA === 'gateway' : gatewayOn();
   const token = viaGateway && gateway() ? gatewayToken(who) : null;
   if (token) return { url: gateway().url, headers: { Authorization: `Bearer ${token}` }, via: `${gatewayName()} as ${who}-mcp` };
-  const out = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
+  const out = JSON.parse(readFileSync(join(STATE, 'outputs.json'), 'utf8'));
   // The signed-in user's Entra token for the endpoint, through the Azure CLI (a pre-authorized client).
   const userToken = az('account', 'get-access-token', '--scope', `${out.mcpAudience.value}/user_impersonation`, '--query', 'accessToken', '-o', 'tsv');
   return { url: (app === 'copilot' ? out.mcpEndpoint : out.toolsEndpoint).value, headers: { Authorization: `Bearer ${userToken}` }, via: `the ${app} app directly, signed in with Entra (no gateway)` };

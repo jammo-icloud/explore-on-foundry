@@ -4,15 +4,17 @@
  */
 import { canSee, inStore } from './access';
 import { entityId } from './component';
-import { fromGrid, round } from './geo';
+import { fromGrid, metresApart, round } from './geo';
 import { coreFiles, erase, settle } from './erase';
 import { Refused, docId, ingest, type Core } from './ingest';
+import { CLUES, answerTo, questionsFor, readAnswer, sameUnit, unplaced, UNKNOWN, type Question } from './questions';
 import { simplify, type Mesh } from './mesh';
 import { Rulebook, type Rule } from './profile';
 import { allowSharing, noteShared, removeShared } from './removal';
-import { Resolver } from './resolve';
+import { PLACE_TOLERANCE_M, Resolver } from './resolve';
 import { review } from './review';
-import type { Claim, DocRecord, Evidence, Principal, Resolved } from './types';
+import type { Answer, Claim, DocRecord, Evidence, Principal, Resolved } from './types';
+import type { Parts } from './store';
 
 /** A thing with a place, and the name of the file that gives it. */
 export type Placed = { entity: string; name: string; file: string } & NonNullable<Resolved['spatial']>;
@@ -104,9 +106,81 @@ export class Library {
       for (const e of (await this.core.store.getParts(id))?.evidence ?? []) { const png = e.figure && await this.core.store.getPicture(id, e.figure.id); if (png) await this.core.store.putPicture(storeId, e.figure!.id, png); }
     }
     const doc = there ?? (await ingest(this.core, { name: d.source_name, bytes, access: inStore(to.groups, d.access.country), collection: to.collection, source_url: d.source_url }, { reading: reading ?? undefined, kept: true, settled: true })).doc;
+    // Its owner's answers go along as evidence for the steward. They no longer count by themselves (questions.ts).
+    if (!there && d.answers) await this.core.store.changeDoc(doc.doc_id, (x) => ({ ...x, answers: d.answers }));
     await noteShared(this.core, who, doc.doc_id, !there, to.collection);
     await erase(coreFiles(this.core), id);
     return doc;
+  }
+
+  /** What my private file leaves out that I could settle, most useful first, with what other files I can see say about it. */
+  async questions(id: string, clues = true): Promise<Question[]> {
+    const d = await this.mine(id), parts = await this.core.store.getParts(id);
+    const all = parts ? questionsFor(d, parts, await this.rulebook()) : [];
+    // Only this file, or one about the same well, line or area: what another area's report says would mislead.
+    const ids = new Set(d.entities.map(entityId)), near = clues && all.some((q, i) => i < 3 && CLUES[q.id]) ? (await this.list()).filter((x) => x.doc_id === id || x.entities.some((e) => ids.has(entityId(e)))).map((x) => x.doc_id).slice(0, 50) : [];
+    if (clues) for (const q of all.slice(0, 3)) {
+      const look = CLUES[q.id]; if (!look) continue;
+      const found = (await this.search(look.ask, { top: 12, docs: near })).flatMap((r) => { const m = look.says.exec(r.text); return m ? [{ own: r.doc_id === id, said: `${r.source_name}${'page' in r.locator ? `, page ${r.locator.page}` : ''} says "${m[0].trim()}"` }] : []; });
+      q.hints.push(...[...new Set(found.sort((a, b) => Number(b.own) - Number(a.own)).map((f) => f.said))].slice(0, 2));
+    }
+    return all;
+  }
+  private async mine(id: string): Promise<DocRecord> {
+    this.need(); const d = await this.get(id);
+    if (!d) throw new Refused('no file of yours has that id');
+    if (d.access.scope !== 'private') throw new Refused('this file is shared, so its open questions are the data steward\'s: see review_data');
+    return d;
+  }
+  /**
+   * My answer to one question about my private file. It is tried first: one that doesn't fit what else is known is not
+   * kept unless I say so again. "I don't know" takes an earlier answer back.
+   */
+  async answer(id: string, question: string, raw: string, anyway = false): Promise<{ kept: Answer | null; doubt: string | null; placed: Array<{ name: string; latitude: number; longitude: number }>; now: Record<string, number> }> {
+    const who = this.need(), d = await this.mine(id), parts = await this.core.store.getParts(id), rules = await this.rulebook(), without = (x: DocRecord): DocRecord => ({ ...x, answers: (x.answers ?? []).filter((a) => a.question !== question) });
+    if (!parts) throw new Error('its records are missing');
+    if (!questionsFor(without(d), parts, rules).some((q) => q.id === question)) throw new Refused('that isn\'t an open question about this file');
+    const keep = async (change: (x: DocRecord) => DocRecord) => { if (!await this.core.store.changeDoc(id, change)) throw new Refused('this file was deleted'); };
+    if (UNKNOWN.test(raw)) { if (answerTo(d, question)) await keep(without); return { kept: null, doubt: null, placed: [], now: {} }; }
+    const read = readAnswer(question, raw, rules); if ('why' in read) throw new Refused(read.why);
+    const a: Answer = { question, value: read.value, by: who.id, at: new Date().toISOString() }, withIt = (x: DocRecord): DocRecord => ({ ...x, answers: [...without(x).answers!, a] });
+    const { doubt, placed } = await this.tried(withIt(d), parts, a, rules);
+    if (doubt && !anyway) return { kept: null, doubt, placed, now: {} };
+    const count = async () => { const n: Record<string, number> = {}; for (const r of await this.evidence(id)) for (const i of r.interfaces) n[i] = (n[i] ?? 0) + 1; return n; };
+    const before = await count(); await keep(withIt); const after = await count();
+    return { kept: a, doubt, placed, now: Object.fromEntries(Object.entries(after).map(([k, n]) => [k, n - (before[k] ?? 0)] as const).filter(([, n]) => n > 0)) };
+  }
+  /** Would this answer fit what else we know? */
+  private async tried(d: DocRecord, parts: Parts, a: Answer, rules: Rulebook): Promise<{ doubt: string | null; placed: Array<{ name: string; latitude: number; longitude: number }> }> {
+    const placed: Array<{ name: string; latitude: number; longitude: number }> = [], no = (doubt: string | null) => ({ doubt, placed });
+    if (a.question === 'depth-origin') {
+      if (a.value !== 'sea level') return no(null);
+      const r = new Resolver(rules, new Map([[d.doc_id, d]]), parts.claims, this.supports), here = parts.evidence.filter((e) => e.surface).map((e) => r.resolve(e)).filter((x): x is Resolved => x !== null);
+      const seafloor = (x: Resolved) => /sea ?(floor|bed)|bathymetr/i.test(x.section), box = (x: Resolved) => (x.spatial?.shape.type === 'Polygon' ? x.spatial.shape.coordinates[0] : []);
+      for (const s of here) if (seafloor(s) && s.vertical && s.vertical.top < -10) return no(`${s.section} is the seafloor, and its shallowest point would be ${Math.round(-s.vertical.top)} m above the sea`);
+      for (const floor of (await this.surfaces()).filter((x) => x.doc_id !== d.doc_id && seafloor(x) && x.vertical?.reference === 'TVDSS')) for (const s of here) {
+        const [p, q] = [box(s), box(floor)]; if (seafloor(s) || !s.vertical || !p.length || !q.length) continue;
+        const apart = [0, 1].some((i) => Math.max(...p.map((c) => c[i])) < Math.min(...q.map((c) => c[i])) || Math.max(...q.map((c) => c[i])) < Math.min(...p.map((c) => c[i])));
+        if (!apart && s.vertical.top < floor.vertical!.top - 10) return no(`${s.section} would start ${Math.round(s.vertical.top)} m below sea level, but the seafloor there is nowhere shallower than ${Math.round(floor.vertical!.top)} m (${floor.source_name})`);
+      }
+      return no(null);
+    }
+    const others = (await this.list()).filter((x) => x.doc_id !== d.doc_id);
+    if (a.question === 'coordinate-system' || a.question === 'grid-system') {
+      const ids = unplaced(parts)[a.question === 'grid-system' ? 'grid' : 'degrees'], near = others.filter((x) => x.entities.some((e) => ids.has(entityId(e))));
+      const theirs = new Resolver(rules, new Map(near.map((x) => [x.doc_id, x])), (await Promise.all(near.map((x) => this.core.store.getParts(x.doc_id)))).flatMap((p) => p?.claims ?? []), this.supports), own = new Resolver(rules, new Map([[d.doc_id, d]]), parts.claims, this.supports);
+      let gap = '';
+      for (const [id, name] of ids) {
+        const s = own.spatial(id); if ('gap' in s) { gap ||= `${name}: ${s.gap}`; continue; }
+        placed.push({ name, longitude: s.ok.wgs84[0], latitude: s.ok.wgs84[1] });
+        const t = theirs.spatial(id); if ('ok' in t && metresApart(s.ok.wgs84, t.ok.wgs84) > PLACE_TOLERANCE_M) return no(`${name} would be ${Math.round(metresApart(s.ok.wgs84, t.ok.wgs84)).toLocaleString('en-US')} m from where ${near.find((x) => x.doc_id === t.ok.source.doc_id)?.source_name ?? 'another file'} puts it`);
+      }
+      return no(placed.length ? null : gap || 'nothing in the file could be placed with it');
+    }
+    const mine = parts.evidence.filter((e) => e.measure && a.question === `curve:${e.measure.mnemonic.toUpperCase()}`), units = new Map<string, string>();
+    for (const p of await Promise.all(others.map((x) => this.core.store.getParts(x.doc_id)))) for (const e of p?.evidence ?? []) if (e.measure?.unit && rules.curve(e.measure.mnemonic)?.variable === a.value) units.set(e.measure.unit.toLowerCase(), e.measure.unit);
+    const odd = mine.find((e) => e.measure!.unit && units.size && ![...units.values()].some((u) => sameUnit(u, e.measure!.unit)));
+    return no(odd ? `it is in ${odd.measure!.unit}, and ${rules.profile.curves[a.value].label} in your other files is in ${[...units.values()].slice(0, 4).join(', ')}` : null);
   }
 
   /** Delete my own private file, everywhere. */

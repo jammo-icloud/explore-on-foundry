@@ -5,13 +5,14 @@ __blobstorage__
 __queuestorage__
 .azurite
 .azurite
-.deploy
+.deploy*
 local/
 *.pem
 .env
 docs/runs/
 __pycache__/
 demo.env
+*.demo.env
 *.env.local
 
 # macOS

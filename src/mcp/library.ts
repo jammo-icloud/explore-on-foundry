@@ -2,9 +2,10 @@ import { calculate, CalcError } from '../core/calc';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { entityId, nameKey } from '../core/component';
-import { toWgs84 } from '../core/geo';
+import { gridOf, toWgs84 } from '../core/geo';
 import { Refused, type Core } from '../core/ingest';
 import { Library } from '../core/library';
+import type { Question } from '../core/questions';
 import type { Rule } from '../core/profile';
 import type { Principal, Resolved, Vertical } from '../core/types';
 import { liveCore } from '../lib/live';
@@ -40,9 +41,12 @@ export const brief = (r: Resolved) => ({
   ...(r.entities.some((e) => e.type !== 'well') ? { also_names: r.entities.filter((e) => e.type !== 'well').slice(0, 12).map((e) => e.name) } : {}),
   ...(r.figure ? { evidence_id: r.id, figure: { label: r.figure.label, kind: r.figure.kind ?? 'not described', doubts: r.figure.doubts, ...(r.figure.section ? { section_of: r.figure.section.line.name } : {}) } } : {}), private_to_you: r.access.scope === 'private',
   section: r.section, text: r.text.length > MOST ? `${r.text.slice(0, MOST)}…` : r.text,
-  place: r.spatial && { latitude: r.spatial.wgs84[1], longitude: r.spatial.wgs84[0], source_crs: r.spatial.crs, status: r.spatial.status, ...(r.spatial.length_km !== undefined ? { ends: r.spatial.shape.type === 'LineString' ? r.spatial.shape.coordinates : undefined, length_km: r.spatial.length_km, shots: r.spatial.shots, within_km: r.spatial.within_km } : {}) },
+  place: r.spatial && { latitude: r.spatial.wgs84[1], longitude: r.spatial.wgs84[0], source_crs: r.spatial.crs, status: r.spatial.status, ...(r.spatial.status === 'inferred' ? { basis: r.spatial.basis } : {}), ...(r.spatial.length_km !== undefined ? { ends: r.spatial.shape.type === 'LineString' ? r.spatial.shape.coordinates : undefined, length_km: r.spatial.length_km, shots: r.spatial.shots, within_km: r.spatial.within_km } : {}) },
   depth: r.vertical && { ...r.vertical, measured_from: from(r.vertical.measured_from) }, time: r.temporal, measured: r.measured, not_established: r.gaps.map((g) => `${g.interface}: ${g.reason}`),
 });
+
+/** At most three questions at a time, and how many wait behind them. */
+const asking = (all: Question[]) => ({ questions: all.slice(0, 3).map((q) => ({ question_id: q.id, question: q.question, an_answer_unlocks: q.unlocks, ...(q.choices.length ? { choices: q.choices } : {}), ...(q.suggested ? { suggested: q.suggested } : {}), ...(q.hints.length ? { what_the_files_say: q.hints } : {}) })), ...(all.length > 3 ? { more_after_these: all.length - 3 } : {}) });
 
 /** A steward's decision on one proposal from review_data, as the rule it makes. */
 export function ruleFor(proposal: string, value: string): Rule {
@@ -52,6 +56,14 @@ export function ruleFor(proposal: string, value: string): Rule {
   if (kind === 'coordinate-system') {
     if (!toWgs84(0, 0, v)) throw new InputError(`${v} can't be placed on a map: use WGS84, GDA2020, GDA94 or NAD83`);
     return { kind, collection: subject, crs: v };
+  }
+  if (kind === 'grid-system') {
+    if (!gridOf(v)) throw new InputError(`${v} doesn't name a datum and a UTM zone that can be converted, such as GDA94 UTM54S`);
+    return { kind, collection: subject, crs: v.toUpperCase() };
+  }
+  if (kind === 'depth-origin') {
+    if (!/^(yes|(mean )?sea[ -]?level)$/i.test(v)) throw new InputError('only depths from sea level can be placed yet. If they are measured from something else, leave the question open');
+    return { kind, collection: subject, from: 'sea level' };
   }
   throw new InputError('not a proposal from review_data');
 }
@@ -121,6 +133,33 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     };
   }, 'failed'));
 
+  server.registerTool('file_questions', {
+    title: 'Questions about my file',
+    description: 'What one of the user\'s own private files leaves out that they could settle: its coordinate system, what its depths are measured from, what a curve means. Each question says what an answer unlocks, and what other files say. Call it once a file they imported has been read, or when something from it could not be placed or explained. Ask the user; never answer for them. Read-only.',
+    inputSchema: { doc_id: z.string().describe('The doc_id from list_documents.') },
+    annotations: READ,
+  }, (a) => run(env, 'file_questions', async () => { signedIn(env); const lib = libraryOf(env), doc = await lib.get(a.doc_id), all = await lib.questions(a.doc_id); return { file_name: doc!.source_name, ...asking(all), already_answered: (doc!.answers ?? []).map((x) => ({ question_id: x.question, answer: x.value, on: x.at.slice(0, 10) })) }; }, 'failed'));
+
+  server.registerTool('answer_question', {
+    title: 'Answer a question about my file',
+    description: 'Record the user\'s own answer to a question from file_questions, and use it at once for their private copy. It is tried first: if it doesn\'t fit what else is known, it is not kept and the reason is returned. Call it only with what the user said, never with your own guess or an unconfirmed suggestion. "I don\'t know" is a good answer: it leaves the question open, and takes back an earlier answer.',
+    inputSchema: {
+      file_name: FILE_NAME, doc_id: z.string().describe('The doc_id from list_documents.'), question_id: z.string().describe('The id from file_questions.'),
+      answer: z.string().max(200).describe('The user\'s answer, e.g. "sea level", "GDA94", "GDA94 UTM54S", "gamma_ray" or "I don\'t know".'),
+      keep_despite_doubt: z.boolean().describe('True only when the user was told why the answer doesn\'t seem to fit, and said to keep it.').optional(),
+    },
+    annotations: ACTION,
+  }, (a) => run(env, 'answer_question', async () => {
+    signedIn(env); await checkName(env, a.doc_id, a.file_name);
+    const lib = libraryOf(env), r = await lib.answer(a.doc_id, a.question_id.trim(), a.answer, a.keep_despite_doubt === true);
+    env.log(`ANSWERED ${a.doc_id} ${a.question_id.slice(0, 40)} ${r.kept ? 'kept' : r.doubt ? 'doubted' : 'left open'}`);
+    return {
+      kept: r.kept?.value ?? null, ...(r.doubt ? { does_not_fit: r.doubt, ...(r.kept ? {} : { next: 'It was not kept. Tell the user why it doesn\'t fit, and ask if they want to change it or keep it anyway.' }) } : {}),
+      ...(r.placed.length ? { it_puts: r.placed.slice(0, 5) } : {}), ...(r.kept ? { newly_established: r.now, applies_to: 'this file only, for the user only. If they share it, a data steward decides whether it becomes a rule' } : {}),
+      ...asking(await lib.questions(a.doc_id, false)),
+    };
+  }, 'failed'));
+
   server.registerTool('share_document', {
     title: 'Share a document with the company',
     description: 'Place one of the user\'s own private documents in the company\'s store, where colleagues can find it. Use it only when the user asks to share. Say who will see it first.',
@@ -129,11 +168,12 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
   }, (a) => run(env, 'share_document', async () => {
     const who = signedIn(env), core = coreOf(env);
     await checkName(env, a.doc_id, a.file_name);
+    const answered = (await libraryOf(env).get(a.doc_id))?.answers?.length;
     const permit = await sharePermit(core, permitsOf(env), who, a.doc_id, env.log);
     if (permit?.figures) env.enqueue([{ describe: permit.doc_id }]);
     const doc = permit ?? await libraryOf(env).share(a.doc_id, { collection: collectionName(a.collection) });
     env.log(`SHARED ${a.doc_id} as ${doc.doc_id}`);
-    return { done: true, doc_id: doc.doc_id, source_name: doc.source_name, visible_to: 'everyone in the company who can use Explore' };
+    return { done: true, doc_id: doc.doc_id, source_name: doc.source_name, visible_to: 'everyone in the company who can use Explore', ...(answered ? { note: 'The user\'s answers about this file went along as evidence. They don\'t count for the shared copy until a data steward approves them, so what depended on them may be off the map until then.' } : {}) };
   }, 'failed'));
 
   server.registerTool('delete_document', {
@@ -173,7 +213,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
 
   server.registerTool('review_data', {
     title: 'Review data questions',
-    description: 'For the data steward: questions about the company\'s store that need a person\'s decision (an unstated coordinate system, a curve name nobody has explained), sources that contradict each other, and rules already approved. Read-only.',
+    description: 'For the data steward: questions about the company\'s store that need a person\'s decision (an unstated coordinate system or grid, what depths are measured from, a curve name nobody has explained), sources that contradict each other, and rules already approved. Read-only.',
     inputSchema: {}, annotations: READ,
   }, () => run(env, 'review_data', async () => {
     const core = coreOf(env), r = await libraryOf(env).review(), rules = await core.store.rules();
@@ -191,7 +231,7 @@ export function registerLibrary(server: McpServer, env: ToolEnv): void {
     description: 'For the data steward: answer one question from review_data. It changes how the whole company\'s files are understood, at once, and can be undone. Call it only with the value and reason the user gave; never choose for them.',
     inputSchema: {
       proposal_id: z.string().describe('The proposal_id from review_data.'),
-      value: z.string().describe('The answer: a coordinate system (e.g. GDA94), or a curve family from curve_families (e.g. gamma_ray).'),
+      value: z.string().describe('The answer: a coordinate system (e.g. GDA94), a grid (e.g. GDA94 UTM54S), sea level, or a curve family from curve_families (e.g. gamma_ray).'),
       reason: z.string().describe('Why, in the user\'s words. Kept with the rule.'),
     },
     annotations: ACTION,

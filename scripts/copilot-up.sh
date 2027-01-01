@@ -162,18 +162,19 @@ rm -f "$OUT/explore-copilot.zip"
 ok "$OUT/explore-copilot.zip"
 
 # The same agent, finding its tools when it starts. Installed for one person, this is the one that works in Copilot.
-python3 -I - "$STAGE" "$SIDELOAD_APP_ID" <<'PY'
+python3 -I - "$STAGE" "$SIDELOAD_APP_ID" "$AGENT_NAME" <<'PY'
 import json, pathlib, sys
-dst, app_id = pathlib.Path(sys.argv[1]), sys.argv[2]
+dst, app_id, name = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+if not 1 <= len(name) <= 30: sys.exit('AGENT_NAME must be 1 to 30 characters')
 def edit(name, change):
     doc = json.loads((dst / name).read_text()); change(doc); (dst / name).write_text(json.dumps(doc, indent=2))
 def manifest(d):
-    d["id"] = app_id; d["name"] = {"short": "Explore sideload", "full": "Explore: personal sideload"}
+    d["id"] = app_id; d["name"] = {"short": name, "full": f"{name}: personal sideload"}
     d["copilotAgents"]["declarativeAgents"][0]["id"] = "exploreSideloadAgent"
 def plugin(d):
     d["functions"] = []; d["runtimes"][0]["run_for_functions"] = ["*"]; del d["runtimes"][0]["spec"]["mcp_tool_description"]
 edit("manifest.json", manifest); edit("ai-plugin.json", plugin)
-edit("declarativeAgent.json", lambda d: d.update(name="Explore sideload"))
+edit("declarativeAgent.json", lambda d: d.update(name=name))
 (dst / "mcp-tools.json").unlink()
 PY
 rm -f "$OUT/explore-sideload.zip"
@@ -185,7 +186,7 @@ cat <<EOF
   Teams: Apps > Manage your apps > Upload an app > Upload a custom app, and choose
     $OUT/explore-sideload.zip
   (or Microsoft 365 Agents Toolkit: Provision, with this folder's package). Then open
-  https://m365.cloud.microsoft/chat and pick "Explore sideload" in the agents list.
+  https://m365.cloud.microsoft/chat and pick "$AGENT_NAME" in the agents list.
 
   If the map doesn't draw, look at the CSP Copilot really applies: type "-developer on" in the chat, then open the browser's developer tools on the widget.
 EOF

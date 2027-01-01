@@ -235,7 +235,7 @@ The map tool already sends neutral data; only the page that draws it is tied to 
 - **Recommended: Otway goes first.** The two Texas wells opened can't be placed on a map from their own files. Texas becomes the second company, if its larger files hold rock logs.
 - **Otway is also a fair test of the interface check,** because it has real faults:
   - **Conflicting IDs.** Three of the 28 LAS files (Prawn A1, Thylacine 2, Whelk 1) carry a different well ID from the package's own workbook. In each case, the LAS file's ID belongs to another well in that workbook. Matching on ID alone would attach logs to the wrong well.
-  - **Coordinate system missing from the logs.** The LAS field for it is empty or absent in all 28, and 22 say `UTM84-54S` instead. The composite PDFs do state it: GDA 94, in the two read so far. The folio's document describes grid coordinates in AGD 84, roughly 200 m different.
+  - **Coordinate system missing from the logs.** The LAS field for it is empty or absent in all 28, and 22 say `UTM84-54S` instead. The composite PDFs do state it: GDA 94, in all 32. The folio's document describes grid coordinates in AGD 84, roughly 200 m different.
   - **Two sea levels.** Depth references mix mean sea level and lowest tide, and one well (Henry 1 ST1) has both, depending on the file.
 - Under our own rule, a well known only from its log stays off the map until a data steward approves a coordinate system for the set. A well whose PDF states one goes on as **stated**.
 - HFTS-1's seismic runs between wells. It isn't a 3D survey, so the seismic encoder is proved on Australian data.

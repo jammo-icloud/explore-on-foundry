@@ -11,7 +11,7 @@ For a tester. They don't need Azure, this repo or a command line. The steps and 
 
 1. **Which reader are they?** If nobody in their tenant runs Explore, stop and use the skill `explore-setup`.
 2. **Check what they need,** one thing at a time: an account in the same tenant as the install, a Copilot licence, custom app upload allowed, and `explore-sideload.zip` from whoever runs the install. For anything missing, say who can give it.
-3. **They install it,** in Teams, with their own sign-in. Never ask for a password or a code. Don't accept a permission for them.
+3. **They install it,** in Teams, with their own sign-in. If they have an older Explore, they remove it first. The menus may not match the guide word for word: say what each step is for, and check the result, which is **Get started** as the first button. Never ask for a password or a code. Don't accept a permission for them.
 4. **Try it in this order,** and stop at the first failure: Get started, one of the questions it suggests, a map, a change to how the map looks, an import, a question about the imported file, a report. Use the README's examples and compare with its "A good result" column. If Get started suggests something Explore then can't answer, that's a bug: report it.
 5. **Ask something from their own work** that they know the answer to. Did it find everything it should have? Is each source right? Did it say what it couldn't find? Their answers are worth more than the examples.
 6. **Write up the result:** what they asked, what they got, what they expected, the time in UTC, and where they ran it.

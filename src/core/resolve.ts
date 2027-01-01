@@ -6,6 +6,7 @@
 import { entityId } from './component';
 import { along, between, fromGrid, gridOf, metresApart, parseAngle, parseDate, round, toWgs84 } from './geo';
 import type { Rulebook } from './profile';
+import { answerTo, basisOf, curveQuestion, lacksDatum } from './questions';
 import type { Claim, DocRecord, Evidence, InterfaceName, Measured, Resolved, SectionScale, Spatial, Temporal, Vertical } from './types';
 
 export type Supports = (type: string) => ReadonlyArray<InterfaceName>;
@@ -31,10 +32,12 @@ export class Resolver {
     return (store.length ? store : found).sort((a, b) => a.doc_id.localeCompare(b.doc_id) || a.claim_id.localeCompare(b.claim_id));
   }
 
-  /** The system a source's numbers are in: its own word first, then a rule approved for its collection. */
-  private system(entity: string, doc_id: string) {
-    const own = this.all(entity, 'crs').find((c) => c.doc_id === doc_id), rule = own ? null : this.rules.crsFor(this.docs.get(doc_id)!.collection);
-    if (own) return { crs: String(own.value), raw: own.raw, status: 'stated' as const, basis: 'the source states its coordinate system' };
+  /** The system a source's numbers are in: its own word first, then its owner's answer, then a rule approved for its collection. */
+  private system(entity: string, doc_id: string, grid: boolean) {
+    const doc = this.docs.get(doc_id)!, own = this.all(entity, 'crs').find((c) => c.doc_id === doc_id), said = answerTo(doc, grid ? 'grid-system' : 'coordinate-system');
+    if (own && !(lacksDatum(String(own.value)) && said)) return { crs: String(own.value), raw: own.raw, status: 'stated' as const, basis: 'the source states its coordinate system' };
+    if (said) return { crs: said.value, raw: own?.raw ?? null, status: 'inferred' as const, basis: `coordinate system ${basisOf(said)}` };
+    const rule = (grid ? this.rules.gridFor(doc.collection) : null) ?? this.rules.crsFor(doc.collection);
     return rule && { crs: rule.crs, raw: null, status: 'inferred' as const, basis: `coordinate system approved for this collection by ${rule.by} on ${rule.at.slice(0, 10)}` };
   }
   /** One corner or end: two claims from one file, as degrees or as grid metres. */
@@ -42,7 +45,7 @@ export class Resolver {
     if (!across || !up) return gap('no single source gives both of its coordinates');
     const grid = across.unit === 'm' && up.unit === 'm', x = grid ? Number(across.value) : parseAngle(across.raw, 'lon'), y = grid ? Number(up.value) : parseAngle(up.raw, 'lat');
     if (x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y)) return gap(`its coordinates can't be read: ${up.raw}, ${across.raw}`);
-    const sys = this.system(entity, across.doc_id);
+    const sys = this.system(entity, across.doc_id, grid);
     if (!sys) return gap('its coordinate system is not stated, and none is approved for its collection');
     const w = grid ? fromGrid(x, y, sys.crs) : toWgs84(x, y, sys.crs);
     if (!w && grid && toWgs84(0, 0, sys.crs)) return gap(`its coordinates are metres on a grid that the file doesn't name; ${sys.crs} alone doesn't say which`);
@@ -124,19 +127,20 @@ export class Resolver {
     return { ok: { ...line.ok, shape: { type: 'LineString', coordinates: [from, to] }, wgs84: along(from, to, 0.5), shots: { first: Math.round(left), last: Math.round(right) }, length_km: round(km, 1), within_km: round(Math.abs(off / all) * length_km!, 1), status: 'inferred' } };
   }
 
+  /** Depths from sea level, when something says that they are: the owner's answer, a rule for the collection, or the profile. */
+  private below({ top, bottom }: { top: number; bottom: number }, doc: DocRecord, usual: string | null | undefined, none: string): Outcome<Vertical> {
+    const said = answerTo(doc, 'depth-origin'), rule = this.rules.depthsFor(doc.collection), from = said?.value ?? rule?.from ?? usual;
+    if (!from) return gap(none);
+    if (from !== 'sea level') return gap(`its depths are measured from ${from} (${basisOf(said!)}), and only depths from sea level can be placed yet`);
+    const basis = said ? basisOf(said) : rule ? `approved for this collection by ${rule.by} on ${rule.at.slice(0, 10)}` : undefined;
+    return { ok: { top, bottom, unit: 'm', reference: 'TVDSS', measured_from: { elevation: 0, unit: 'm', datum: from }, status: 'inferred', ...(basis ? { basis: `what depths are measured from: ${basis}` } : {}) } };
+  }
+
   vertical(e: Evidence): Outcome<Vertical> {
-    const f = e.figure?.section, s = e.surface;
-    if (s) {
-      if (s.axis === 'two-way time') return { ok: { top: s.top, bottom: s.bottom, unit: 's', reference: 'TWT', measured_from: null, status: 'stated' } };
-      const from = this.rules.profile.surface_depths_from;
-      return from ? { ok: { top: s.top, bottom: s.bottom, unit: 'm', reference: 'TVDSS', measured_from: { elevation: 0, unit: 'm', datum: from }, status: 'inferred' } } : gap('the file doesn\'t say what its depths are measured from');
-    }
-    if (f) {
-      const { top, bottom } = f;
-      if (f.axis === 'two-way time') return { ok: { top, bottom, unit: 's', reference: 'TWT', measured_from: null, status: 'stated' } };
-      const kind = this.docs.get(e.doc_id)!.type, from = this.rules.profile.documents.find((d) => d.type === kind)?.section_depths_from;
-      return from ? { ok: { top, bottom, unit: 'm', reference: 'TVDSS', measured_from: { elevation: 0, unit: 'm', datum: from }, status: 'inferred' } } : gap('its depth axis doesn\'t say what depths are measured from');
-    }
+    const f = e.figure?.section ?? e.surface, doc = this.docs.get(e.doc_id)!;
+    if (f?.axis === 'two-way time') return { ok: { top: f.top, bottom: f.bottom, unit: 's', reference: 'TWT', measured_from: null, status: 'stated' } };
+    if (e.surface) return this.below(e.surface, doc, this.rules.profile.surface_depths_from, 'the file doesn\'t say what its depths are measured from');
+    if (f) return this.below(f, doc, this.rules.profile.documents.find((d) => d.type === doc.type)?.section_depths_from, 'its depth axis doesn\'t say what depths are measured from');
     if (e.figure) return gap(e.figure.no_scale ?? 'it has no depth scale');
     if (!e.depth) return gap('it has no usable depth');
     if (!e.about) return gap('it is not about one well');
@@ -170,10 +174,11 @@ export class Resolver {
 
   measured(e: Evidence): Outcome<Measured> {
     if (!e.measure) return gap('it has no measurement');
-    const c = this.rules.curve(e.measure.mnemonic);
+    const said = answerTo(this.docs.get(e.doc_id), curveQuestion(e.measure.mnemonic)), family = said && this.rules.profile.curves[said.value];
+    const c = this.rules.curve(e.measure.mnemonic) ?? (family ? { variable: said.value, label: family.label, nature: family.nature, approved: true, basis: `meaning ${basisOf(said)}` } : null);
     if (!c) return gap(`${e.measure.mnemonic} is not a curve name we know yet`);
     const { unit, count, min, max, mean } = e.measure;
-    return { ok: { variable: c.variable, label: c.label, unit, nature: c.nature, count, min, max, mean, status: c.approved ? 'inferred' : 'stated' } };
+    return { ok: { variable: c.variable, label: c.label, unit, nature: c.nature, count, min, max, mean, status: c.approved ? 'inferred' : 'stated', ...('basis' in c ? { basis: c.basis } : {}) } };
   }
 
   /** Null when it fails the two interfaces everything needs: such an item is never returned. */

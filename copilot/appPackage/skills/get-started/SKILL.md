@@ -49,7 +49,7 @@ Answer from these points, only as far as they asked:
 
 - **Reading.** Explore takes out text, tables, figures and curves. Each fact keeps its file and page.
 - **What it won't guess.** If a file doesn't say what its coordinates or depths are measured from, Explore says so and leaves the item off the map.
-- **Tuning.** It collects such gaps as questions for a data steward: today, which coordinate system a collection uses and what an unknown curve name means. One approved answer applies to every file at once, is recorded, and can be undone. If `waiting_for_your_decision` is there, tell the steward its first question and what answering it changes.
+- **Tuning.** It asks about such gaps: today, a missing coordinate system or grid, what depths are measured from, and what an unknown curve name means. For a person's own file it asks them, and their answer counts for their copy. For the company's files it asks a data steward. One approved answer applies to every file at once, is recorded, and can be undone. If `waiting_for_your_decision` is there, tell the steward its first question and what answering it changes.
 - **What it doesn't learn by itself.** New kinds of document, and new ways of naming things, are set up by whoever runs the install.
 - **Maps** are evidence for an answer. Ask the question first.
 - **Privacy.** Files, readings and findings stay in the company's own Azure.

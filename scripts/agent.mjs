@@ -28,9 +28,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { advisor } from './advisor.mjs';
 import { gateway } from './gateway-hook.mjs';
+import { STATE, saved } from './install.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const outputs = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
+const outputs = JSON.parse(readFileSync(join(STATE, 'outputs.json'), 'utf8'));
 const out = (k) => outputs[k].value;
 
 const PROJECT = out('foundryProjectEndpoint');
@@ -40,7 +41,7 @@ const API = 'api-version=v1';
 const ACTIONS = ['reduce_injection_rate', 'increase_injection_rate', 'shut_in_well', 'publish_well_record'];
 const READS = ['search_earthquakes', 'get_earthquake', 'get_well', 'wells_near', 'show_map', 'list_documents', 'search_documents', 'get_document'];
 // The company profile this install runs (infra/main.bicep, companyProfile).
-const EXPLORE = advisor(process.env.COMPANY_PROFILE || 'otway');
+const EXPLORE = advisor(process.env.COMPANY_PROFILE || saved('COMPANY_PROFILE') || 'otway');
 const mcp = (label, allowed, require_approval) => ({
   type: 'mcp',
   server_label: label,

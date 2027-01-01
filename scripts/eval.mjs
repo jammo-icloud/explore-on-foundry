@@ -24,6 +24,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { conversation, respond } from './agent.mjs';
 import { decisionPatterns, gatewayName } from './gateway-hook.mjs';
+import { STATE } from './install.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -78,7 +79,7 @@ function check(expect, turn) {
 
 // A set that changes wells starts from the generated fleet (append-only reset marker).
 if (set.reset_wells) {
-  const out = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
+  const out = JSON.parse(readFileSync(join(STATE, 'outputs.json'), 'utf8'));
   if (out.storagePrivate?.value) { console.error('This set resets the wells first, which needs a build with PRIVATE_STORAGE=false.'); process.exit(1); }
   const { execFileSync } = await import('node:child_process');
   console.log(execFileSync('node', [join(root, 'scripts/wells.mjs'), 'reset', `eval ${set.agent} start`], { encoding: 'utf8' }).trim());

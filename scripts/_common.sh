@@ -8,11 +8,16 @@ set -euo pipefail
 export PYTHONWARNINGS=ignore   # silences Azure CLI's Python SyntaxWarnings
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-STATE_DIR="$PROJECT_DIR/.deploy"
+# More than one install from one checkout: INSTALL=demo keeps its state in .deploy-demo and its settings in
+# demo.demo.env. Without INSTALL, it is .deploy and demo.env.
+INSTALL="${INSTALL:-}"
+[[ -z "$INSTALL" || "$INSTALL" =~ ^[a-z0-9-]{1,20}$ ]] || { echo "INSTALL must be lower-case letters, digits and dashes, not '$INSTALL'" >&2; exit 1; }
+export INSTALL
+STATE_DIR="$PROJECT_DIR/.deploy${INSTALL:+-$INSTALL}"
 OUTPUTS="$STATE_DIR/outputs.json"
 SETTINGS="$STATE_DIR/settings.env"   # written by up.sh on its first run, so every later script targets the same build
-DEMO_ENV="${DEMO_ENV:-$PROJECT_DIR/demo.env}"
-SETTING_KEYS='TENANT_ID|SUBSCRIPTION|RG|LOCATION|SEARCH_LOCATION|SEARCH_SKU|MAPS_LOCATION|PRIVATE_STORAGE|COMPANY_PROFILE|MAP_ENGINE|REPORT_BACKGROUND|EXPLORE_URL|KEY_VAULT|MODEL_NAME|MODEL_VERSION|MODEL_SKU|MODEL_CAPACITY|BUDGET|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|SHAREPOINT_URL'
+DEMO_ENV="${DEMO_ENV:-$PROJECT_DIR/${INSTALL:+$INSTALL.}demo.env}"
+SETTING_KEYS='TENANT_ID|SUBSCRIPTION|RG|LOCATION|SEARCH_LOCATION|SEARCH_SKU|MAPS_LOCATION|PRIVATE_STORAGE|COMPANY_PROFILE|MAP_ENGINE|REPORT_BACKGROUND|EXPLORE_URL|KEY_VAULT|APP_MEMORY_MB|MODEL_NAME|MODEL_VERSION|MODEL_SKU|MODEL_CAPACITY|BUDGET|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|SHAREPOINT_URL|AGENT_NAME'
 
 # Read KEY=value lines from a file into unset variables. Parsed, never executed: only the keys
 # above, quotes stripped, a " #" comment dropped.
@@ -30,9 +35,15 @@ load_settings() {  # $1 file, $2 keys (a regex alternation)
 }
 load_settings "$DEMO_ENV" "$SETTING_KEYS"
 load_settings "$SETTINGS" 'SUBSCRIPTION|RG|LOCATION|TENANT_ID'
+# A named install must say where it lives, and no two installs may share a resource group: one would overwrite the other.
+[[ -z "$INSTALL" || -n "${RG:-}" ]] || { echo "INSTALL=$INSTALL needs its own RG in $DEMO_ENV" >&2; exit 1; }
 : "${RG:=rg-explore-foundry}"
 : "${LOCATION:=eastus2}"
 export RG LOCATION
+for other in "$PROJECT_DIR"/.deploy*/settings.env; do
+  [[ -f "$other" && "$other" != "$SETTINGS" ]] || continue
+  if grep -qixF "RG=$RG" "$other"; then echo "resource group $RG already holds another install ($(dirname "$other"))" >&2; exit 1; fi
+done
 
 # The model and the other build parameters: demo.env, else infra/main.bicepparam's values.
 param_default() { sed -n "s/^param $1 = '\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "$PROJECT_DIR/infra/main.bicepparam"; }
@@ -50,8 +61,11 @@ param_default() { sed -n "s/^param $1 = '\{0,1\}\([^']*\)'\{0,1\}$/\1/p" "$PROJE
 : "${REPORT_BACKGROUND:=usgs}"
 : "${EXPLORE_URL:=https://m365.cloud.microsoft/chat}"
 : "${KEY_VAULT:=false}"
+: "${APP_MEMORY_MB:=512}"
+: "${AGENT_NAME:=Explore sideload}"   # what testers see in Copilot; at most 30 characters
 [[ -f "$PROJECT_DIR/profiles/$COMPANY_PROFILE.json" ]] || { echo "COMPANY_PROFILE must name a file in profiles/, not '$COMPANY_PROFILE'" >&2; exit 1; }
 export COMPANY_PROFILE
+[[ "$APP_MEMORY_MB" =~ ^(512|2048|4096)$ ]] || { echo "APP_MEMORY_MB must be 512, 2048 or 4096, not '$APP_MEMORY_MB'" >&2; exit 1; }
 [[ "$KEY_VAULT" == true || "$KEY_VAULT" == false ]] || { echo "KEY_VAULT must be true or false, not '$KEY_VAULT'" >&2; exit 1; }
 [[ "$MAP_ENGINE" == leaflet || "$MAP_ENGINE" == cesium ]] || { echo "MAP_ENGINE must be leaflet or cesium, not '$MAP_ENGINE'" >&2; exit 1; }
 [[ "$REPORT_BACKGROUND" == none || "$REPORT_BACKGROUND" == usgs ]] || { echo "REPORT_BACKGROUND must be none or usgs, not '$REPORT_BACKGROUND'" >&2; exit 1; }
@@ -95,7 +109,7 @@ use_subscription() {
 # Remember where this build lives (up.sh calls it once the group exists).
 save_settings() {
   mkdir -p "$STATE_DIR"
-  printf 'SUBSCRIPTION=%s\nRG=%s\nLOCATION=%s\nTENANT_ID=%s\n' "$SUBSCRIPTION" "$RG" "$LOCATION" "$TENANT_ID" > "$SETTINGS"
+  printf 'SUBSCRIPTION=%s\nRG=%s\nLOCATION=%s\nTENANT_ID=%s\nCOMPANY_PROFILE=%s\n' "$SUBSCRIPTION" "$RG" "$LOCATION" "$TENANT_ID" "$COMPANY_PROFILE" > "$SETTINGS"
 }
 
 output() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["value"])' "$OUTPUTS" "$1"; }

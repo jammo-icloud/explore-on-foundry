@@ -12,11 +12,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENT_NAME, call } from './agent.mjs';
+import { STATE } from './install.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const version = args.includes('--version') ? args[args.indexOf('--version') + 1] : undefined;
-const model = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8')).modelDeploymentName.value;
+const model = JSON.parse(readFileSync(join(STATE, 'outputs.json'), 'utf8')).modelDeploymentName.value;
 const set = JSON.parse(readFileSync(join(root, 'evals/seismic.json'), 'utf8'));
 const cases = set.cases.filter((c) => c.turns.length === 1);
 

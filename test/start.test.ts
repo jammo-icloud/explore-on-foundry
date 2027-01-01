@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { components } from '../src/components';
@@ -68,6 +69,25 @@ test('a starter set is loaded only when every file is the one that was checked',
   await fetchStarter(small, 'sue', p, web({}, asked)); assert.equal(asked.length, 2, 'nothing is downloaded twice');
   for (const bad of [Buffer.from('FIRST'), Buffer.from('longer than it was')]) { const q = place(); await assert.rejects(fetchStarter(small, 'sue', q, web({ '0.pdf': bad, '1.pdf': B })), (e: Error) => e instanceof Refused && /has changed/.test(e.message)); assert.deepEqual([q.files.size, q.loads], [0, []]); }
   const q = place(); await assert.rejects(fetchStarter(small, 'sue', q, web({ '0.pdf': A, '1.pdf': 503 })), /HTTP 503/); assert.deepEqual([q.files.size, q.loads], [1, []]);
+});
+test('a file inside an archive is taken by its place in it, and checked like any other', async () => {
+  const body = Buffer.from('GOCAD TSurf 1\n'.repeat(50)), packed = deflateRawSync(body), head = Buffer.alloc(30); head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(8, 8); head.writeUInt16LE(4, 26); head.writeUInt16LE(3, 28);
+  const zip = Buffer.concat([Buffer.alloc(500, 1), head, Buffer.from('a.tsxyz'), packed, Buffer.alloc(5000, 2)]);
+  const set: StarterSet = { ...small, files: [{ name: 'a.ts', url: 'https://example.org/m.zip', page: 'https://example.org', bytes: body.length, sha256: sha(body), part: { at: 500, packed: packed.length } }] };
+  const serve = (z: Buffer, whole = false) => (async (_: string, o: RequestInit) => { const [, a, b] = /bytes=(\d+)-(\d+)/.exec((o.headers as Record<string, string>).range)!; return new Response(new Uint8Array(whole ? z : z.subarray(+a, +b + 1)), { status: whole ? 200 : 206 }); }) as typeof fetch;
+  const p = place(); await fetchStarter(set, 'sue', p, serve(zip)); assert.deepEqual(p.files.get(`${set.collection}/a.ts`), body);
+  const q = place(); await assert.rejects(fetchStarter(set, 'sue', q, serve(zip, true)), /HTTP 200/, 'the whole archive is turned away');
+  for (const bad of [zip.subarray(1), Buffer.concat([zip.subarray(0, 540), Buffer.alloc(3000, 7)]), Buffer.alloc(9000)]) await assert.rejects(fetchStarter(set, 'sue', q, serve(bad)), (e: Error) => e instanceof Refused && /has changed/.test(e.message));
+  const grown = { ...set, files: [{ ...set.files[0], bytes: 10 }] }; await assert.rejects(fetchStarter(grown, 'sue', q, serve(zip)), /has changed/, 'it stops unpacking at the size we checked');
+  assert.deepEqual([q.files.size, q.loads], [0, []]);
+});
+test('a set with a very large report is offered only where the app can read it', async () => {
+  const set = STARTER_SETS.find((s) => s.needs_memory_mb > 512)!, sue = await as(install(capel), SUE), of = async () => (await sue.call('get_started')).starter_sets.find((s: any) => s.set_id === set.id), args = { title: set.title, set_id: set.id }, was = process.env.APP_MEMORY_MB;
+  try {
+    delete process.env.APP_MEMORY_MB; assert.equal((await of()).can_be_added_here, false); assert.match((await of()).why_not, /APP_MEMORY_MB=2048/); assert.match((await sue.call('add_starter_set', args)).message, /too small/); assert.deepEqual(sue.queued, []);
+    process.env.APP_MEMORY_MB = '2048'; const s = await of(); assert.equal(s.can_be_added_here, true); assert.equal(s.size_mb, 113, 'what is downloaded, not the archive or the unpacked size'); assert.equal(s.sources.length, 2);
+    assert.equal((await sue.call('add_starter_set', args)).started, true);
+  } finally { if (was === undefined) delete process.env.APP_MEMORY_MB; else process.env.APP_MEMORY_MB = was; }
 });
 test('the worker loads a set after downloading it, and says so when it can\'t', async () => {
   const p = place(), id = STARTER_SETS[0].id; for (const f of STARTER_SETS[0].files) p.has = async () => true;

@@ -15,9 +15,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TableClient } from '@azure/data-tables';
 import { DefaultAzureCredential } from '@azure/identity';
+import { STATE } from './install.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const outputs = JSON.parse(readFileSync(join(root, '.deploy/outputs.json'), 'utf8'));
+const outputs = JSON.parse(readFileSync(join(STATE, 'outputs.json'), 'utf8'));
 const account = outputs.storageAccountName?.value;
 if (!account) { console.error('No storageAccountName in .deploy/outputs.json; run ./scripts/up.sh'); process.exit(1); }
 if (outputs.storagePrivate?.value) {

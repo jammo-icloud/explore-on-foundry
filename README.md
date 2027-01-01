@@ -6,6 +6,7 @@ Ask a question about the subsurface in Microsoft 365 Copilot. Get an answer with
 
 - **Reviewing the design?** Start with [docs/strategy.md](docs/strategy.md): what we want, why it's built this way, where it's weak, and what we'd like you to attack.
 - **Trying it?** Go to [Test it in Microsoft 365 Copilot](#test-it-in-microsoft-365-copilot).
+- **Showing it?** Follow the [demo script](docs/demo-script.md).
 - **Building it?** Go to [Run it](#run-it).
 
 It has:
@@ -101,7 +102,7 @@ Use public or invented files. This is a prototype, so don't import anything conf
 
 - **Only one person has used Explore inside Copilot.** You may be the second.
 - **Answers can miss things.** On 29 test questions about two Australian basins, the agent gave 67% of what we expected ([how we measured](docs/strategy.md#what-a-good-answer-is)). It is weakest at derived values and at bringing several sources together.
-- **Map styles and Get started** are new and haven't been tried in Copilot.
+- **Saving a map style** hasn't been tried in Copilot. Changing colors works.
 - **Read permit figures yourself.** A number read from a picture can be marked as confirmed when it isn't.
 - **Each research question stands alone.** The Foundry agent doesn't remember the last one, so give the well, place and dates again.
 - **Large section pictures and surfaces** haven't been tried in Copilot, nor has a phone.
@@ -141,7 +142,7 @@ What `check.sh` looks for, and what to do when it fails:
 - **The free AI Search service.** A subscription can have only one. If yours is already taken, delete that service or use another subscription.
 - **Region capacity.** A region can still run out mid-deploy ("InsufficientResourcesAvailable"). This can't be checked in advance. Re-run with another `LOCATION`.
 
-Settings come from the environment, then `demo.env`: `SUBSCRIPTION`, `RG` (default `rg-explore-foundry`) and `LOCATION` (default `eastus2`). The first `up.sh` saves them to `.deploy/settings.env`, and every later script uses that build.
+Settings come from the environment, then `demo.env`: `SUBSCRIPTION`, `RG` (default `rg-explore-foundry`) and `LOCATION` (default `eastus2`). The first `up.sh` saves them to `.deploy/settings.env`, and every later script uses that build. `INSTALL=demo` in front of a command works on a second install, with its own settings and state ([an empty install for a demo](docs/setup-microsoft-365.md#an-empty-install-for-a-demo)).
 
 ### Bring it up, check it, take it down
 
@@ -274,7 +275,8 @@ The same tools, with Copilot as the experience and Foundry as the agent:
 1. **Research.** Copilot hands the question to `ask_advisor`, which runs the Foundry `explore-advisor` agent. That agent reads the wells, earthquakes and documents with its own tools and answers with citations.
 2. **Map.** Copilot calls `show_map` itself, and the interactive map opens in the chat.
 3. **Import.** The user gives a SharePoint link to a permit, a well log (LAS) or a well report. `import_documents` fetches it through Microsoft Graph, on the user's behalf. It stays private to them until they share it.
-4. **Approve.** The data steward answers questions about the data in the chat (`review_data`, `approve_rule`), such as which coordinate system a collection uses.
+4. **Ask.** If your file leaves out its datum, what its depths are measured from, or what a curve means, Explore asks you and uses your answer at once, for your copy only (`file_questions`, `answer_question`).
+5. **Approve.** The data steward answers questions about the data in the chat (`review_data`, `approve_rule`), such as which coordinate system a collection uses.
 5. **Report.** `create_report` writes a cited report into the user's own OneDrive.
 
 Copilot's plugin uses the endpoint's `copilot` profile (`PROFILES` in `src/mcp/server.ts`). The actions on wells stay with the Foundry operator agent, where each one needs an approval.
@@ -301,6 +303,7 @@ With Claude Code, the skill `explore-test` walks a tester through it. To install
 | `import_documents`, `share_document`, `delete_document` | Imports PDF, LAS and GOCAD surface (.ts) files from SharePoint or OneDrive links as the signed-in user, private until shared; at most 10 a request, read by a queue worker. A report is searchable first; its figures are then looked at in the background, one by one |
 | `create_report` | Writes a cited report from saved findings into the user's own OneDrive: Word, PDF, HTML, and a zip of Markdown with SVG figures |
 | `save_findings`, `list_findings`, `delete_findings` | The user's own findings with their sources, kept by topic between chats |
+| `file_questions`, `answer_question` | What your own file leaves out, and your answers |
 | `review_data`, `approve_rule`, `undo_rule`, `load_status`, `load_store` | The data steward's work |
 | `get_started` | For someone new: what this install holds, questions it can answer now, and public starter sets |
 | `add_starter_set` | A data steward adds a public set from a fixed, checked list ([profiles/starter-sets.json](profiles/starter-sets.json)) |

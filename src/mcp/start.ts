@@ -10,6 +10,9 @@ import { coreOf, libraryOf } from './library';
 // The first five minutes. What someone is told to try depends on what this install holds and they can see, so a
 // suggested question never ends in "I found nothing".
 
+/** What this app has to work with. infra/main.bicep sets it. */
+const memory = (): number => Number(process.env.APP_MEMORY_MB) || 512;
+const tooBig = (s: { needs_memory_mb: number }) => (s.needs_memory_mb > memory() ? `it holds a very large report, and this install's app is too small to read it. Whoever runs the install can set APP_MEMORY_MB=${s.needs_memory_mb} and run the build again` : null);
 const placeOf = (env: ToolEnv): StarterPlace => env.starters ?? starterPlace();
 
 export function registerStart(server: McpServer, env: ToolEnv): void {
@@ -22,8 +25,8 @@ export function registerStart(server: McpServer, env: ToolEnv): void {
     const [docs, permits, mine, places, rules] = await Promise.all([lib.list(), listPermits(permitsOf(env), env.who), env.who ? importsOf(env).list(env.who.id) : [], lib.places(), steward ? lib.review() : null]);
     const kinds: Record<string, number> = {}; for (const d of docs) kinds[d.type] = (kinds[d.type] ?? 0) + 1;
     const fleet = packs.includes('disposal-wells'), isWell = (x: { entity: string }) => x.entity.startsWith('well:'), on = places.placed.filter(isWell).length, off = places.unplaced.filter(isWell).length;
-    const names = new Set(docs.map((d) => d.source_name.toLowerCase())), have = new Set(permits.map((p) => p.well_id));
-    const can = questions.filter(({ needs: n }) => (!n.fleet || fleet) && (!n.permit_for || have.has(n.permit_for)) && n.files.every((f) => names.has(f.toLowerCase())) && on >= n.wells_on_map);
+    const names = new Set(docs.map((d) => d.source_name.toLowerCase())), have = new Set(permits.map((p) => p.well_id)), placed = new Set(places.placed.map((x) => x.name));
+    const can = questions.filter(({ needs: n }) => (!n.fleet || fleet) && (!n.permit_for || have.has(n.permit_for)) && n.files.every((f) => names.has(f.toLowerCase())) && on >= n.wells_on_map && n.places.every((x) => placed.has(x)));
     return {
       covers: about || null,
       you_can_see: { subsurface_files: docs.length, by_type: kinds, wells_in_them: on + off, permits: permits.length, private_to_you: docs.filter((d) => d.access.scope === 'private').length + permits.filter((p) => accessOf(p).scope === 'private').length, being_read: mine.filter((m) => m.state === 'waiting').length, ...(fleet ? { demonstration_disposal_wells: 300 } : {}) },
@@ -33,12 +36,12 @@ export function registerStart(server: McpServer, env: ToolEnv): void {
       you_are_a_data_steward: steward,
       ...(rules ? { waiting_for_your_decision: { questions: rules.proposals.length, first: rules.proposals.slice(0, 3).map((p) => p.question), how: 'review_data shows each with its evidence' } } : {}),
       starter_sets: await Promise.all(STARTER_SETS.map(async (s) => {
-        const loaded = docs.filter((d) => d.collection === s.collection).length, state = loaded === s.files.length ? null : await placeOf(env).state(s.id), fits = s.profile === core.profile.id;
+        const loaded = docs.filter((d) => d.collection === s.collection).length, state = loaded === s.files.length ? null : await placeOf(env).state(s.id), fits = s.profile === core.profile.id, small = fits ? tooBig(s) : null;
         return {
-          set_id: s.id, title: s.title, about: s.about, publisher: s.publisher, licence: s.licence, sources: s.files.map((f) => f.page), files: s.files.length, size_mb: Math.round(s.files.reduce((n, f) => n + f.bytes, 0) / 1e6), pages: s.pages,
+          set_id: s.id, title: s.title, about: s.about, publisher: s.publisher, licence: s.licence, sources: [...new Set(s.files.map((f) => f.page))], files: s.files.length, size_mb: Math.round(s.files.reduce((n, f) => n + (f.part?.packed ?? f.bytes), 0) / 1e6), pages: s.pages,
           cost: `about US$${s.cost_usd}, once, to read it`, time: `about ${s.minutes.text} minutes until its text can be searched, then ${s.minutes.figures} more for its figures`,
           state: loaded === s.files.length ? 'loaded' : state?.state ?? 'not added', ...(state?.why ? { why: state.why } : {}),
-          can_be_added_here: fits && loaded < s.files.length, ...(fits ? {} : { why_not: 'this install is set up for another company\'s files and area. It needs an install of its own' }),
+          can_be_added_here: fits && !small && loaded < s.files.length, ...(small && loaded < s.files.length ? { why_not: small } : fits ? {} : { why_not: 'this install is set up for another company\'s files and area. It needs an install of its own' }),
         };
       })),
     };
@@ -54,11 +57,12 @@ export function registerStart(server: McpServer, env: ToolEnv): void {
     if (!s) throw new InputError(`there is no starter set "${a.set_id}". There are: ${STARTER_SETS.map((x) => x.id).join(', ')}`);
     if (s.title.toLowerCase() !== a.title.trim().toLowerCase()) throw new InputError(`that set is "${s.title}", not "${a.title}". Check with the user which they mean`);
     if (s.profile !== core.profile.id) throw new InputError('this install is set up for another company\'s files and area, so this set can\'t be added here');
+    const small = tooBig(s); if (small) throw new InputError(small);
     const had = await placeOf(env).state(s.id), all = (await libraryOf(env).list()).filter((d) => d.collection === s.collection).length === s.files.length;
     // After an hour something went wrong that nobody noted, so it may be started again: what is there is skipped.
     if (all || (had && had.state !== 'failed' && Date.now() - Date.parse(had.at) < 3600e3)) throw new InputError('this set has already been added. get_started shows how far it is');
     await placeOf(env).note(s.id, { state: 'downloading', at: new Date().toISOString() });
-    await core.store.log({ at: new Date().toISOString(), by: who.id, what: 'added starter set', detail: `${s.id}: ${s.files.map((f) => f.page).join(' ')}` });
+    await core.store.log({ at: new Date().toISOString(), by: who.id, what: 'added starter set', detail: `${s.id}: ${[...new Set(s.files.map((f) => f.page))].join(' ')}` });
     env.enqueue([{ starter: s.id, by: who.id }]);
     return { started: true, title: s.title, visible_to: 'everyone in the company who can use Explore', credit: s.credit, note: 'Downloading and reading in the background. get_started shows its state.' };
   }, 'failed'));

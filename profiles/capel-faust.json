@@ -7,6 +7,10 @@
   "assistant": {"about": "The company's files cover the Capel and Faust basins, a remote deep-water frontier area in the Tasman Sea, east of Australia. They are survey and interpretation reports (seismic, gravity, magnetics), and may include a 3D model.", "packs": [], "questions": [
       {"ask": "Do the gravity and magnetic studies agree on how deep the basement is?", "shows": "answer", "needs": {"files": ["Rec2011_013.pdf", "Rec2011_042.pdf"]}},
       {"ask": "Where does the gravity model's basement differ from the seismic, and what do the authors think causes it?", "shows": "answer", "needs": {"files": ["Rec2011_013.pdf"]}},
+      {"ask": "Show survey lines GA-302-03 and GA-302-10 on a map with their seismic sections, and the basement and faults underground.", "shows": "map", "needs": {"files": ["Rec2010_003.pdf", "Rec2011_042.pdf", "depth_Fault_Surfaces_gm.ts", "depth_Horizon7_Top_Pre-rift_Surface_gm.ts"], "places": ["GA-302-03", "GA-302-10"]}},
+      {"ask": "Show the faults and the seismic basement from the 3D model underground.", "shows": "map", "needs": {"files": ["depth_Fault_Surfaces_gm.ts", "depth_Horizon7_Top_Pre-rift_Surface_gm.ts"]}},
+      {"ask": "How deep does the seismic basement get in the 3D model, and where?", "shows": "answer", "needs": {"files": ["depth_Horizon7_Top_Pre-rift_Surface_gm.ts"]}},
+      {"ask": "Where does seismic line GA-302-10 start and end, and how long is it?", "shows": "answer", "needs": {"files": ["Rec2010_003.pdf"]}},
       {"ask": "Show the gravity model's area from our subsurface files on a map.", "shows": "map", "needs": {"files": ["Rec2011_013.pdf"]}}
     ]},
   "identifiers": [],

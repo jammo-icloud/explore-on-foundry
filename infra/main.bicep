@@ -100,6 +100,10 @@ param advisorAgent string = 'explore-advisor'
 @description('At most this many instances of each Function app.')
 param maxInstances int = 10
 
+@description('Memory of the Copilot app, which also reads imported files, in MB. 512 is enough for PDFs up to about 50 MB.')
+@allowed([ 512, 2048, 4096 ])
+param appMemoryMB int = 512
+
 var suffix = take(empty(buildId) ? uniqueString(resourceGroup().id) : uniqueString(resourceGroup().id, buildId), 6)
 var functionAppName = '${namePrefix}-mcp-${suffix}'
 var toolsAppName = '${namePrefix}-tools-${suffix}'
@@ -311,8 +315,9 @@ module copilotApp 'function-app.bicep' = {
     packageContainer: packageContainer
     subnetId: subnetId
     maxInstances: maxInstances
+    instanceMemoryMB: appMemoryMB
     userAssignedIdentityId: oboIdentity.id
-    settings: concat(sharedSettings, copilotSettings, keyVault ? secretSettings : [])
+    settings: concat(sharedSettings, copilotSettings, [ { name: 'APP_MEMORY_MB', value: string(appMemoryMB) } ], keyVault ? secretSettings : [])
     vaultName: keyVault ? vault!.outputs.name : ''
     storageName: storage.name
     appInsightsName: appInsights.name
@@ -345,7 +350,8 @@ module toolsApp 'function-app.bicep' = {
     docIntelName: docIntel.name
     roles: roles
   }
-  dependsOn: [ packageBlobs, storageDnsLink, storageEndpointDns ]
+  // After the other app: both join the same subnet, and Azure refuses one of them when they join at once (2027-01-01).
+  dependsOn: [ packageBlobs, storageDnsLink, storageEndpointDns, copilotApp ]
 }
 
 // ---------- Foundry: account, project, model ----------

@@ -21,9 +21,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STATE } from './install.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const HOOK_DIR = join(root, '.deploy/mcp-gateway');
+export const HOOK_DIR = join(STATE, 'mcp-gateway');
 
 let cached;
 // The gateway's description, or null when none is set up.
