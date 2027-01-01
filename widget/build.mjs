@@ -26,5 +26,5 @@ const made = await build({ configFile: false, root: fileURLToPath(cwd), logLevel
 const files = [made].flat().flatMap((m) => m.output), js = files.filter((f) => f.type === 'chunk').map((f) => f.code).join('\n'), css = files.filter((f) => f.fileName.endsWith('.css')).map((f) => String(f.source)).join('\n');
 // It goes inside a <script> element and is allowed by its hash: nothing may end the element early, or be changed as it is read.
 const safe = js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--').replace(/\r\n?/g, '\n');
-writeFileSync(new URL('report.json', out), JSON.stringify({ app, css: `${css}\n${scoped(own)}.live{color-scheme:light}.live #app{height:640px}`, js: safe }));
+writeFileSync(new URL('report.json', out), JSON.stringify({ app, css: `${css}\n${scoped(own)}.live{color-scheme:light}.live #app{min-height:640px}`, js: safe }));
 console.log(`report: ${(statSync(new URL('report.json', out)).size / 1e6).toFixed(2)} MB`);

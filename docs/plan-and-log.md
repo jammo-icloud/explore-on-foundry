@@ -859,8 +859,11 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Cleaned up:** four finished map and report worktrees, after checking their work was in `main`. Mapbox's stays: its renderer isn't merged. What the sessions had only in notes is now in [map-providers.md](map-providers.md) and [plan-maps.md](plan-maps.md).
 - **Deployed `main`** with USGS report backgrounds and the "Open in Explore" link. 34 live checks pass.
 - **Tried in Copilot:** a report on SWD-087 in Word and HTML. The Word one opens with the USGS map and the link. The link's address opens Copilot's home page, not Explore. The printed request then drew the right map: 17 earthquakes, including the report's three.
-- **Found, not fixed:**
-  - **The map opens looking empty.** It starts on the latest two months, and the last of those 17 was before November. Pressing "All" shows them. It should open on the whole period when the latest months have none.
-  - **Reports question correct times.** The source keeps fractions of a second, so "07:11:26" is marked as not in the cited text. Felt reports are marked too, because the source text leaves them out.
-  - **"12 months" differs:** the map starts at the first of a month (1 February here), so it can miss up to a month that the report covers.
+- **Found and fixed:**
+  - **The map opened looking empty.** It started on the latest months, and those 17 earthquakes were older. It now opens on the whole period when the latest months have none.
+  - **Reports questioned correct facts.** Times now match with or without fractions of a second, and the source text gives felt reports.
+  - **The timeline's title was printed over its bars** (reported by the user). It now has its own row, as a key for the line and the bars.
+  - **The source line was cut off,** because the map page had a fixed height. The page now grows to fit.
+- **Found, not fixed:** "12 months" on the map starts at the first of a month (1 February here), so it can miss up to a month that the report covers.
+- **Checked:** 124 tests and 34 live checks pass, and the map was seen in Copilot. The report fix is tested but hasn't been seen in a live report.
 - **Not checked:** the HTML report, and clicking the link inside Word (its address was opened directly).

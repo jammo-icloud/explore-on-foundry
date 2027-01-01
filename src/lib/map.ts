@@ -39,7 +39,7 @@ export interface MapView {
   bbox: BBox | null;
   /** The whole period the data covers. */
   time_extent: [string, string];
-  /** Where the scrubber starts: the last three months. */
+  /** Where the scrubber starts: the last three months, or the whole period if its earthquakes are all older. */
   window: [string, string];
   focus: string | null;
   query: { months: number; min_magnitude: number; radius_km: number; center: [number, number] };
@@ -156,7 +156,8 @@ export async function buildMapView(
   const focusSeries = focus ? series.find((s) => s.entity_id === focus) : undefined;
   const firstV = focusSeries?.points[0]?.v ?? 0;
   const lastV = focusSeries?.points[focusSeries.points.length - 2]?.v ?? 0; // last full month
-  const windowStart = monthStart(now, Math.min(2, months - 1));
+  const recent = monthStart(now, Math.min(2, months - 1));
+  const windowStart = quakes.length && !quakes.some((q) => q.time! >= recent) ? start : recent;
 
   return {
     kind: 'explore.map_view',
