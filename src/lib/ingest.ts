@@ -22,8 +22,8 @@ import type { PermitStore } from './permit-store';
 import { shrinkPng } from './png';
 import { BASE } from './wells';
 
-/** Raise the number when forms or facts are read differently: a permit imported again is then worked out again, from its saved reading. */
-export const PERMIT_READER = `prebuilt-layout ${LAYOUT_API}, forms 2`;
+/** Raise the number when forms, facts or figure passages are made differently: a permit imported again is then worked out again, from its saved reading. */
+export const PERMIT_READER = `prebuilt-layout ${LAYOUT_API}, forms 3`;
 
 interface TruthWell { well_id: string; api_no: string; uic_no: string; permit: PermitTruth | null }
 const corpus = (truthFile as { wells: TruthWell[] }).wells;

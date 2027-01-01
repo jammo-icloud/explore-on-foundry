@@ -27,7 +27,7 @@ const orNull = async <T>(f: () => Promise<T> | T): Promise<T | null> => { try { 
 
 export const sourcesOf = (env: ToolEnv) => new Sources({
   who: env.who, library: libraryOf(env),
-  permits: { list: () => listPermits(permitsOf(env), env.who), reading: (id) => permitsOf(env).reading(id) },
+  permits: { list: () => listPermits(permitsOf(env), env.who), reading: (id) => permitsOf(env).reading(id), figures: (id) => permitsOf(env).figures(id) },
   earthquake: (id) => orNull(async () => { const r = await getEarthquake(id); return 'earthquake' in r ? r.earthquake ?? null : null; }),
   well: (id) => orNull(async () => getWell(id, env.core ? [] : await actionStore().list())),
 });

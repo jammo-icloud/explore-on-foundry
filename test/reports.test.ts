@@ -18,6 +18,7 @@ import { ProfileSchema } from '../src/core/profile';
 import { MemoryIndex, MemoryStore } from '../src/core/store';
 import type { Principal } from '../src/core/types';
 import type { AnalyzeResult, DocumentRecord } from '../src/lib/documents';
+import { describeFigures } from '../src/lib/ingest';
 import { MemoryPermits } from '../src/lib/permit-store';
 import { haversineKm, type Earthquake } from '../src/lib/usgs';
 import { getWell } from '../src/lib/wells';
@@ -38,6 +39,7 @@ import { latin, width } from '../src/report/pdf';
 import { png } from '../src/report/raster';
 import { parseRef, Sources, strangers } from '../src/report/sources';
 import { svg } from '../src/report/svg';
+import { LOOKED, putPermit } from './permit';
 
 const ANN = { id: 'ann', groups: [] }, BOB = { id: 'bob', groups: [] };
 const las = (name: string) => Buffer.from(`~Version\nVERS . 2.0 :\nWRAP . NO :\n~Well\nNULL . -9999 :\nWELL . ${name} :\nLATI . 38.5 S :\nLONG . 141.7 E :\nEREF . 29 m :\nDREF . MSL :\n~Curve\nDEPT .m : Depth\nGR .gAPI : Gamma Ray\nQQ7 .v/v : Mystery\n~A\n100 50 1\n101 70.25 2\n102 -9999 3\n103 61 4\n`);
@@ -47,7 +49,7 @@ const PERMIT = { doc_id: 'p'.repeat(20), sha256: 'x', source_name: 'permit, 1472
 const TEXT = 'Injection interval 4800 to 5850 feet. Maximum surface injection pressure 2400 PSIG <script>alert(1)</script> [x](javascript:alert(1)).';
 const READING = { content: TEXT, pages: [{ pageNumber: 1, lines: [] }], paragraphs: [{ content: TEXT, boundingRegions: [{ pageNumber: 1, polygon: [0, 0, 1, 0, 1, 1, 0, 1] }], spans: [{ offset: 0, length: TEXT.length }] }], tables: [] } as unknown as AnalyzeResult;
 const QUAKE = { id: 'tx2024abcd', place: '10 km W of Mentone, Texas', magnitude: 3.9, depth_km: 6.2, latitude: 31.7, longitude: -103.8, felt_reports: 27, occurred_at: '2024-05-01T10:20:30.593Z', review_status: 'automatic', url: 'https://earthquake.usgs.gov/x' } as Earthquake;
-const sourcesFor = (core: Core, who: Principal | null) => new Sources({ who, library: new Library(core, who), permits: { list: async () => (who?.id === 'ann' ? [PERMIT] : []), reading: async () => READING }, earthquake: async (id) => (id === QUAKE.id ? QUAKE : null), well: async (id) => getWell(id, []) });
+const sourcesFor = (core: Core, who: Principal | null) => new Sources({ who, library: new Library(core, who), permits: { list: async () => (who?.id === 'ann' ? [PERMIT] : []), reading: async () => READING, figures: async () => null }, earthquake: async (id) => (id === QUAKE.id ? QUAKE : null), well: async (id) => getWell(id, []) });
 
 /** Read a ZIP back by its central directory, checking every size and checksum. */
 function unzip(b: Buffer): Map<string, Buffer> {
@@ -93,6 +95,23 @@ test('a distance is checked against the two positions, and a wrong one is still 
   const s = sourcesFor(install(), ANN), w = getWell('SWD-014', []), km = haversineKm(QUAKE.latitude, QUAKE.longitude, w.latitude, w.longitude).toFixed(1);
   const f = (await buildReport('x', [`At 10:20:30 the M3.9 was ${km} km from SWD-014.`, 'The M3.9 was 99.9 km from SWD-014.'].map((text) => ({ heading: '', text, sources: ['earthquake tx2024abcd'] })), s)).sections[0].findings;
   assert.deepEqual(f[0].flags, [`Checked: ${km} km, worked out from the positions.`]); assert.match(f[1].flags.join(), /Not in the cited text: 99\.9/);
+});
+
+test('a number only an AI saw in a picture is marked as that, for a report\'s figures and a permit\'s', async () => {
+  const words = 'The basin is deep and holds four layers of sediment.', at = [{ pageNumber: 3, polygon: [1, 1, 6, 1, 6, 5, 1, 5] }];
+  const reading = { content: words, pages: [{ pageNumber: 3, width: 8, height: 11, unit: 'inch', lines: [] }], tables: [], paragraphs: [{ content: words, boundingRegions: [{ pageNumber: 3, polygon: [1, 7, 6, 7, 6, 8, 1, 8] }], spans: [] }], figures: [{ id: '3.1', boundingRegions: at, caption: { content: 'Figure 2. Depth along 250 km of the basin.' } }],
+    looks: { '3.1': { plots: { width: 1, height: 1, plots: [] }, along: [], model: 'm', said: { kind: 'chart', description: 'It falls to 6,400 m at 250 km.', panels: 1, axis: null, unit: null, top: null, bottom: null } } } };
+  const core: Core = { ...install(), components: components({ read: async () => reading as any }) };
+  await ingest(core, { name: 'basin.pdf', bytes: Buffer.from('x'), access: inStore(), collection: 'Otway' });
+  const permits = new MemoryPermits(), { doc_id } = await putPermit(permits, privateTo('ann'), 'map.pdf'); await describeFigures(permits, doc_id, {}, () => {}, async () => LOOKED);
+  const s = new Sources({ ...sourcesFor(core, ANN).ports, permits });
+  const r = await buildReport('x', [
+    ['The basin is 6,400 m deep over 250 km.', 'basin.pdf, page 3'], ['It is 6,400 m deep and 9 km wide.', 'basin.pdf, page 3'], ['It runs for 250 km.', 'basin.pdf, page 3'],
+    ['There are 777 wells in the circle.', 'map.pdf, page 1'], ['The circle is 2,640 ft wide.', 'map.pdf, page 1'], ['The limit is 6,000 psig.', 'map.pdf, page 1'],
+  ].map(([text, source]) => ({ heading: '', text, sources: [source] })), s), flags = r.sections[0].findings.map((f) => f.flags.join(' '));
+  const ai = (n: string) => `Only in an AI's description of a picture: ${n}. Check it against the picture itself.`;
+  assert.deepEqual(flags, [ai('6,400'), `${ai('6,400')} Not in the cited text: 9. Check whether it was worked out, converted or wrong.`, '', ai('777'), '', ''], 'what is printed in the text, a caption or on the picture is the document\'s own');
+  assert.match(r.notices.join(' '), /3 statements give a number found only in an AI's description of a picture, and are marked/);
 });
 
 async function report(core = install(), opts: Parameters<typeof buildReport>[4] = {}) {

@@ -8,6 +8,7 @@ import type { Principal, Resolved, Spatial } from '../core/types';
 import type { LasReading } from '../components/well-log/las';
 import type { AnalyzeResult, DocumentRecord } from '../lib/documents';
 import { toPassages } from '../lib/documents';
+import { aiWords, figurePassages, ownWords, type FigureRecord } from '../lib/figures';
 import { depthText } from '../lib/depths';
 import { haversineKm, type Earthquake } from '../lib/usgs';
 import type { Well } from '../lib/wells';
@@ -17,11 +18,12 @@ import type { Spot } from './figures';
 export interface Ports {
   who: Principal | null;
   library: Library;
-  permits: { list(): Promise<DocumentRecord[]>; reading(id: string): Promise<AnalyzeResult | null> };
+  permits: { list(): Promise<DocumentRecord[]>; reading(id: string): Promise<AnalyzeResult | null>; figures(id: string): Promise<FigureRecord[] | null> };
   earthquake(id: string): Promise<Earthquake | null>;
   well(id: string): Promise<Well | null>;
 }
-export interface Piece { text: string; where: string; page: number | null; notes: string[]; place: Spot | null }
+/** `printed`: what the text reader found on the same picture, where `text` is mostly a model's words. */
+export interface Piece { text: string; printed?: string; where: string; page: number | null; notes: string[]; place: Spot | null }
 export interface Cited {
   key: string; name: string; url: string | null; private: boolean; pieces: Piece[];
   /** Words that name things here, so "Casino 4" isn't taken for a number. */
@@ -93,9 +95,10 @@ export class Sources {
     const base = { name: hit.name, private: hit.mine };
 
     if (hit.p) {
-      const d = hit.p, r = await this.ports.permits.reading(d.doc_id);
+      const d = hit.p, [r, figs] = await Promise.all([this.ports.permits.reading(d.doc_id), this.ports.permits.figures(d.doc_id)]), on = (p: { page: number }) => ref.page === null || p.page === ref.page;
       const place: Spot | null = d.location && d.well_id ? { kind: 'well', label: d.well_id, lon: d.location.coordinates[0], lat: d.location.coordinates[1] } : null;
-      const pieces = r ? toPassages(r, d).filter((p) => ref.page === null || p.page === ref.page).map((p): Piece => ({ page: p.page, where: `page ${p.page}`, text: p.text, place, notes: checks(d, p.page) })) : [];
+      const piece = (p: { page: number; text: string }, printed?: string): Piece => ({ page: p.page, where: `page ${p.page}`, text: p.text, place, notes: checks(d, p.page), ...(printed ? { printed } : {}) });
+      const pieces = [...(r ? toPassages(r, d).filter(on).map((p) => piece(p)) : []), ...(figs ?? []).filter(on).flatMap((f) => figurePassages([f], d).map((p) => piece(p, f.text)))];
       if (!pieces.length) return { gone: `"${d.source_name}" has no text on page ${ref.page ?? 1}` };
       return { ok: { ...base, key: `d:${d.doc_id}:${ref.page ?? ''}`, url: onPage(web(d.source_url), ref.page), names: d.well_id ? [d.well_id] : [], permit: d, pieces } };
     }
@@ -128,11 +131,18 @@ export function distances(said: string, spots: Spot[]): string[] {
   const real = quakes.flatMap((q) => wells.map((w) => haversineKm(q.lat, q.lon, w.lat, w.lon)));
   return [...new Set([...said.matchAll(/(\d+(?:\.\d+)?)\s*(?:km|kilomet(?:er|re)s?)\b/gi)].filter((m) => real.some((d) => rounds(d, numbers(m[1])[0]))).map((m) => m[1]))];
 }
-/** Numbers a statement gives that none of its sources has, allowing for rounding. Names with digits don't count. */
+const valuesIn = (texts: string[]) => texts.flatMap(numbers).map((n) => n.value);
+const has = (have: number[], n: { value: number; places: number }) => have.some((h) => (n.places ? rounds(h, n) : h === n.value));
+/** Numbers a statement gives that none of its sources has, allowing for rounding. Names with digits don't count, and nor does what a model said about a picture: see `onlyAi`. */
 export function strangers(said: string, cited: Cited[]): string[] {
   let s = said.normalize('NFC').replace(/(\d{1,2}:\d{2}:\d{2})\.\d+/g, '$1'); // sources give times to the second
   for (const n of cited.flatMap((c) => [...c.names, c.name])) s = s.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*'), 'gi'), ' ');
   s = s.replace(/\b(?!M\d)[A-Z][A-Za-z]*-?\d+[A-Za-z]*\b/g, ' ');
-  const have = cited.flatMap((c) => [...c.pieces.flatMap((p) => numbers(p.text)), ...(c.permit?.facts ?? []).filter((f) => c.pieces.some((p) => p.page === f.box.page)).flatMap((f) => numbers(String(f.value)))]).map((n) => n.value);
-  return [...new Set(numbers(s).filter((n) => !have.some((h) => (n.places ? rounds(h, n) : h === n.value))).map((n) => n.raw))];
+  const have = valuesIn(cited.flatMap((c) => [...c.pieces.flatMap((p) => [ownWords(p.text), p.printed ?? '']), ...(c.permit?.facts ?? []).filter((f) => c.pieces.some((p) => p.page === f.box.page)).map((f) => String(f.value))]));
+  return [...new Set(numbers(s).filter((n) => !has(have, n)).map((n) => n.raw))];
+}
+/** Of those, the ones an AI's description of a cited picture does have. A model may have made them up. */
+export function onlyAi(odd: string[], cited: Cited[]): string[] {
+  const have = valuesIn(cited.flatMap((c) => c.pieces.map((p) => aiWords(p.text))));
+  return odd.filter((raw) => has(have, numbers(raw)[0]));
 }

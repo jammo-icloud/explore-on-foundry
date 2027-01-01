@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { inStore, privateTo } from '../src/core/access';
 import { MemoryIndex, MemoryStore } from '../src/core/store';
 import { hybridQuery } from '../src/lib/azure-ai';
+import { aiWords, ownWords } from '../src/lib/figures';
 import { describeFigures } from '../src/lib/ingest';
 import { MemoryPermits } from '../src/lib/permit-store';
 import { forgetPermit, sharePermit } from '../src/lib/permits';
@@ -12,6 +13,13 @@ import { LOOKED, putPermit } from './permit';
 const ANN = { id: 'ann', groups: [] }, ask = async () => LOOKED, quiet = () => {};
 const core = () => ({ store: new MemoryStore(), index: new MemoryIndex(), profile: { stewards: [] } as any, components: [] });
 const left = (p: MemoryPermits) => [p.records.size, p.figs.size, p.readings.size, p.blobs.size, p.rows.size];
+
+test('a permit\'s figures are described, and what the model said is kept apart from what is printed', async () => {
+  const p = new MemoryPermits(), { doc_id } = await putPermit(p, privateTo('ann'));
+  assert.deepEqual(await describeFigures(p, doc_id, {}, quiet, ask), { described: 1, skipped: 0, tokens: 1 });
+  const [row] = [...p.rows.values()].filter((r) => r.p.kind === 'figure'); assert.deepEqual(row.access, { ...privateTo('ann'), country: 'US' });
+  assert.equal(ownWords(row.p.text), 'Map on page 1: Area of review.'); assert.match(aiWords(row.p.text), /described by AI\): A map of 777[\s\S]*Labels \(read by AI\): .*Wells: 777 \(unconfirmed\)/);
+});
 
 test('a permit deleted or shared while its figures are described does not come back', async () => {
   const p = new MemoryPermits(), { doc_id } = await putPermit(p, privateTo('ann'));

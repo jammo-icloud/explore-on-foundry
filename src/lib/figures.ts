@@ -191,6 +191,13 @@ export function applyDescription(f: FigureRecord, d: Description, meta: { model:
 
 // ---------- what a described figure gives the rest of the system ----------
 
+/** What a model wrote goes on a line of its own, marked, so nobody takes it for the document's words. */
+export const SEEN = 'Seen in the picture (described by AI): ', READ_OFF = '(read by AI): ';
+const BY_AI = /\((?:described|read) by AI\): /;
+const pick = (text: string, ai: boolean) => text.split('\n').filter((l) => BY_AI.test(l) === ai).join('\n');
+/** The two parts of a text that may hold both: what the document has, and what a model said about its picture. */
+export const ownWords = (text: string) => pick(text, false), aiWords = (text: string) => pick(text, true);
+
 const KIND_WORDS: Record<FigureKind, string> = {
   well_log: 'Well log', map: 'Map', chart: 'Chart', diagram: 'Diagram', table_image: 'Table (image)', signature_stamp: 'Signature or stamp', photo: 'Photo', other: 'Figure',
 };
@@ -205,9 +212,9 @@ export function figurePassages(figs: ReadonlyArray<FigureRecord>, meta: { doc_id
     if (!f.description || f.kind === 'unclassified' || f.kind === 'signature_stamp') continue;
     const n = (perPage.get(f.page) ?? 0) + 1;
     perPage.set(f.page, n);
-    const lines = [`${KIND_WORDS[f.kind]} on page ${f.page}${f.caption ? `: ${f.caption}` : ''}.`, f.description];
-    if (f.tops?.length) lines.push(`Formation tops: ${f.tops.map((t) => `${t.name} ${ft(t.md_ft)} ft MD${t.subsea_ft !== null ? ` (${ft(t.subsea_ft)} ft subsea)` : ''}${mark(t.confirmed)}`).join('; ')}.`);
-    if (f.labels?.length) lines.push(`Labels: ${f.labels.map((l) => `${l.name}: ${l.value}${mark(l.confirmed)}`).join('; ')}.`);
+    const lines = [`${KIND_WORDS[f.kind]} on page ${f.page}${f.caption ? `: ${f.caption}` : ''}.`, `${SEEN}${f.description}`];
+    if (f.tops?.length) lines.push(`Formation tops ${READ_OFF}${f.tops.map((t) => `${t.name} ${ft(t.md_ft)} ft MD${t.subsea_ft !== null ? ` (${ft(t.subsea_ft)} ft subsea)` : ''}${mark(t.confirmed)}`).join('; ')}.`);
+    if (f.labels?.length) lines.push(`Labels ${READ_OFF}${f.labels.map((l) => `${l.name}: ${l.value}${mark(l.confirmed)}`).join('; ')}.`);
     const text = lines.join('\n');
     const wells = [...new Set([...(meta.well_id ? [meta.well_id] : []), ...mentionedWells(`${text}\n${f.text}`, known).map((m) => m.well.well_id)])];
     out.push({ id: `${meta.doc_id}-p${f.page}-f${n}`, doc_id: meta.doc_id, page: f.page, n, kind: 'figure', section: `Figure ${f.id}${f.caption ? `: ${f.caption.slice(0, 80)}` : ''}`, text, box: f.box, well_id: meta.well_id, wells, form: meta.form, source_name: meta.source_name });
