@@ -3,6 +3,7 @@
  * its types supports. Adding one means adding a folder under src/components and one line in its index.
  */
 import { createHash } from 'node:crypto';
+import type { Mesh } from './mesh';
 import type { Claim, EntityRef, Evidence, InterfaceName } from './types';
 import type { Profile } from './profile';
 
@@ -18,6 +19,8 @@ export interface Component<R = unknown> {
   read(bytes: Buffer): Promise<R>;
   /** Stores the file's pictures, each under the name its evidence uses. Called once, for a new reading. */
   pictures?(reading: R, keep: (name: string, png: Buffer) => Promise<void>): Promise<void>;
+  /** The surface itself, for a map: across and down in the source's own system. Only for a type with a `surface`. Pure. */
+  mesh?(reading: R): Mesh;
   /** A slower look, after the file is already searchable (later.ts). */
   later?: Later<R>;
   /** Pure: the same reading and profile always give the same records. */

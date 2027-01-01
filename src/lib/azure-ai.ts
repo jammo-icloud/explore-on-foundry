@@ -207,18 +207,26 @@ export async function deleteDocumentPassages(docId: string, e = process.env) {
   }
 }
 
+/** Passages by their own ids. One that isn't there is no error. */
+export async function deletePassages(ids: string[], e = process.env) {
+  if (ids.length) await search('POST', `/indexes/${env('SEARCH_INDEX', e)}/docs/index`, { value: ids.map((id) => ({ '@search.action': 'delete', id })) }, e);
+}
+
 export interface Hit { id: string; doc_id: string; well_id: string | null; wells: string[]; form: string; source_name: string; page: number; section: string; text: string; box: string; score: number }
 
-/** Hybrid search: keyword and vector in one request; AI Search fuses them with RRF. */
-export async function hybridSearch(who: Principal | null, query: string, vector: number[], opts: { top?: number; well_id?: string; form?: string } = {}, e = process.env): Promise<Hit[]> {
-  const name = env('SEARCH_INDEX', e);
+/** What a search asks for. The access rule is part of it, so what a person may not see never comes back. */
+export function hybridQuery(who: Principal | null, query: string, vector: number[], opts: { top?: number; well_id?: string; form?: string } = {}) {
   // A well's documents: the ones about it, and passages elsewhere that name it (a seismicity plan's tables).
   const filters = [searchFilter(who), opts.well_id && `(well_id eq '${opts.well_id}' or wells/any(w: w eq '${opts.well_id}'))`, opts.form && `form eq '${opts.form}'`].filter(Boolean);
-  const body = await search('POST', `/indexes/${name}/docs/search`, {
+  return {
     search: query, top: opts.top ?? 8, queryType: 'simple', searchFields: 'text,section',
     select: 'id,doc_id,well_id,wells,form,source_name,page,section,text,box',
     vectorQueries: [{ kind: 'vector', vector, fields: 'embedding', k: 50 }],
     filter: filters.join(' and '),
-  }, e) as { value: Array<Hit & { '@search.score': number }> };
+  };
+}
+/** Hybrid search: keyword and vector in one request; AI Search fuses them with RRF. */
+export async function hybridSearch(who: Principal | null, query: string, vector: number[], opts: { top?: number; well_id?: string; form?: string } = {}, e = process.env): Promise<Hit[]> {
+  const body = await search('POST', `/indexes/${env('SEARCH_INDEX', e)}/docs/search`, hybridQuery(who, query, vector, opts), e) as { value: Array<Hit & { '@search.score': number }> };
   return body.value.map((v) => ({ ...v, score: v['@search.score'] }));
 }

@@ -1,6 +1,7 @@
 import { claim, entityId, nameKey, type Component } from '../../core/component';
 import type { Claim, EntityRef, Evidence } from '../../core/types';
 import { boxOf, toPassages } from '../../lib/documents';
+import { SEEN } from '../../lib/figures';
 import { doubtsOf, figuresIn, mentions, scaleOf, type Reading } from './figures';
 import { namesIn, placeFacts, tableRows } from './things';
 
@@ -60,7 +61,7 @@ export function pdfDocument(pdf: PdfReader): Component<Reading> {
         evidence.push({
           id: `${doc_id}-f${f.id.replace(/\W/g, '-')}`, doc_id, type: 'figure', section: f.label ?? 'Figure', locator: { page: f.page, box: f.box }, entities: unique([...(well ? [well] : []), ...told, ...shown]), about: one ?? well, depth: null, measure: null,
           // A model's words are marked as its own, so nobody quotes them as the author's.
-          text: [f.caption, s && `${name}. Seen in the picture (described by AI): ${s.description}`, said && `The document says: ${said}`, !f.caption && !s && f.words.map((w) => w.text).join(' ').slice(0, 600)].filter(Boolean).join('\n'),
+          text: [f.caption, s && `${name}. ${SEEN}${s.description}`, said && `The document says: ${said}`, !f.caption && !s && f.words.map((w) => w.text).join(' ').slice(0, 600)].filter(Boolean).join('\n'),
           figure: { id: f.id, label: f.label, caption: f.caption, kind: s?.kind ?? null, section: scale && 'scale' in scale ? scale.scale : null, no_scale: scale && 'why' in scale ? scale.why : null, doubts: doubtsOf(f, s) },
         });
       }

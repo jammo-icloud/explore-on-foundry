@@ -1,6 +1,6 @@
 # Plan: Capel and Faust, a frontier basin (2026-12-31)
 
-**Status (2027-01-01): steps 1 to 3 are built and pass on a Mac with the real reports. Nothing is deployed or loaded into Azure. Steps 4 to 7 are not started.**
+**Status (2027-01-01): steps 1 to 4 are built and pass on a Mac with the real reports. The code for steps 1 to 3 is deployed, with the background figure job; step 4's is not. None of these files is loaded into Azure. Steps 5 to 7 are not started.** The thinking behind the whole product, for reviewers: [strategy.md](strategy.md).
 
 ## Why this set
 
@@ -112,7 +112,25 @@ Built once in the scene, then drawn by each engine. Leaflet and Mapbox draw the 
 | **2** | 175 figures found and described. "Show me sections across the deepest part" puts page 58 of Record 2010/03 first: lines 302-19 and 302-20, which Record 2011/13 says cross near the thickest sediment |
 | **3** | Sections 302-03 and 302-10 cross within 6 m of where their lines cross. Measured in the two pictures, their seafloors there are at 1,440 m and 1,442 m |
 
-**What to know about these results**
+## Step 4: what was checked
+
+Built on 2027-01-01 from Geoscience Australia's 3D model (91 text files, 27 MB; CC BY 4.0 in the catalogue, CC BY 2.5 Australia in the readme inside).
+
+| Check | Result |
+|---|---|
+| **Basement against the yellow line printed in Record 2011/42** | 302-10: usually 124 m apart, and within 486 m at nine in ten of 166 places. 302-03: 120 m and 341 m, of 77 places. Neither leans shallow or deep by more than 27 m |
+| **Seafloor at the drill hole** (DSDP 208) | 1,547 m in the model, 1,545 m in the hole's own record. So the model's depths are from sea level |
+| **Placement** | 7 horizons and the faults are drawn. Versions that don't name a coordinate system stay off, and so do those in two-way time |
+
+- **Places are compared only where the yellow line is clear:** 166 and 77 of 390 along each line. Why some places differ by hundreds of metres hasn't been looked into.
+- **This isn't independent proof.** The model and the sections come from the same interpretation. It shows that we put both in the right place.
+- **Two surfaces are drawn simpler than they are,** above 20,000 triangles: usually 3 to 5 m off, 62 to 76 m at worst, and slightly smaller at the edge. The basement is exact.
+- **"Depths are from sea level" is a rule in the profile** (`surface_depths_from`), so those depths are marked as inferred. A steward should confirm it.
+- **A datum alone doesn't place a grid.** A file without a named grid needs a rule that gives one, and there is no such rule yet.
+- **Left out:** basin outlines and treaty boundaries (no stated system), values stored at the surfaces' points, and the gravity model's range as a band.
+- **Untested:** whether Copilot passes a surface of up to 0.6 MB to the map.
+
+## Steps 1 to 3: what to know
 
 - **Search doesn't know what is deep.** It ranks by wording, so that first place is partly luck. The tool tells the agent to find the passage that names the lines, then search each line. That route finds the right sections; no live agent has tried it.
 - **Few sections can be hung.** Of 54 found, 7 are placed on a line and 3 hang underground: 302-10 (to within 0.6 km), 302-03 (3.7 km) and 302-05 (3.4 km). Most of the rest are in two-way time, which needs an approved conversion. 302-20 in Record 2011/42 isn't placed, because its shot numbers were misread.
@@ -121,7 +139,7 @@ Built once in the scene, then drawn by each engine. Leaflet and Mapbox draw the 
 
 **Before this runs in Azure**
 
-- **Looking at figures runs in the background** (built 2027-01-01, not deployed). See below.
+- **Looking at figures runs in the background** (deployed 2027-01-01, not yet run on a file in Azure). See below.
 - **Files over about 50 MB.** PDFs are now sent as they are instead of as text in JSON, and the 110 MB report went through from Node. That still took 500 MB of memory, about what the function app has (512 MB), so it needs a larger instance or sending in parts. Copilot imports stop at 50 MB; the store doesn't.
 - Whether Copilot passes pictures of 1 MB and more to the map is untested.
 
@@ -150,3 +168,4 @@ Built once in the scene, then drawn by each engine. Leaflet and Mapbox draw the 
 - No New Zealand data has been found with a confirmed licence.
 - A geoscientist should check the questions and which answers count as right.
 - Nobody has opened the seismic line files.
+- 58 questions with expected answers were written by an AI from the five reports alone, without seeing this code. They stay in `local/` until a geoscientist has reviewed them.

@@ -1,10 +1,12 @@
 # Plan: the future state — sessions, projects, schedules, reports (2026-12-07)
 
-> **Background.** The current plan is [plan-path.md](plan-path.md). This file holds the research and options behind it.
+> **Background.** The current strategy is [strategy.md](strategy.md). This file holds the research and options behind it, as of 2026-12-07.
+>
+> **Since then:** findings and reports are built, with our own code and not Code Interpreter. Copilot's questions are no longer stored in Foundry (2026-12-30), so the session design below, which relies on stored conversations, needs changing. The rest isn't built.
 
 Where the solution is heading: a geophysicist picks the Explore agent and stays on one topic for a session. They set up a project, change a formula, ask to be flagged when a signal crosses a line, and at the end ask for a report of what was found.
 
-This checks that the architecture can get there without a rewrite. Foundry stays the orchestrator ([plan-data-in-tenant.md](plan-data-in-tenant.md)). Nothing here is built.
+This checks that the architecture can get there without a rewrite. Foundry stays the orchestrator ([plan-data-in-tenant.md](plan-data-in-tenant.md)). Nothing here was built at the time.
 
 Sources are Microsoft's own pages, read on 2026-12-07. "Not documented" means the pages don't say.
 

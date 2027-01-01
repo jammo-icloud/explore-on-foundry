@@ -3,7 +3,9 @@
 # build's endpoint (profile "copilot": ask_advisor, show_map, import_documents, list_documents),
 # signed in with Entra SSO. Run after ./scripts/up.sh. Safe to re-run.
 #
-#   ./scripts/copilot-up.sh            build the app package (.deploy/copilot/explore-copilot.zip)
+#   ./scripts/copilot-up.sh            build two app packages in .deploy/copilot/:
+#                                        explore-sideload.zip  to install for yourself (this is the one that works today)
+#                                        explore-copilot.zip   for the organization's catalog, once Microsoft's bug is fixed
 #
 # One step is in the Teams Developer Portal, once per build, because Copilot's SSO registration
 # has no API here: the script prints it and stops until the two values it gives are saved.
@@ -20,7 +22,7 @@ COPILOT_ENV="$STATE_DIR/copilot.env"
 # The registration the last run used, and the address it was made for (COPILOT_BASE_URL).
 SAVED_REF=""
 if [[ -f "$COPILOT_ENV" ]]; then SAVED_REF=$(sed -n 's/^COPILOT_SSO_REFERENCE_ID=//p' "$COPILOT_ENV"); fi
-load_settings "$COPILOT_ENV" 'TEAMS_APP_ID|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|COPILOT_BASE_URL'
+load_settings "$COPILOT_ENV" 'TEAMS_APP_ID|SIDELOAD_APP_ID|DEVELOPER_NAME|DEVELOPER_URL|COPILOT_SSO_REFERENCE_ID|COPILOT_APP_ID_URI|COPILOT_BASE_URL'
 use_subscription
 need zip "zip builds the app package (it comes with macOS and most Linux; on Windows use WSL)"
 # Copilot is its own licence, or part of a suite (Microsoft 365 E7), so look for its service plan.
@@ -30,6 +32,7 @@ MCP=$(output mcpEndpoint)
 
 # The app package's own id, made once per build and kept.
 : "${TEAMS_APP_ID:=$(python3 -I -c 'import uuid; print(uuid.uuid4())')}"
+: "${SIDELOAD_APP_ID:=$(python3 -I -c 'import uuid; print(uuid.uuid4())')}" # its own, so both can be installed
 : "${DEVELOPER_NAME:=Explore on Foundry}"
 if [[ -z "${DEVELOPER_URL:-}" ]]; then
   DEVELOPER_URL=$(git -C "$PROJECT_DIR" remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$##')
@@ -37,7 +40,7 @@ if [[ -z "${DEVELOPER_URL:-}" ]]; then
 fi
 save_copilot() {
   (umask 077; {
-    printf 'TEAMS_APP_ID=%s\nDEVELOPER_NAME="%s"\nDEVELOPER_URL=%s\n' "$TEAMS_APP_ID" "$DEVELOPER_NAME" "$DEVELOPER_URL"
+    printf 'TEAMS_APP_ID=%s\nSIDELOAD_APP_ID=%s\nDEVELOPER_NAME="%s"\nDEVELOPER_URL=%s\n' "$TEAMS_APP_ID" "$SIDELOAD_APP_ID" "$DEVELOPER_NAME" "$DEVELOPER_URL"
     [[ -n "${COPILOT_SSO_REFERENCE_ID:-}" ]] && printf 'COPILOT_SSO_REFERENCE_ID=%s\n' "$COPILOT_SSO_REFERENCE_ID"
     [[ -n "${COPILOT_APP_ID_URI:-}" ]] && printf 'COPILOT_APP_ID_URI=%s\n' "$COPILOT_APP_ID_URI"
     [[ -n "${COPILOT_BASE_URL:-}" ]] && printf 'COPILOT_BASE_URL=%s\n' "$COPILOT_BASE_URL"
@@ -52,7 +55,7 @@ if [[ -z "${COPILOT_SSO_REFERENCE_ID:-}" || -z "${COPILOT_APP_ID_URI:-}" ]]; the
   Once per build, in https://dev.teams.microsoft.com/tools : Microsoft Entra SSO client ID registration, New:
     Registration name:   Explore ($RG)
     Base URL:            $MCP
-    Restrict usage:      Any Teams app (or this app, $TEAMS_APP_ID)
+    Restrict usage:      Any Teams app (the two packages have different ids)
     Client ID:           $ENTRA_APP_ID
   Save it. The portal shows a registration ID and an Application ID URI. Then run:
     COPILOT_SSO_REFERENCE_ID=<registration id> COPILOT_APP_ID_URI=<application id uri> ./scripts/copilot-up.sh
@@ -70,7 +73,7 @@ if [[ "$COPILOT_SSO_REFERENCE_ID" == "$SAVED_REF" && "${COPILOT_BASE_URL:-}" != 
         COPILOT_BASE_URL=$MCP ./scripts/copilot-up.sh
     - If the portal won't let you change it, make a new one, put its two values in demo.env, and re-run this:
         Base URL:            $MCP
-        Restrict usage:      Any Teams app (or this app, $TEAMS_APP_ID)
+        Restrict usage:      Any Teams app (the two packages have different ids)
         Client ID:           $ENTRA_APP_ID
   Then remove the installed Explore (Teams: Apps > Manage your apps) before installing the new package.
 EOF
@@ -158,12 +161,31 @@ rm -f "$OUT/explore-copilot.zip"
 (cd "$STAGE" && zip -q -X -D -r "$OUT/explore-copilot.zip" manifest.json declarativeAgent.json ai-plugin.json mcp-tools.json color.png outline.png $(ls -d skills 2>/dev/null))
 ok "$OUT/explore-copilot.zip"
 
+# The same agent, finding its tools when it starts. Installed for one person, this is the one that works in Copilot.
+python3 -I - "$STAGE" "$SIDELOAD_APP_ID" <<'PY'
+import json, pathlib, sys
+dst, app_id = pathlib.Path(sys.argv[1]), sys.argv[2]
+def edit(name, change):
+    doc = json.loads((dst / name).read_text()); change(doc); (dst / name).write_text(json.dumps(doc, indent=2))
+def manifest(d):
+    d["id"] = app_id; d["name"] = {"short": "Explore sideload", "full": "Explore: personal sideload"}
+    d["copilotAgents"]["declarativeAgents"][0]["id"] = "exploreSideloadAgent"
+def plugin(d):
+    d["functions"] = []; d["runtimes"][0]["run_for_functions"] = ["*"]; del d["runtimes"][0]["spec"]["mcp_tool_description"]
+edit("manifest.json", manifest); edit("ai-plugin.json", plugin)
+edit("declarativeAgent.json", lambda d: d.update(name="Explore sideload"))
+(dst / "mcp-tools.json").unlink()
+PY
+rm -f "$OUT/explore-sideload.zip"
+(cd "$STAGE" && zip -q -X -D -r "$OUT/explore-sideload.zip" manifest.json declarativeAgent.json ai-plugin.json color.png outline.png $(ls -d skills 2>/dev/null))
+ok "$OUT/explore-sideload.zip"
+
 step "Next: upload it"
 cat <<EOF
   Teams: Apps > Manage your apps > Upload an app > Upload a custom app, and choose
-    $OUT/explore-copilot.zip
+    $OUT/explore-sideload.zip
   (or Microsoft 365 Agents Toolkit: Provision, with this folder's package). Then open
-  https://m365.cloud.microsoft/chat and pick Explore in the agents list.
+  https://m365.cloud.microsoft/chat and pick "Explore sideload" in the agents list.
 
   If the map doesn't draw, look at the CSP Copilot really applies: type "-developer on" in the chat, then open the browser's developer tools on the widget.
 EOF

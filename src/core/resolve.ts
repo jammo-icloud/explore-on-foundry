@@ -45,6 +45,7 @@ export class Resolver {
     const sys = this.system(entity, across.doc_id);
     if (!sys) return gap('its coordinate system is not stated, and none is approved for its collection');
     const w = grid ? fromGrid(x, y, sys.crs) : toWgs84(x, y, sys.crs);
+    if (!w && grid && toWgs84(0, 0, sys.crs)) return gap(`its coordinates are metres on a grid that the file doesn't name; ${sys.crs} alone doesn't say which`);
     if (!w) return gap(grid && /UTM/i.test(sys.crs) && !gridOf(sys.crs) ? `its grid is given as ${sys.crs}, which doesn't say its datum` : `its coordinates are in ${sys.crs}, which we can't convert yet`);
     return { ok: { p: w.point, accuracy_m: w.accuracy_m, sys } };
   }
@@ -124,7 +125,12 @@ export class Resolver {
   }
 
   vertical(e: Evidence): Outcome<Vertical> {
-    const f = e.figure?.section;
+    const f = e.figure?.section, s = e.surface;
+    if (s) {
+      if (s.axis === 'two-way time') return { ok: { top: s.top, bottom: s.bottom, unit: 's', reference: 'TWT', measured_from: null, status: 'stated' } };
+      const from = this.rules.profile.surface_depths_from;
+      return from ? { ok: { top: s.top, bottom: s.bottom, unit: 'm', reference: 'TVDSS', measured_from: { elevation: 0, unit: 'm', datum: from }, status: 'inferred' } } : gap('the file doesn\'t say what its depths are measured from');
+    }
     if (f) {
       const { top, bottom } = f;
       if (f.axis === 'two-way time') return { ok: { top, bottom, unit: 's', reference: 'TWT', measured_from: null, status: 'stated' } };
@@ -177,7 +183,7 @@ export class Resolver {
     if (!doc.access.country || (doc.access.scope === 'private' && !doc.access.owner)) return null; // Governed
     const r: Resolved = {
       id: e.id, doc_id: e.doc_id, source_name: doc.source_name, type: e.type, section: e.section, text: e.text, locator: e.locator, entities: e.entities, access: doc.access,
-      interfaces: ['Citable', 'Governed'], gaps: [], spatial: null, vertical: null, temporal: null, measured: null, figure: e.figure ?? null,
+      interfaces: ['Citable', 'Governed'], gaps: [], spatial: null, vertical: null, temporal: null, measured: null, figure: e.figure ?? null, ...(e.surface ? { surface: e.surface } : {}),
     };
     const can = this.supports(e.type);
     const put = <T>(name: InterfaceName, o: Outcome<T>): T | null => { if ('ok' in o) { r.interfaces.push(name); return o.ok; } r.gaps.push({ interface: name, reason: o.gap }); return null; };

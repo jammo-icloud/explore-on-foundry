@@ -4,7 +4,9 @@
  */
 import { canSee, inStore } from './access';
 import { entityId } from './component';
+import { fromGrid, round } from './geo';
 import { Refused, docId, ingest, type Core } from './ingest';
+import { simplify, type Mesh } from './mesh';
 import { Rulebook, type Rule } from './profile';
 import { allowSharing, noteShared, removeShared } from './removal';
 import { Resolver } from './resolve';
@@ -55,9 +57,24 @@ export class Library {
     return this.resolve(parts.flatMap((p) => p?.evidence.filter((e) => e.figure?.kind === 'seismic_section') ?? []));
   }
 
+  /** Every surface and fault from a 3D model, with its place and depth, or why it has none. */
+  async surfaces(): Promise<Resolved[]> {
+    const docs = (await this.list()).filter((d) => this.core.components.find((c) => c.kind === d.kind)?.mesh), parts = await Promise.all(docs.map((d) => this.core.store.getParts(d.doc_id)));
+    return this.resolve(parts.flatMap((p) => p?.evidence.filter((e) => e.surface) ?? []));
+  }
+  /** One of them as a map draws it: longitude, latitude (WGS 84) and metres below sea level. Null when its place or depth isn't established. */
+  async mesh(id: string): Promise<Mesh | null> {
+    const d = await this.get(id), make = d && this.core.components.find((c) => c.kind === d.kind)?.mesh; if (!d || !make) return null;
+    const [r] = (await this.evidence(id)).filter((e) => e.surface), reading = await this.core.store.getReading(id, d.reader);
+    if (!reading || !r?.spatial || r.vertical?.reference !== 'TVDSS') return null;
+    const m = simplify(make(reading)), points: number[] = [];
+    for (let k = 0; k < m.points.length; k += 3) { const at = fromGrid(m.points[k], m.points[k + 1], r.spatial.crs); if (!at) return null; points.push(round(at.point[0], 5), round(at.point[1], 5), Math.round(m.points[k + 2])); }
+    return { points, triangles: m.triangles };
+  }
+
   /** Wells, lines and areas that may go on a map, and those that may not, each with its reason. */
   async places(): Promise<{ placed: Placed[]; unplaced: Array<{ entity: string; name: string; reason: string }> }> {
-    const docs = await this.list();
+    const docs = (await this.list()).filter((d) => !this.core.components.find((c) => c.kind === d.kind)?.mesh); // surfaces() has those
     const claims = (await Promise.all(docs.map((d) => this.core.store.getParts(d.doc_id)))).flatMap((p): Claim[] => p?.claims ?? []);
     const r = new Resolver(await this.rulebook(), new Map(docs.map((d) => [d.doc_id, d])), claims, this.supports);
     const names = new Map(docs.flatMap((d) => d.entities.map((e) => [entityId(e), e.name] as const)));

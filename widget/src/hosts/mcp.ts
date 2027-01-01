@@ -20,6 +20,11 @@ export function mcpHost(page: Page) {
       const r: any = await app.callServerTool({ name: 'map_picture', arguments: { doc_id: p.doc_id, figure: p.figure } }), img = r?.content?.find((c: any) => c.type === 'image');
       if (r?.isError || !img) throw new Error(r?.content?.[0]?.text ?? 'no picture');
       return createImageBitmap(new Blob([Uint8Array.from(atob(img.data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+    },
+    async (doc_id) => {
+      const r: any = await app.callServerTool({ name: 'map_mesh', arguments: { doc_id } }), m = r?.structuredContent;
+      if (r?.isError || m?.kind !== 'explore.mesh') throw new Error(r?.content?.[0]?.text ?? 'no surface');
+      return m;
     });
   app.ontoolinput = (p: any) => { given = p?.arguments ?? null; };
   app.ontoolresult = async (r: any) => {

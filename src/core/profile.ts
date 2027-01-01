@@ -22,10 +22,12 @@ export const ProfileSchema = z.object({
   curves: z.record(z.string(), z.object({ label: z.string(), nature: z.enum(['measured', 'derived', 'interpreted', 'predicted']), aliases: z.array(z.string()) })),
   /** Document types, and the facts to pull from each: group 1 of the pattern is the value. */
   /**
-   * How things other than a file's own well are named: survey lines, drill holes, areas. Each spelling of one
+   * How things other than a file's own well are named: survey lines, drill holes, areas, and the surfaces and faults in a 3D model (by the name in the file). Each spelling of one
    * thing gets one name: `$1` is the pattern's first group, padded with zeros to `pad` digits.
    */
   entities: z.array(z.object({ type: z.string(), pattern: Regex, name: z.string(), pad: z.number().int().optional() })).default([]),
+  /** What depths in 3D model files are measured from, since those files don't say. A steward's decision, so it is marked as inferred. */
+  surface_depths_from: z.enum(['sea level']).nullable().default(null),
   documents: z.array(z.object({
     type: z.string(), match: Regex,
     /** Places the well's name is printed. Two must agree (the file name counts as one), since a page can be misread. */

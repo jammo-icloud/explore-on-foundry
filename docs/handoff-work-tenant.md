@@ -1,5 +1,7 @@
 # Handoff: the first build in a Microsoft 365 tenant
 
+> **History.** That build was done in December 2026. To set one up now, follow [setup-microsoft-365.md](setup-microsoft-365.md).
+
 For the session that does the first deploy on the work laptop. Read this first, then
 [setup-microsoft-365.md](setup-microsoft-365.md), which has the steps.
 
@@ -44,7 +46,7 @@ For the session that does the first deploy on the work laptop. Read this first, 
    - the first run prints the Teams Developer Portal step;
    - put the registration ID and Application ID URI into `demo.env`;
    - run it again;
-   - upload `.deploy/copilot/explore-copilot.zip` in Teams.
+   - upload `.deploy/copilot/explore-sideload.zip` in Teams.
 7. **Try it in Copilot:**
    - a research question;
    - "show me a map of wells near the latest earthquake";

@@ -31,9 +31,10 @@ export const WIDGET_META = { ui: { prefersBorder: true, csp: { connectDomains: e
 
 const mapArgs = {
   title: z.string().describe('Map title, a few words.').optional(),
-  subsurface: z.boolean().describe('True for what the company\'s subsurface files place (wells, survey lines, areas) instead of the disposal wells. Of the other arguments, only title, names and sections then count.').optional(),
+  subsurface: z.boolean().describe('True for what the company\'s subsurface files place (wells, survey lines, areas) instead of the disposal wells. Of the other arguments, only title, names, sections and surfaces then count.').optional(),
   names: z.string().describe('With subsurface: show only these wells, survey lines or areas, comma-separated, e.g. "GA-302-03, GA-302-10". Leave out to show all.').optional(),
   sections: z.string().describe('With subsurface: seismic sections from reports to show where they were shot, and hung underground when their depth is known. "all", or evidence_ids of figures from search_subsurface, comma-separated.').optional(),
+  surfaces: z.string().describe('With subsurface: surfaces and faults from a 3D model to draw underground. "all", or names or parts of names from search_subsurface, comma-separated, e.g. "seafloor, basement, faults". Ask for the few that matter: each hides part of what is below it.').optional(),
   latitude: z.number().describe('Centre latitude, decimal degrees.').optional(),
   longitude: z.number().describe('Centre longitude, decimal degrees (negative in the western hemisphere).').optional(),
   radius_km: z.number().describe('Radius in km, 1–100. Default 25.').optional(),
@@ -45,14 +46,17 @@ const mapArgs = {
 
 const list = (s?: string) => (s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 /** What the files place, cut down to what was asked for. A name or figure that isn't there is said, so nobody takes a gap for an answer. */
-async function below(env: ToolEnv, a: { names?: string; sections?: string }): Promise<Below> {
+async function below(env: ToolEnv, a: { names?: string; sections?: string; surfaces?: string }): Promise<Below> {
+  const wanted = list(a.surfaces), every = wanted.some((x) => x.toLowerCase() === 'all');
   const lib = libraryOf(env), p = await lib.places(), names = list(a.names), ids = list(a.sections), all = ids.some((x) => x.toLowerCase() === 'all');
   const want = new Set(names.map(nameKey)), is = (x: { name: string }) => !want.size || want.has(nameKey(x.name)), known = new Set([...p.placed, ...p.unplaced].map((x) => nameKey(x.name)));
   let sections = ids.length ? await lib.sections() : []; const found = new Set(sections.map((s) => s.id));
   sections = sections.filter((s) => (all ? !want.size || s.entities.some(is) : ids.includes(s.id)));
+  const layers = wanted.length ? await lib.surfaces() : [], called = (r: { section: string; id: string }, w: string) => r.id === w || (nameKey(w) !== '' && nameKey(r.section).includes(nameKey(w)));
+  const surfaces = every ? layers : layers.filter((r) => wanted.some((w) => called(r, w)));
   return {
-    placed: p.placed.filter(is), sections,
-    unplaced: [...p.unplaced.filter(is), ...names.filter((n) => !known.has(nameKey(n))).map((name) => ({ name, reason: 'no file the user can see names it' })), ...(all ? [] : ids.filter((x) => !found.has(x)).map((name) => ({ name, reason: 'it is not a seismic section the user can see' })))],
+    placed: p.placed.filter(is), sections, surfaces,
+    unplaced: [...p.unplaced.filter(is), ...names.filter((n) => !known.has(nameKey(n))).map((name) => ({ name, reason: 'no file the user can see names it' })), ...(all ? [] : ids.filter((x) => !found.has(x)).map((name) => ({ name, reason: 'it is not a seismic section the user can see' }))), ...(every ? [] : wanted.filter((w) => !layers.some((r) => called(r, w))).map((name) => ({ name, reason: 'no 3D model file the user can see has a surface of that name' })))],
   };
 }
 
@@ -87,7 +91,7 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
     description:
       'Show the user an interactive map of wells and earthquakes, with a time scrubber. Use it whenever an answer is about where or when: ' +
       'wells near a place, earthquakes around a well, how injection changed over time. Give a point and radius, or well ids, or a focus well. ' +
-      'For wells, survey lines and areas in the subsurface files (well logs and reports), set subsurface to true; add sections to show where seismic sections from reports run. ' +
+      'For wells, survey lines and areas in the subsurface files (well logs and reports), set subsurface to true; add sections to show where seismic sections from reports run, and surfaces for horizons and faults from a 3D model. ' +
       'Returns a short summary for you; the user sees the map. Read-only.',
     inputSchema: mapArgs,
     annotations: READ,
@@ -96,7 +100,7 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
     try {
       if (a.subsurface) {
         const { view, left } = subsurfaceMap(await below(env, a), a.title, null);
-        if (!view.bbox) return { content: [{ type: 'text', text: `No map: none of the ${left.length} ${a.names || a.sections ? 'places' : 'wells'} has an established location. ${left[0]?.reason ?? ''}` }], isError: true };
+        if (!view.bbox) return { content: [{ type: 'text', text: `No map: none of the ${left.length} ${a.names || a.sections || a.surfaces ? 'places' : 'wells'} has an established location. ${left[0]?.reason ?? ''}` }], isError: true };
         return { content: [{ type: 'text', text: summariseSubsurface(view, left) }], structuredContent: { kind: 'explore.map_ref', arguments: a, title: view.title, summary: view.summary } };
       }
       const view = await buildMapView(a, await actionStore().list(), { maps: null });
@@ -154,6 +158,23 @@ export function registerMap(server: McpServer, env: ToolEnv): void {
       return { content: [{ type: 'image', mimeType: 'image/png', data: png.toString('base64') }] };
     } catch (err) {
       return failed('map_picture', err);
+    }
+  });
+
+  // map_mesh: a surface's points and triangles, which the widget draws underground. By itself, for the same reason.
+  server.registerTool('map_mesh', {
+    title: 'Map surface (for the widget)',
+    description: 'For the map widget only: one surface from a 3D model file the user can see, as longitude, latitude and metres below sea level. Read-only.',
+    inputSchema: { doc_id: z.string() },
+    annotations: READ,
+    _meta: { ui: { resourceUri: MAP_WIDGET_URI, visibility: ['app'] } },
+  }, async (a) => {
+    try {
+      const mesh = await libraryOf(env).mesh(a.doc_id);
+      if (!mesh) throw new InputError('no such surface');
+      return { content: [{ type: 'text', text: `${mesh.triangles.length / 3} triangles` }], structuredContent: { kind: 'explore.mesh', ...mesh } };
+    } catch (err) {
+      return failed('map_mesh', err);
     }
   });
 }

@@ -895,3 +895,23 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Checked with made-up services:** a stop, a service that is down, a figure that always fails, deleting and sharing midway, and a change of who may see the file midway. 137 tests pass, none skipped.
 - **Deployed 2027-01-01** to both apps, with a new version of the explore-advisor agent. All 34 live checks pass, and the hourly check is registered.
 - **Not done:** no report has been imported since, so the job itself hasn't run in Azure, and its wording hasn't been seen in Copilot. The live install still uses the Otway profile, which doesn't know the Capel survey lines.
+
+### Surfaces and faults underground (2027-01-01)
+
+- **Asked for by the user:** step 4 of [plan-capel-faust.md](plan-capel-faust.md). Results and limits are there.
+- **A new component reads GOCAD surfaces.** Privacy, citations and placement work as for every other file. Travel time is never drawn as depth.
+- **Checked:** 143 tests pass, none skipped. `/check.html` passes in Cesium, Leaflet and Mapbox (real token).
+- **Not done:** not deployed, and not seen in Copilot.
+
+### The strategy, written down for reviewers (2027-01-01)
+
+- **Asked for by the user:** other people should be able to install and test Explore, and the thinking and the plan should be written down so the design can be criticised. This comes before work goes past step 6 of [plan-capel-faust.md](plan-capel-faust.md).
+- **Written:** [strategy.md](strategy.md), for a critical reader: the thesis, the principles, how an answer is made, what each piece was chosen over, the weak points, and 12 questions to attack. The README now has a testing path for two readers, someone joining an install and someone building one. The details are in [sideloading.md](sideloading.md).
+- **Proposed, not decided:** judging an answer in three parts, evidence, derived values and interpretation.
+- **Found while writing:**
+  - `copilot-up.sh` built only the package for the catalog, where tools don't load. It now also builds `explore-sideload.zip`, the kind that works. It matches the installed copy except for today's wording.
+  - Any account that can sign in to the tenant can use the tools, because no app assignment is asked for.
+  - Foundry was chosen partly for its stored conversations, which are now off for Copilot's questions. What holds a session needs deciding again.
+- **Corrected:** sentences in five plans that described an earlier state. `architecture.svg` still shows the build before Copilot.
+- **Not done:** nobody has followed the new steps, and no reviewer has read the strategy.
+- **First baseline, 58 questions, run twice: about 34% each time.** The table and its limits are in [strategy.md](strategy.md). The causes are one search per question, arithmetic done by the model, Texas instructions, and false premises left uncorrected. The questions, answers and scores stay in `local/`.

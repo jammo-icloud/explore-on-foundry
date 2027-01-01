@@ -38,7 +38,7 @@ export function under(m: Mark, zoom: number): GeoJSON.Feature[] {
   return out;
 }
 
-const byTone = <T extends string | number>(of: Record<Tone, T>): ExpressionSpecification => ['match', ['get', 'tone'], 'well', of.well, 'quake', of.quake, 'survey', of.survey, of.idle];
+const byTone = <T extends string | number>(of: Record<Tone, T>): ExpressionSpecification => ['match', ['get', 'tone'], ...Object.entries(of).flat(), of.idle] as unknown as ExpressionSpecification;
 const byFocus = <T extends string | number>(yes: T, no: T): ExpressionSpecification => ['case', ['get', 'focus'], yes, no];
 
 export function layers(t: Theme): LayerSpecification[] {

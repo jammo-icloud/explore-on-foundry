@@ -28,7 +28,7 @@ const INSTRUCTIONS =
 // (import, share, and the data steward's work); actions on wells stay with the Foundry operator agent.
 export const PROFILES: Record<string, readonly string[]> = {
   copilot: [
-    'ask_advisor', 'show_map', 'map_data', 'map_picture', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
+    'ask_advisor', 'show_map', 'map_data', 'map_picture', 'map_mesh', 'import_documents', 'list_documents', 'share_document', 'delete_document', 'remove_shared_document',
     'review_data', 'approve_rule', 'undo_rule', 'load_status', 'load_store',
     'save_findings', 'list_findings', 'delete_findings', 'create_report',
   ],

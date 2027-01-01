@@ -17,8 +17,89 @@
       "type": "well",
       "pattern": "\\bDSDP(?:\\s*(?:hole|site|well)s?)?[-_ ]*208\\b",
       "name": "DSDP 208"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon1_Seafloor_Surface_gm$",
+      "name": "Seafloor"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon1_Seafloor_Surface$",
+      "name": "Seafloor, regional version"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon2_Eocene-Oligocene_Surface_gm$",
+      "name": "Eocene-Oligocene horizon"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon2_Eocene-Oligocene_Surface$",
+      "name": "Eocene-Oligocene horizon, regional version"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon3_Paleocene-Eocene_Surface_gm$",
+      "name": "Paleocene-Eocene horizon"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon3_Paleocene-Eocene_Surface$",
+      "name": "Paleocene-Eocene horizon, regional version"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon4_Top_Lower_Sag_Surface_gm$",
+      "name": "Top lower sag"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon4_Top_Lower_Sag_Surface$",
+      "name": "Top lower sag, regional version"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon5_Top_Synrift_2_Surface_gm$",
+      "name": "Top syn-rift 2"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon5_Top_Synrift_2_Surface$",
+      "name": "Top syn-rift 2, regional version"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon6_Top_Synrift_1_Surface_gm$",
+      "name": "Top syn-rift 1"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon6_Top_Synrift_1_Surface$",
+      "name": "Top syn-rift 1, regional version"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon7_Top_Pre-rift_Surface_gm$",
+      "name": "Top pre-rift (seismic basement)"
+    },
+    {
+      "type": "surface",
+      "pattern": "Horizon7_Top_Pre-rift_Surface$",
+      "name": "Top pre-rift (seismic basement), regional version"
+    },
+    {
+      "type": "fault",
+      "pattern": "Fault_Surfaces_gm$",
+      "name": "Faults"
+    },
+    {
+      "type": "fault",
+      "pattern": "Fault_Surfaces$",
+      "name": "Faults, regional version"
     }
   ],
+  "surface_depths_from": "sea level",
   "documents": [
     {
       "type": "survey and interpretation report",
