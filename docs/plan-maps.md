@@ -12,6 +12,9 @@ MapView (server) → scene → frame → renderer → screen
 |---|---|---|
 | **Scene** | `src/map/scene.ts` | What things there are and where. Every place is WGS 84, with height, accuracy and the system it came from |
 | **Style** | `src/map/style.ts` | What a mark means: colour, size, emphasis. The icon set |
+| **Look** | `src/map/look.ts` | A map style: reading and checking one, putting several together, and the sums for gradients and sizes |
+| **Legend** | `src/map/legend.ts` | The legend's rows and scales, and what the chat is told about the look |
+| **Stamp** | `src/map/stamp.ts` | Drawing a styled icon or a dashed ring, so it is the same in every engine |
 | **Timeline** | `src/map/timeline.ts` | The window: scrubbing, resizing, playing |
 | **Frame** | `src/map/frame.ts` | Exactly which marks to draw now, and what a popup says |
 | **Block** | `src/map/block.ts` | The piece of ground under a 3D map: its area, depth, grid and depth lines |
@@ -19,7 +22,7 @@ MapView (server) → scene → frame → renderer → screen
 | **Host** | `widget/src/hosts/` | Where the data comes from: a chat today, a report file next |
 | **Renderer** | `widget/src/renderers/<engine>/` | Drawing marks, and saying where they are on screen. Nothing else |
 
-The first five are pure, so reports on the server use them too.
+All but the last three are pure, so reports on the server use them too.
 
 ## What may differ between engines
 
@@ -53,6 +56,26 @@ An engine that draws depth (`deep: true`) shows where the ground is, so wells an
 - **A click on a surface gives its depth there,** and that of the others shown at the same spot.
 - **Depth is exaggerated for wide areas.** The scene works out how much, the map says it, and a button shows true depth.
 - **The block says which way to look first,** so that no section is seen edge on.
+
+## Map styles
+
+A map style says how a map looks: a small JSON file, such as [seismic-review.json](../profiles/map-styles/seismic-review.json). Every field is optional. With no style, the marks are the ones we always drew (`test/map-look.test.ts` compares them with a copy made before styles existed). The fields, icons and defaults are in [the Copilot skill's reference](../copilot/appPackage/skills/map-style/references/style-file.md).
+
+- **Layers, field by field:** built in, then the company's (`map_style` in its profile), then a saved or ready-made style, then what was asked for now. `null` puts a field back to the built-in look.
+- **In `show_map`:** `style` is a name and `style_changes` is JSON text in the same form as the file. A wrong value is refused, with the allowed ones. It never falls back quietly.
+- **Saved styles** are private to the person, in the table `mapstyles`, at most 50 each. `list_map_styles` with a name gives the file, and `save_map_style` takes one back, so that is export and import. A map already shown keeps its look if the saved style is changed or deleted.
+- **The legend is made from the style in force,** with a scale for each gradient or size. Each kind on the map is a button that shows or hides it. With the legend off, a small button still opens it.
+- **Doubt always shows.** A depth that was probably set, or a value nobody knows, is a dashed ring, and a style can't turn that off. The tool's reply says what the look hides or makes hard to tell: size that no longer means magnitude, layers hidden, colors too close.
+- **Icons** are 22 paths copied from Lucide ([notices](../THIRD-PARTY-NOTICES.md)) and a few of ours. To add one, put its path in `src/map/icons.ts`.
+
+**Why not the W3C design tokens format?** It names fixed values, such as one color. It has no way to say "color follows magnitude, from 2 to 5", which is most of what a map style is. That would all sit in its `$extensions`, where other tools ignore it, and the file would be longer. If a company has brand colors as tokens, copy the hex values in.
+
+**Not done:**
+
+- **Satellite tiles have not been tried with a real Azure Maps account,** only with stand-in tiles. Nor has the credit line they need, which comes from Azure Maps.
+- **Mapbox** uses its own backgrounds, so it has no satellite. The reply says so.
+- **Gradients by date** count back from the map's last day. There are no fixed dates.
+- **Not in a style:** the engine, other tile servers, uploaded icons, drawing, how reports look, and how solid a section's picture is.
 
 ## Positions
 

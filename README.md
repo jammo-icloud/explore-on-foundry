@@ -287,7 +287,8 @@ With Claude Code, the skill `explore-test` walks a tester through it. To install
 | `search_earthquakes`, `get_earthquake` | USGS catalog search for the Permian Basin (M1.5 and up, two years), by point and radius or by box; one event by id. From a saved copy, fetched at most once every 25 hours |
 | `get_well`, `wells_near` (around an earthquake's id, or a point) | Mesquite Basin Operating's disposal wells (a fictional operator at 300 real RRC locations, `src/lib/wells.ts`) |
 | `reduce_injection_rate`, `increase_injection_rate`, `shut_in_well` | Actions that change a well, recorded in Table storage (`node scripts/wells.mjs log`, with `PRIVATE_STORAGE=false`) |
-| `show_map` (+ app-only `map_data`, `map_picture`, `map_mesh`) | The interactive map: wells and earthquakes with a time scrubber, or survey lines, seismic sections from reports, and surfaces and faults from a 3D model |
+| `show_map` (+ app-only `map_data`, `map_picture`, `map_mesh`) | The interactive map: wells and earthquakes with a time scrubber, or survey lines, seismic sections from reports, and surfaces and faults from a 3D model. Its look can be changed in plain words: colors, gradients, sizes, icons, layers, background, legend ([map styles](docs/plan-maps.md#map-styles)) |
+| `save_map_style`, `list_map_styles`, `delete_map_style` | The user's own map styles, kept by name; each can be given to someone else as a JSON file |
 | `list_documents`, `search_documents`, `get_document` | Imported documents: hybrid search with file, page and box citations; facts and their checks |
 | `search_subsurface`, `subsurface_wells` | Well logs and reports, each item with its place, depth, time and meaning, or why it has none |
 | `remove_shared_document` | Takes a shared file out of the store for everyone, with a reason that's logged; for a data steward or the person who shared it |
