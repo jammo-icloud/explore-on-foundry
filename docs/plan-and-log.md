@@ -893,4 +893,5 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **Found and fixed:** the live import did not keep figure pictures, though the entry above and the last commit's message suggest it did. The importer read the file itself and dropped the id the pictures are fetched with. A test now goes through the importer.
 - **Checked with the real services,** from a Mac, on Record 2011/42: searchable after 14 seconds, finished after 169, in four turns, with 15,661 tokens for 11 figures. The sections landed where they did when done by hand (302-10 to within 0.6 km, 302-03 3.7, 302-05 3.4; 302-20 not placed).
 - **Checked with made-up services:** a stop, a service that is down, a figure that always fails, deleting and sharing midway, and a change of who may see the file midway. 137 tests pass, none skipped.
-- **Not done:** not deployed, so the queue trigger, the hourly check and the wording in Copilot haven't been seen live.
+- **Deployed 2027-01-01** to both apps, with a new version of the explore-advisor agent. All 34 live checks pass, and the hourly check is registered.
+- **Not done:** no report has been imported since, so the job itself hasn't run in Azure, and its wording hasn't been seen in Copilot. The live install still uses the Otway profile, which doesn't know the Capel survey lines.
