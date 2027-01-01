@@ -3,6 +3,7 @@
  * at a time. A stop or a restart costs the step it was on. One of these runs at a time (lib/looking.ts sees to that).
  */
 import type { Component } from './component';
+import { coreFiles } from './erase';
 import { componentFor, publishAgain, type Core } from './ingest';
 import type { DocRecord } from './types';
 
@@ -39,7 +40,7 @@ async function oneFile(core: Core, { doc_id: id, reader: was, source_name }: Doc
     if (run.stop()) return true;
     // Counted before the step, so that one which stops the whole process is given up too.
     const d = await core.store.changeDoc(id, oneMore);
-    if (!d) return erase(core, id);
+    if (!d) return wipe(core, id);
     let value: unknown;
     if (d.later && d.later.tries > TRIES) value = { failed: `it did not work in ${TRIES} tries` };
     else try { value = await later.step(name, { reading, learned, picture: (n) => core.store.getPicture(id, n), original: () => core.store.getOriginal(id) }); }
@@ -47,7 +48,7 @@ async function oneFile(core: Core, { doc_id: id, reader: was, source_name }: Doc
     await core.store.putLearned(id, reader, name, value); learned[name] = value;
     const left = later.todo(reading, learned).length;
     // Deleted or shared while the step ran: what it just saved must not outlive the file.
-    if (!await core.store.changeDoc(id, (x) => (x.later ? { ...x, later: { ...x.later, tries: 0, left, of: left + Object.keys(learned).length } } : x))) return erase(core, id);
+    if (!await core.store.changeDoc(id, (x) => (x.later ? { ...x, later: { ...x.later, tries: 0, left, of: left + Object.keys(learned).length } } : x))) return wipe(core, id);
   }
 }
 const oneMore = (x: DocRecord): DocRecord => (x.later ? { ...x, later: { ...x.later, tries: x.later.tries + 1 } } : x);
@@ -60,15 +61,15 @@ const done = ({ later: _, ...x }: DocRecord): DocRecord => x;
  */
 async function readAgain(core: Core, component: Component<any>, id: string, run: Run): Promise<unknown | null> {
   const d = await core.store.changeDoc(id, oneMore), bytes = d && await core.store.getOriginal(id);
-  if (!d) { await erase(core, id); return null; }
+  if (!d) { await wipe(core, id); return null; }
   if (!bytes || (d.later && d.later.tries > TRIES)) {
     run.log(`${id}: given up: it could not be read again`);
     await core.store.changeDoc(id, (x) => ({ ...done(x), notes: [...x.notes, 'its figures have not been looked at: it could not be read again. Import it again'] })); return null;
   }
   const saved = await core.store.getReading(id, component.reader), reading = saved ?? await component.read(bytes);
   if (!saved) { await component.pictures?.(reading, (name, png) => core.store.putPicture(id, name, png)); await core.store.putReading(id, component.reader, reading); }
-  if (!await core.store.changeDoc(id, (x) => ({ ...x, reader: component.reader, ...(x.later ? { later: { ...x.later, tries: 0 } } : {}) }))) { await erase(core, id); return null; }
+  if (!await core.store.changeDoc(id, (x) => ({ ...x, reader: component.reader, ...(x.later ? { later: { ...x.later, tries: 0 } } : {}) }))) { await wipe(core, id); return null; }
   run.log(`${id}: read again with ${component.reader}`);
   return reading;
 }
-async function erase(core: Core, id: string): Promise<true> { await core.index.remove(id); await core.store.remove(id); return true; }
+async function wipe(core: Core, id: string): Promise<true> { await coreFiles(core).wipe(id); return true; }

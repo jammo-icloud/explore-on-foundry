@@ -29,5 +29,5 @@ app.storageQueue('ingestWorker', {
 app.timer('lookAgain', {
   schedule: '0 17 * * * *',
   extraOutputs: [queueOut],
-  handler: async (_t: unknown, c: InvocationContext) => queue(c, await wake(liveCore())),
+  handler: async (_t: unknown, c: InvocationContext) => queue(c, await wake(liveCore(), livePermits, (m) => c.log(m))),
 });

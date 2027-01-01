@@ -11,7 +11,8 @@
  */
 
 import { createHash } from 'node:crypto';
-import { docId as idFor } from '../core/ingest';
+import { erase, erasedMeanwhile, type Place } from '../core/erase';
+import { DELETED, docId as idFor, Refused } from '../core/ingest';
 import { inStore } from '../core/access';
 import type { Access } from '../core/types';
 import truthFile from '../../corpus/truth.json';
@@ -73,6 +74,7 @@ export async function importPermit(permits: PermitStore, f: { name: string; byte
   };
   await permits.save(record);
   await permits.file(name, docId, pdf);
+  if (await erasedMeanwhile(permitFiles(permits), docId, passages.map((p) => p.id))) throw new Refused(DELETED);
   log(`${name}: imported as ${docId}`);
   return record;
 }
@@ -128,12 +130,20 @@ export async function describeFigures(permits: PermitStore, docId: string, opts:
   await permits.index(passages, record.access ?? inStore());
   // Deleted or shared while this ran: what was just saved must not outlive the file.
   if (!await permits.change(docId, (r) => ({ ...r, figures: figs.length, tops: documentTops(figs, r) }))) {
-    await erasePermit(permits, docId, passages.map((p) => p.id));
+    await permitFiles(permits).wipe(docId, passages.map((p) => p.id));
     log(`${docId}: deleted meanwhile`); return { described, skipped, tokens };
   }
   log(`${docId}: ${described} figures described, ${skipped} skipped, ${passages.length} figure passages, ${tokens} tokens`);
   return { described, skipped, tokens };
 }
 
-/** Search first: if this fails part way, the record is still there to try again. */
-export async function erasePermit(permits: PermitStore, docId: string, justIndexed: string[] = []): Promise<void> { await permits.unindex(docId, justIndexed); await permits.remove(docId); }
+export const permitFiles = (permits: PermitStore): Place => ({
+  erasing: permits.erasing,
+  /** Search first: the reading and the figures say which passages there are. */
+  async wipe(id, also = []) {
+    const [reading, figs] = await Promise.all([permits.reading(id), permits.figures(id)]), d = { doc_id: id, well_id: null, form: 'unknown' as const, source_name: '' };
+    await permits.unindex(id, [...also, ...[...(reading ? toPassages(reading, d) : []), ...figurePassages(figs ?? [], d)].map((p) => p.id)]);
+    await permits.remove(id);
+  },
+});
+export const erasePermit = (permits: PermitStore, docId: string): Promise<void> => erase(permitFiles(permits), docId);

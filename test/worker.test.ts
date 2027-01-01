@@ -63,8 +63,8 @@ test('a message nobody understands is reported and does nothing; a file without 
 });
 
 test('once an hour, files left waiting get a wake-up, and only then', async () => {
-  const w = worker({ 'r.pdf': 'a report' }); assert.deepEqual(await wake(w.core), []); await w.send({ import: 'r.pdf', owner: 'ann' }); assert.deepEqual(await wake(w.core), [{ look: true }]);
-  await lookNow(w.core, { enter: async () => ({ lost: () => false, leave: async () => {} }) }, () => {}); assert.deepEqual(await wake(w.core), []);
+  const w = worker({ 'r.pdf': 'a report' }); assert.deepEqual(await wake(w.core, w.permits, () => {}), []); await w.send({ import: 'r.pdf', owner: 'ann' }); assert.deepEqual(await wake(w.core, w.permits, () => {}), [{ look: true }]);
+  await lookNow(w.core, { enter: async () => ({ lost: () => false, leave: async () => {} }) }, () => {}); assert.deepEqual(await wake(w.core, w.permits, () => {}), []);
 });
 
 test('the lock is lost when it can\'t be renewed, and kept while it can', async (t) => {

@@ -25,7 +25,7 @@ export async function allowRemoval(core: Core, who: Principal, id: string): Prom
   if ((await core.store.marked('shared', id))?.by === who.id) return 'person who shared it';
   throw new Refused('only a data steward, or the person who shared it, can remove a shared file');
 }
-/** Then the removal itself. The mark goes first, so a load running now can't put the file back. */
+/** Then the removal itself. The mark goes first, so the next load leaves the file out; one running now is dealt with in erase.ts. */
 export async function removeShared(core: Core, who: Principal, file: { doc_id: string; source_name: string }, reason: string, erase: () => Promise<void>): Promise<'data steward' | 'person who shared it'> {
   const as = await allowRemoval(core, who, file.doc_id);
   if (as === 'data steward') await core.store.mark('removed', file.doc_id, { by: who.id, at: now() });
