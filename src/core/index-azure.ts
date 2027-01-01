@@ -38,7 +38,8 @@ export class AzureIndex implements SearchIndex {
       '@search.action': 'upload', id: e.id, doc_id: e.doc_id, type: e.type, entities: e.entities.map(entityId), scope: doc.access.scope, owner: doc.access.owner, groups: doc.access.groups, section: e.section, text: e.text, embedding: vectors[i],
     })));
   }
-  async remove(docId: string) {
+  async remove(docId: string, also: string[] = []) {
+    await this.send(also.map((id) => ({ '@search.action': 'delete', id })));
     for (;;) { const ids = await this.ids(docId); await this.send(ids.map((id) => ({ '@search.action': 'delete', id }))); if (ids.length < 1000) return; }
   }
   async search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string; docs?: string[] }) {

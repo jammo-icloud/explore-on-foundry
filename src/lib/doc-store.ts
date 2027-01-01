@@ -14,7 +14,8 @@
 import { BlobServiceClient, ContainerClient } from '@azure/storage-blob';
 import { TableClient } from '@azure/data-tables';
 import { DefaultAzureCredential } from '@azure/identity';
-import { changeRow } from '../core/store-azure';
+import { changeRow, markRows } from '../core/store-azure';
+import type { Erasing } from '../core/erase';
 import type { AnalyzeResult, DocumentRecord, Fact } from './documents';
 import type { FigureRecord } from './figures';
 
@@ -108,6 +109,12 @@ export async function listRecords(): Promise<DocumentRecord[]> {
   for await (const e of t.listEntities<{ json: string }>({ queryOptions: { filter: "PartitionKey eq 'doc'" } })) out.push(JSON.parse(e.json));
   return out.sort((a, b) => (a.well_id ?? '~').localeCompare(b.well_id ?? '~') || a.form.localeCompare(b.form));
 }
+
+/** Permits being erased (core/erase.ts), in their own partition of the same table. */
+export const erasing: Erasing = {
+  set: async (id, at) => markRows(await records()).set('erasing', id, { by: '', at }), get: async (id) => (await markRows(await records()).get('erasing', id))?.at ?? null,
+  clear: async (id) => markRows(await records()).clear('erasing', id), list: async () => markRows(await records()).list('erasing'),
+};
 
 /** Delete a record and everything made from its file. The record goes first. */
 export async function removeRecord(docId: string): Promise<void> {

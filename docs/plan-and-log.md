@@ -926,6 +926,7 @@ The first Copilot-ready tenant has a policy that turns off public network access
 - **The company profile is now a setting** (`COMPANY_PROFILE`), so an install for other data needs no code change.
 - **The agent** has no operator in its general instructions. A profile adds what its files cover, and extra subjects such as the disposal wells. It can search several wordings at once, read whole pages and calculate.
 - **Found and fixed:** search results were cut at 700 characters, though passages run to 1,400, so the agent saw about half of the longer ones.
-- **Checked:** 185 tests pass, none skipped. On 29 questions kept aside, the new agent scored 67%, the old one 37% and 38% ([strategy.md](strategy.md)).
+- **Checked:** 191 tests pass, none skipped. On 29 questions kept aside, the new agent scored 67%, the old one 37% and 38% ([strategy.md](strategy.md)).
 - **Tried and dropped:** telling the agent in every search result to look again (55% on the practice questions, against 61% without), and 'medium' reasoning (too slow).
+- **Deletions are finished.** A deletion leaves a mark for about an hour. An import that was running sees it and takes everything back out, and the hourly job erases marked files again, so one that failed halfway is completed. Passages are also deleted by their own ids, because a search may not list new ones yet. This covers permits and core files. Still open: when removing a shared file fails halfway and the hourly job finishes it, the company's log never says so; and a file removed just as a bulk load starts on it can still be loaded.
 - **Not done:** nothing here is deployed or seen in Copilot, and no starter set has been added in Azure.

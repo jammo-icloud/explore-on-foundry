@@ -10,8 +10,8 @@ import type { Claim, DocRecord, Evidence, Principal } from './types';
 export interface Parts { claims: Claim[]; evidence: Evidence[] }
 export interface Event { at: string; by: string; what: string; doc_id?: string; detail?: string }
 
-/** 'shared': who put a file in the store from a chat. 'removed': a steward took it out, and it stays out. */
-export type MarkKind = 'shared' | 'removed';
+/** 'shared': who put a file in the store from a chat. 'removed': a steward took it out, and it stays out. 'erasing': deleted in the last hour (erase.ts). */
+export type MarkKind = 'shared' | 'removed' | 'erasing';
 export interface Mark { by: string; at: string }
 
 export interface CoreStore {
@@ -44,11 +44,13 @@ export interface CoreStore {
   mark(kind: MarkKind, docId: string, m: Mark): Promise<void>;
   marked(kind: MarkKind, docId: string): Promise<Mark | null>;
   unmark(kind: MarkKind, docId: string): Promise<void>;
+  allMarked(kind: MarkKind): Promise<Array<{ id: string } & Mark>>;
 }
 
 export interface SearchIndex {
   put(doc: DocRecord, evidence: Evidence[]): Promise<void>;
-  remove(docId: string): Promise<void>;
+  /** Takes a file out. `also`: passages that may be too new for a search to list. */
+  remove(docId: string, also?: string[]): Promise<void>;
   /** Ids of the best matches this person may see. The access filter runs inside the search. */
   search(who: Principal | null, query: string, opts: { top: number; entity?: string; type?: string; docs?: string[] }): Promise<Array<{ id: string; doc_id: string }>>;
 }
@@ -84,6 +86,7 @@ export class MemoryStore implements CoreStore {
   async mark(kind: MarkKind, id: string, m: Mark) { this.marks.set(`${kind}/${id}`, copy(m)); }
   async marked(kind: MarkKind, id: string) { const m = this.marks.get(`${kind}/${id}`); return m ? copy(m) : null; }
   async unmark(kind: MarkKind, id: string) { this.marks.delete(`${kind}/${id}`); }
+  async allMarked(kind: MarkKind) { const at = `${kind}/`; return [...this.marks].filter(([k]) => k.startsWith(at)).map(([k, m]) => ({ id: k.slice(at.length), ...copy(m) })); }
 }
 
 /** Word overlap, good enough to test access and plumbing. Real ranking is AI Search's. */

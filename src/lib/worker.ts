@@ -12,11 +12,14 @@
  */
 import type { InvocationContext } from '@azure/functions';
 import { privateTo } from '../core/access';
+import { coreFiles, finishErasing } from '../core/erase';
 import { Refused, type Core, type Incoming } from '../core/ingest';
 import { fetchStarter, STARTER_SETS, type StarterPlace } from '../core/starters';
 import { waiting } from '../core/later';
 import type { Imported } from './importer';
 import type { Imports } from './imports';
+import { permitFiles } from './ingest';
+import type { PermitStore } from './permit-store';
 
 export const TRIES = 5; // what the queue allows unless host.json says otherwise
 type Log = (m: string) => void;
@@ -72,5 +75,8 @@ export async function work(jobs: Jobs, msg: unknown, c: Pick<InvocationContext, 
   return [];
 }
 
-/** A file put aside because a service was down has nothing left on the queue, so once an hour something looks for those. */
-export const wake = async (core: Core): Promise<object[]> => (waiting(await core.store.listDocs()).length ? [{ look: true }] : []);
+/** Once an hour: finish what was being deleted, then look for files put aside because a service was down, which have nothing left on the queue. */
+export async function wake(core: Core, permits: PermitStore, log: Log): Promise<object[]> {
+  for (const place of [coreFiles(core), permitFiles(permits)]) await finishErasing(place, log).catch((err) => log(`erasing: ${(err as Error).message}`));
+  return waiting(await core.store.listDocs()).length ? [{ look: true }] : [];
+}

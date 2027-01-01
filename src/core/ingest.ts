@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Component, Learned, Standardized } from './component';
+import { coreFiles, erasedMeanwhile, settle } from './erase';
 import type { Profile } from './profile';
 import type { CoreStore, SearchIndex } from './store';
 import type { Access, DocRecord } from './types';
@@ -14,6 +15,7 @@ export type Outcome = { doc: DocRecord; did: 'loaded' | 'already there' | 'acces
 
 /** Refused for a reason the person can act on. */
 export class Refused extends Error {}
+export const DELETED = 'it was deleted while it was being read, so nothing of it was kept';
 
 /**
  * A private copy and the store's copy of one file are separate records. Otherwise loading a file could
@@ -25,7 +27,7 @@ export function docId(sha256: string, access: Access): string {
 
 export const componentFor = (core: Core, name: string) => core.components.find((c) => c.accepts(name)) ?? null;
 
-export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown; /** Its pictures are already stored. */ kept?: boolean } = {}): Promise<Outcome> {
+export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown; /** Its pictures are already stored. */ kept?: boolean; /** The caller has settled an earlier deletion, before it did anything else. */ settled?: boolean } = {}): Promise<Outcome> {
   const component = componentFor(core, f.name);
   if (!component) throw new Refused(`${f.name}: no reader for this kind of file`);
   if (f.access.scope === 'private' && (!f.access.owner || f.collection)) throw new Refused('a private file needs an owner, and joins a collection only when it is shared');
@@ -35,6 +37,7 @@ export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown;
   // Register
   const sha256 = createHash('sha256').update(f.bytes).digest('hex');
   const id = docId(sha256, access);
+  if (!opts.settled) await settle(coreFiles(core), id);
   const before = await core.store.getDoc(id);
   const current = before && before.reader === component.reader;
   if (current && JSON.stringify(before.access) === JSON.stringify(access)) return { doc: before, did: 'already there' };
@@ -59,6 +62,7 @@ export async function ingest(core: Core, f: Incoming, opts: { reading?: unknown;
   await core.store.putParts(id, { claims: s.claims, evidence: s.evidence });
   await core.index.put(doc, s.evidence);
   await core.store.putDoc(doc);
+  if (await erasedMeanwhile(coreFiles(core), id, s.evidence.map((e) => e.id))) throw new Refused(DELETED);
   return { doc, did: current ? 'access updated' : 'loaded' };
 }
 
@@ -70,12 +74,12 @@ function records(core: Core, component: Component<any>, d: { doc_id: string; sou
 
 /** The same file once more, with all that was learned since. If its record changes meanwhile, e.g. who may see it, it starts over, so an old access rule is never written back. */
 export async function publishAgain(core: Core, component: Component<any>, id: string, reading: unknown, learned: Learned): Promise<void> {
-  for (;;) {
+  for (let indexed: string[] = []; ;) {
     const d = await core.store.getDoc(id);
-    if (!d) { await core.index.remove(id); await core.store.remove(id); return; }
+    if (!d) return coreFiles(core).wipe(id, indexed);
     const s = records(core, component, d, reading, learned), { later: _, ...rest } = d, doc: DocRecord = { ...rest, type: s.type, entities: s.entities, evidence: s.evidence.length, claims: s.claims.length, notes: s.notes };
     await core.store.putParts(id, { claims: s.claims, evidence: s.evidence });
-    await core.index.put(doc, s.evidence);
+    await core.index.put(doc, s.evidence); indexed = s.evidence.map((e) => e.id);
     let same = false; await core.store.changeDoc(id, (now) => { same = JSON.stringify(now) === JSON.stringify(d); return same ? doc : now; });
     if (same) return;
   }

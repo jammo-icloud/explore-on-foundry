@@ -37,6 +37,7 @@ async function contract(s: CoreStore) {
   assert.equal(await s.marked('shared', A), null); await s.unmark('shared', A);
   await s.mark('shared', A, { by: 'ann', at: '1' }); await s.mark('shared', A, { by: 'bob', at: '2' });
   assert.deepEqual([await s.marked('shared', A), await s.marked('removed', A)], [{ by: 'bob', at: '2' }, null]);
+  await s.mark('erasing', B, { by: '', at: '3' }); assert.deepEqual([await s.allMarked('erasing'), await s.allMarked('removed')], [[{ id: B, by: '', at: '3' }], []], 'one kind at a time');
   await s.unmark('shared', A); assert.equal(await s.marked('shared', A), null);
   await s.log({ at: new Date().toISOString(), by: 'sue', what: 'x' });
 }
