@@ -205,3 +205,34 @@ test('one job at a time, private files first, and a file added at the last momen
   late = async () => {}; assert.deepEqual(await lookNow(x.core, gate, () => {}, -1), { more: true }, 'out of time: another turn'); assert.deepEqual(await lookNow(x.core, gate, () => {}), { more: false });
   let at = 0; const call = paced(async () => { at += 1000; return { tokens: 2000 }; }, 10_000, async (ms) => { at += ms; }, () => at); for (let i = 0; i < 5; i++) await call(); assert.equal(at, 49_000, '2,000 tokens every 12 seconds');
 });
+
+test('a lost lock stops the job before its next step, and the rest is still waiting', async () => {
+  const x = report(3); await ingest(x.core, x.file()); let lost = false, left = 0; x.t.during = async () => { lost = true; };
+  const gate: Gate = { enter: async () => ({ lost: () => lost, leave: async () => { left++; } }) };
+  assert.deepEqual([await lookNow(x.core, gate, () => {}), x.t.asked, left], [{ more: true }, 1, 1]); assert.equal(waiting(await x.store.listDocs())[0].later!.left, 2, 'the step it was on is saved');
+  assert.deepEqual([await lookNow(x.core, gate, () => {}), x.t.asked], [{ more: true }, 1], 'lost from the start: nothing is done');
+});
+
+/** The same install after its PDF reader was changed: nothing knows the old one. */
+const newer = (core: Core): Core => ({ ...core, components: core.components.map((c) => (c.kind === 'document' ? { ...c, reader: 'reader 2' } : c)) });
+test('a file waiting for its figures when the reader changes is read again and keeps its place', async () => {
+  const x = report(), { doc } = await ingest(x.core, x.file()), id = doc.doc_id; let n = 0; await lookFurther(x.core, { ...GO, stop: () => n++ >= 2 }); assert.deepEqual([x.t.read, x.t.asked], [1, 1]);
+  const core = newer(x.core), since = (await x.store.getDoc(id))!.later!.since; let during: any; x.t.during = async () => { during ??= { doc: await x.store.getDoc(id), found: (await new Library(core, { id: 'ann', groups: [] }).search('section along line', {})).length }; };
+  assert.equal((await lookFurther(core, GO)).size, 0);
+  assert.deepEqual([during.doc.reader, during.doc.later.since, during.found > 0], ['reader 2', since, true], 'its place is kept, and it can be searched meanwhile');
+  const now = (await x.store.getDoc(id))!; assert.deepEqual([now.reader, now.later, now.access.owner, await x.kinds(id), x.t.read, x.t.asked], ['reader 2', undefined, 'ann', Array(3).fill('seismic_section'), 2, 4], 'read once more, and every figure looked at');
+  assert.equal((await ingest(core, x.file())).did, 'already there');
+});
+
+test('reading again: an outage is waited for, a file that can\'t be read says so, and one deleted meanwhile stays gone', async () => {
+  const x = report(), { doc } = await ingest(x.core, x.file()), core = newer(x.core), pdf = core.components.find((c) => c.kind === 'document')!, read = pdf.read, later = async () => (await x.store.getDoc(doc.doc_id))!.later;
+  pdf.read = async () => { throw new Error('HTTP 503'); };
+  assert.deepEqual([...await lookFurther(core, GO)], [doc.doc_id]); assert.equal((await later())!.tries, 1); assert.equal(waiting(await x.store.listDocs()).length, 1, 'still waiting');
+  for (let i = 1; i < TRIES + 1; i++) await lookFurther(core, GO);
+  const given = (await x.store.getDoc(doc.doc_id))!; assert.equal(given.later, undefined); assert.match(given.notes.join(), /have not been looked at: it could not be read again\. Import it again/); assert.ok((await x.ann.search('section along line', {})).length, 'its text is still there');
+  pdf.read = read; assert.equal((await ingest(core, x.file())).did, 'loaded'); await lookFurther(core, GO); assert.deepEqual(await x.kinds(doc.doc_id), Array(3).fill('seismic_section'), 'and importing it again does work');
+
+  const y = report(), mine = (await ingest(y.core, y.file())).doc.doc_id, next = newer(y.core), its = next.components.find((c) => c.kind === 'document')!, first = its.read;
+  its.read = async (b) => { const r = await first(b); await y.ann.forget(mine); return r; }; await lookFurther(next, GO);
+  assert.deepEqual([y.store.docs.size, y.store.pictures.size, y.store.readings.size, y.store.originals.size, y.index.rows.size, y.t.asked], [0, 0, 0, 0, 0, 0]);
+});
